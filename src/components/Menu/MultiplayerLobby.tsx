@@ -64,9 +64,11 @@ import {
 } from '../../network/lobbyDirectory';
 import {
   buildInviteLink,
+  getForceTurnRelay,
   getTurnDiagnostics,
   multiplayerManager,
   normalizeRoomCode,
+  setForceTurnRelay,
   testP2PReadiness,
 } from '../../network/multiplayerManager';
 import type { ConnectionStage, P2PReadinessReport } from '../../network/multiplayerManager';
@@ -175,6 +177,13 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   const [guestReady, setGuestReady] = useState(false);
   const [p2pTesting, setP2pTesting] = useState(false);
   const [p2pReport, setP2pReport] = useState<P2PReadinessReport | null>(null);
+  const [forceTurnRelay, setForceTurnRelayState] = useState<boolean>(() => getForceTurnRelay());
+
+  const toggleForceTurnRelay = () => {
+    const next = !forceTurnRelay;
+    setForceTurnRelayState(next);
+    setForceTurnRelay(next);
+  };
 
   const MUTATOR_LIST: { key: keyof MutatorFlags; label: string; desc: string }[] =
     lang === 'en'
@@ -358,6 +367,36 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             {p2pReport.message} ({p2pReport.latencyMs} ms)
           </span>
         )}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={forceTurnRelay}
+          disabled={busy}
+          onClick={toggleForceTurnRelay}
+          title={t('lobby.hotspotHint')}
+          className={`flex items-center gap-2 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
+            forceTurnRelay
+              ? 'bg-sky-950/55 border-sky-400/60 text-sky-200'
+              : 'bg-[#131b2b] hover:bg-[#1a253b] border-[#2d3b52] text-slate-300'
+          }`}
+        >
+          <span>{t('lobby.hotspotMode')}</span>
+          <span
+            className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors ${
+              forceTurnRelay
+                ? 'bg-emerald-500/35 border-emerald-400'
+                : 'bg-[#0b101b] border-[#334155]'
+            }`}
+          >
+            <span
+              className={`inline-block h-2.5 w-2.5 transform rounded-full transition-transform ${
+                forceTurnRelay
+                  ? 'translate-x-3.5 bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.7)]'
+                  : 'translate-x-0.5 bg-slate-500'
+              }`}
+            />
+          </span>
+        </button>
         <button
           type="button"
           disabled={p2pTesting}

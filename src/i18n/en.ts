@@ -601,6 +601,8 @@ export const en: Record<TranslationKey, string> = {
   'lobby.turnStatusLabel': 'TURN Relay:',
   'lobby.turnActive': 'Active ({hosts})',
   'lobby.turnFallback': 'Not configured (STUN only)',
+  'lobby.hotspotMode': '📶 Hotspot Mode (Force TURN Relay)',
+  'lobby.hotspotHint': 'Forces all WebRTC traffic through TURN/TURNS:443 relay servers (bypasses CGNAT and carrier firewalls).',
   'lobby.supabaseStatusLabel': 'Supabase Directory:',
   'lobby.supabaseConnected': 'Connected',
   'lobby.supabaseLocal': 'Local mode',

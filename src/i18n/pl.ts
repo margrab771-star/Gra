@@ -599,6 +599,8 @@ export const pl = {
   'lobby.turnStatusLabel': 'Serwer TURN:',
   'lobby.turnActive': 'Aktywny ({hosts})',
   'lobby.turnFallback': 'Brak konfiguracji (tylko STUN)',
+  'lobby.hotspotMode': '📶 Tryb Hotspot (Wymuś TURN Relay)',
+  'lobby.hotspotHint': 'Kieruje cały ruch WebRTC wyłącznie przez przekaźnik TURN/TURNS:443 (omija blokady CGNAT i sieci komórkowych).',
   'lobby.supabaseStatusLabel': 'Katalog Supabase:',
   'lobby.supabaseConnected': 'Połączono',
   'lobby.supabaseLocal': 'Tryb lokalny',

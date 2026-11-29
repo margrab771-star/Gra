@@ -101,6 +101,9 @@ export type NetworkMessage =
 
 const PEER_PREFIX = 'market-dominion-v1-';
 const CONNECTION_TIMEOUT_MS = 10_000;
+const AUTO_RELAY_FALLBACK_MS = 5_500;
+const RELAY_CONNECTION_TIMEOUT_MS = 10_000;
+const FORCE_TURN_RELAY_STORAGE_KEY = 'market_dominion_force_turn_relay';
 // 1000 ms między tickami STATE_SYNC – nie zatykamy wolnych łączy TURN/komórkowych
 const MIN_SYNC_INTERVAL_MS = 1_000;
 const START_RETRY_INTERVAL_MS = 1_500;
@@ -113,6 +116,7 @@ const MAX_BUFFERED_AMOUNT_BYTES = 256 * 1024;
 const DISCONNECT_GRACE_MS = 6_000;
 
 const STUN_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.relay.metered.ca:80' },
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
@@ -125,59 +129,131 @@ export interface TurnDiagnostics {
   hostsLabel: string;
 }
 
-export function getTurnDiagnostics(): TurnDiagnostics {
+export function getForceTurnRelay(): boolean {
+  try {
+    return (
+      typeof localStorage !== 'undefined' &&
+      localStorage.getItem(FORCE_TURN_RELAY_STORAGE_KEY) === 'true'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function setForceTurnRelay(enabled: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FORCE_TURN_RELAY_STORAGE_KEY, enabled ? 'true' : 'false');
+    }
+  } catch {
+    // Ignoruj błąd zapisu w środowiskach bez localStorage
+  }
+}
+
+function extractHostFromTurnToken(rawToken: string): string | null {
+  const withoutScheme = rawToken.replace(/^(turns?:|stuns?:)/i, '').split('?')[0].trim();
+  if (!withoutScheme) return null;
+  if (withoutScheme.startsWith('[')) {
+    const endBracket = withoutScheme.indexOf(']');
+    return endBracket > 1 ? withoutScheme.slice(0, endBracket + 1) : null;
+  }
+  const colonIdx = withoutScheme.lastIndexOf(':');
+  const host = colonIdx > 0 ? withoutScheme.slice(0, colonIdx) : withoutScheme;
+  return /^[a-z0-9.-]+$/i.test(host) ? host : null;
+}
+
+function readTurnEnv(): { rawUrls: string; username: string; credential: string } {
   const hasImportMetaEnv = typeof import.meta !== 'undefined' && Boolean(import.meta.env);
-  const rawUrls = String(hasImportMetaEnv ? import.meta.env.VITE_TURN_URL ?? '' : '').trim();
-  const username = String(hasImportMetaEnv ? import.meta.env.VITE_TURN_USERNAME ?? '' : '').trim();
-  const credential = String(hasImportMetaEnv ? import.meta.env.VITE_TURN_CREDENTIAL ?? '' : '').trim();
-  const urls = rawUrls
+  return {
+    rawUrls: String(hasImportMetaEnv ? import.meta.env.VITE_TURN_URL ?? '' : '').trim(),
+    username: String(hasImportMetaEnv ? import.meta.env.VITE_TURN_USERNAME ?? '' : '').trim(),
+    credential: String(hasImportMetaEnv ? import.meta.env.VITE_TURN_CREDENTIAL ?? '' : '').trim(),
+  };
+}
+
+export function buildTurnDiagnostics(
+  rawUrls: string,
+  username = '',
+  credential = ''
+): TurnDiagnostics {
+  const tokens = rawUrls
     .split(/[,;\s]+/)
     .map((u) => u.trim())
-    .filter((u) => /^(turns?:|stuns?:)/i.test(u));
+    .filter(Boolean);
 
-  const hosts = Array.from(
-    new Set(
-      urls.map((u) => {
-        const cleaned = u.replace(/^(turns?:|stuns?:)/i, '').split('?')[0];
-        return cleaned.split(':')[0] || cleaned;
-      })
-    )
-  );
+  const hosts: string[] = [];
+  const hostSet = new Set<string>();
+  const urlSet = new Set<string>();
+
+  for (const token of tokens) {
+    if (/^stuns?:/i.test(token)) continue;
+    const isExplicitTurn = /^turns?:/i.test(token);
+    const isBareHost = !token.includes('://') && /^[a-z0-9.-]+(:\d+)?$/i.test(token) && token.includes('.');
+    if (!isExplicitTurn && !isBareHost) continue;
+
+    const host = extractHostFromTurnToken(token);
+    if (host && !hostSet.has(host)) {
+      hostSet.add(host);
+      hosts.push(host);
+      urlSet.add(`turn:${host}:80`);
+      urlSet.add(`turn:${host}:80?transport=tcp`);
+      urlSet.add(`turn:${host}:443`);
+      urlSet.add(`turns:${host}:443?transport=tcp`);
+    }
+    if (isExplicitTurn) {
+      urlSet.add(token);
+    }
+  }
 
   return {
-    configured: urls.length > 0,
-    urls,
-    hasCredentials: Boolean(username && credential),
+    configured: urlSet.size > 0,
+    urls: Array.from(urlSet),
+    hasCredentials: Boolean(username.trim() && credential.trim()),
     hostsLabel: hosts.join(', '),
   };
 }
 
-export function getIceServers(): RTCIceServer[] {
-  const diag = getTurnDiagnostics();
+export function getTurnDiagnostics(): TurnDiagnostics {
+  const { rawUrls, username, credential } = readTurnEnv();
+  return buildTurnDiagnostics(rawUrls, username, credential);
+}
+
+export function buildIceServers(
+  rawUrls: string,
+  username = '',
+  credential = ''
+): RTCIceServer[] {
+  const diag = buildTurnDiagnostics(rawUrls, username, credential);
   if (!diag.configured) {
     return [...STUN_SERVERS];
   }
-  const hasImportMetaEnv = typeof import.meta !== 'undefined' && Boolean(import.meta.env);
-  const username = String(hasImportMetaEnv ? import.meta.env.VITE_TURN_USERNAME ?? '' : '').trim();
-  const credential = String(hasImportMetaEnv ? import.meta.env.VITE_TURN_CREDENTIAL ?? '' : '').trim();
-  const turnServer: RTCIceServer = {
-    urls: diag.urls.length === 1 ? diag.urls[0] : diag.urls,
-    ...(username ? { username } : {}),
-    ...(credential ? { credential } : {}),
-  };
-  return [...STUN_SERVERS, turnServer];
+  const cleanUser = username.trim();
+  const cleanCred = credential.trim();
+  const turnEntries: RTCIceServer[] = diag.urls.map((url) => ({
+    urls: url,
+    ...(cleanUser ? { username: cleanUser } : {}),
+    ...(cleanCred ? { credential: cleanCred } : {}),
+  }));
+  return [...STUN_SERVERS, ...turnEntries];
+}
+
+export function getIceServers(): RTCIceServer[] {
+  const { rawUrls, username, credential } = readTurnEnv();
+  return buildIceServers(rawUrls, username, credential);
 }
 
 export const ICE_SERVERS: RTCIceServer[] = getIceServers();
 
-export function getPeerOptions(): PeerOptions {
+export function getPeerOptions(opts?: { forceRelay?: boolean }): PeerOptions {
   const isHttps =
     typeof window !== 'undefined' ? window.location.protocol === 'https:' : true;
+  const forceRelay = opts?.forceRelay ?? getForceTurnRelay();
   return {
     debug: 1,
     secure: isHttps,
     config: {
       iceServers: getIceServers(),
+      ...(forceRelay ? { iceTransportPolicy: 'relay' as RTCIceTransportPolicy } : {}),
     },
   };
 }
@@ -764,14 +840,16 @@ export async function testP2PReadiness(): Promise<P2PReadinessReport> {
     try {
       tempPeer = new Peer(getPeerOptions());
       tempPeer.on('open', (id) => {
+        const relayForced = getForceTurnRelay();
+        const relaySuffix = relayForced ? ' [FORCE RELAY]' : '';
         const transportSummary =
           protocol === 'https:'
             ? turnDiag.configured
-              ? 'WSS/HTTPS + STUN + TURN Relay'
-              : 'WSS/HTTPS + STUN'
+              ? `WSS/HTTPS + STUN + TURN/TURNS:443${relaySuffix}`
+              : `WSS/HTTPS + STUN${relaySuffix}`
             : turnDiag.configured
-              ? 'WS + STUN + TURN Relay'
-              : 'WS + STUN';
+              ? `WS + STUN + TURN/TURNS:443${relaySuffix}`
+              : `WS + STUN${relaySuffix}`;
         finish(
           true,
           en
@@ -853,6 +931,7 @@ export class MultiplayerManager {
   private lastActivityAt: Map<string, number> = new Map();
   private publicLobbyTimer: number | null = null;
   private publishedRoomCode: string | null = null;
+  private joinAttemptSeq = 0;
 
   setCallbacks(cb: Partial<MultiplayerCallbacks>): void {
     this.callbacks = { ...this.callbacks, ...cb };
@@ -1226,53 +1305,122 @@ export class MultiplayerManager {
     }
   }
 
-  async joinRoom(
-    roomCode: string,
-    playerName: string,
-    companyName: string,
-    color: string,
-    opts?: { archetype?: ArchetypeId; playerCard?: PlayerCardProfile }
-  ): Promise<{ lobby: LobbyState; playerId: string }> {
-    const normalizedCode = normalizeRoomCode(roomCode);
-    if (!normalizedCode || normalizedCode.length < 5) {
-      const msg = 'Podaj poprawny kod pokoju (np. MD-4821).';
-      this.setStage('error', msg);
-      throw new Error(msg);
+  private cleanupPendingJoinConnections(): void {
+    const conn = this.hostConn;
+    this.hostConn = null;
+    try {
+      conn?.close();
+    } catch {
+      // Ignoruj błąd zamykania niedokończonego kanału
+    }
+    const peer = this.peer;
+    this.peer = null;
+    try {
+      peer?.destroy();
+    } catch {
+      // Ignoruj błąd niszczenia tymczasowego peera
+    }
+  }
+
+  private runJoinAttempt(params: {
+    normalizedCode: string;
+    hostPeerId: string;
+    playerName: string;
+    companyName: string;
+    color: string;
+    archetype: ArchetypeId;
+    playerCard?: PlayerCardProfile;
+    forceRelay: boolean;
+    isFallbackRetry: boolean;
+    timeoutMs: number;
+    attemptToken: number;
+  }): Promise<
+    | { ok: true; lobby: LobbyState; playerId: string }
+    | { ok: false; outcome: 'retryable' | 'fatal' | 'aborted'; errorMsg: string }
+  > {
+    const {
+      normalizedCode,
+      hostPeerId,
+      playerName,
+      companyName,
+      color,
+      archetype,
+      playerCard,
+      forceRelay,
+      isFallbackRetry,
+      timeoutMs,
+      attemptToken,
+    } = params;
+    const en = getCurrentLanguage() === 'en';
+    const fallbackLabel = en
+      ? 'Switching to Hotspot mode (TURN Relay)...'
+      : 'Przełączanie na tryb Hotspot (TURN Relay)...';
+
+    if (isFallbackRetry) {
+      this.setStage('connecting_peer', fallbackLabel);
+    } else if (forceRelay) {
+      this.setStage(
+        'signaling',
+        en
+          ? 'Connecting via TURN Relay (Hotspot Mode)...'
+          : 'Łączenie przez serwer TURN Relay (Tryb Hotspot)...'
+      );
+    } else {
+      this.setStage(
+        'signaling',
+        en ? 'Connecting to WebRTC signaling server...' : 'Łączenie z serwerem sygnalizacyjnym WebRTC...'
+      );
     }
 
-    this.disconnect();
-    this.isHostFlag = false;
-    const hostPeerId = roomCodeToPeerId(normalizedCode);
-    const en = getCurrentLanguage() === 'en';
-    this.setStage(
-      'signaling',
-      en ? 'Connecting to WebRTC signaling server...' : 'Łączenie z serwerem sygnalizacyjnym WebRTC...'
-    );
-
-    return new Promise((resolve, reject) => {
-      const peer = new Peer(getPeerOptions());
+    return new Promise((resolve) => {
+      const peer = new Peer(getPeerOptions({ forceRelay }));
       this.peer = peer;
       let settled = false;
+      let accepted = false;
+
+      const finishFailure = (outcome: 'retryable' | 'fatal' | 'aborted', errorMsg: string) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        if (outcome !== 'aborted') {
+          this.cleanupPendingJoinConnections();
+        }
+        resolve({ ok: false, outcome, errorMsg });
+      };
 
       const timeout = window.setTimeout(() => {
         if (settled) return;
-        settled = true;
+        if (this.joinAttemptSeq !== attemptToken) {
+          finishFailure('aborted', 'Connection attempt cancelled.');
+          return;
+        }
+        const secs = Math.round(timeoutMs / 1000);
         const msg =
           getCurrentLanguage() === 'en'
-            ? 'Failed to connect to room within 10s. Verify the code, ensure the Host keeps their tab active, and retry.'
-            : 'Nie udało się połączyć z pokojem w ciągu 10 s. Sprawdź kod, czy Host ma aktywną kartę i ponów próbę.';
-        this.setStage('error', msg);
-        this.disconnect();
-        reject(new Error(msg));
-      }, CONNECTION_TIMEOUT_MS);
+            ? `Failed to connect to room within ${secs}s. Verify the code, ensure the Host keeps their tab active, and retry.`
+            : `Nie udało się połączyć z pokojem w ciągu ${secs} s. Sprawdź kod, czy Host ma aktywną kartę i ponów próbę.`;
+        finishFailure('retryable', msg);
+      }, timeoutMs);
 
       peer.on('open', () => {
+        if (settled || this.joinAttemptSeq !== attemptToken) {
+          if (!settled) finishFailure('aborted', 'Connection attempt cancelled.');
+          return;
+        }
         const curEn = getCurrentLanguage() === 'en';
         this.setStage(
           'connecting_peer',
-          curEn
-            ? `Establishing direct P2P channel with room ${normalizedCode}...`
-            : `Nawiązywanie bezpośredniego kanału P2P z pokojem ${normalizedCode}...`
+          isFallbackRetry
+            ? curEn
+              ? 'Switching to Hotspot mode (TURN Relay)...'
+              : 'Przełączanie na tryb Hotspot (TURN Relay)...'
+            : forceRelay
+              ? curEn
+                ? `Establishing TURN Relay channel with room ${normalizedCode}...`
+                : `Nawiązywanie kanału TURN Relay z pokojem ${normalizedCode}...`
+              : curEn
+                ? `Establishing direct P2P channel with room ${normalizedCode}...`
+                : `Nawiązywanie bezpośredniego kanału P2P z pokojem ${normalizedCode}...`
         );
         const conn = peer.connect(hostPeerId, {
           reliable: true,
@@ -1281,6 +1429,7 @@ export class MultiplayerManager {
         this.hostConn = conn;
 
         conn.on('open', () => {
+          if (settled || this.joinAttemptSeq !== attemptToken || this.hostConn !== conn) return;
           this.setStage(
             'waiting_host',
             getCurrentLanguage() === 'en'
@@ -1292,16 +1441,19 @@ export class MultiplayerManager {
             name: playerName,
             companyName,
             color,
-            archetype: opts?.archetype ?? 'standard',
-            playerCard: opts?.playerCard,
+            archetype,
+            playerCard,
           } satisfies NetworkMessage);
         });
 
         conn.on('data', (raw) => {
+          if (this.hostConn !== conn) return;
           const msg = parseIncomingNetworkMessage(raw);
           if (!msg) return;
 
           if (msg.kind === 'join_accepted') {
+            if (this.joinAttemptSeq !== attemptToken) return;
+            accepted = true;
             if (!settled) {
               settled = true;
               clearTimeout(timeout);
@@ -1320,19 +1472,13 @@ export class MultiplayerManager {
                 : `Połączono z pokojem ${normalizedCode}.`
             );
             this.callbacks.onLobbyChange?.(normalizedLobby);
-            resolve({ lobby: normalizedLobby, playerId: msg.assignedPlayerId });
+            resolve({ ok: true, lobby: normalizedLobby, playerId: msg.assignedPlayerId });
             if (normalizedLobby.gameStarted) {
               this.callbacks.onGameStartSignal?.(normalizedLobby, this.localPlayerId);
               this.requestFullSync();
             }
           } else if (msg.kind === 'join_rejected') {
-            if (!settled) {
-              settled = true;
-              clearTimeout(timeout);
-            }
-            this.setStage('error', msg.reason);
-            this.disconnect();
-            reject(new Error(msg.reason));
+            finishFailure('fatal', msg.reason);
           } else {
             // Zarejestruj aktywność Hosta → anuluj ewentualny grace timer
             this.cancelGraceTimer('host');
@@ -1341,6 +1487,18 @@ export class MultiplayerManager {
         });
 
         conn.on('close', () => {
+          if (!accepted) {
+            if (!settled && this.joinAttemptSeq === attemptToken) {
+              finishFailure(
+                'retryable',
+                getCurrentLanguage() === 'en'
+                  ? 'Direct P2P connection closed before handshake completed.'
+                  : 'Bezpośrednie połączenie P2P zostało zamknięte przed zakończeniem nawiązywania sesji.'
+              );
+            }
+            return;
+          }
+          if (this.hostConn !== conn) return;
           // 6-sekundowy grace period: przejście Lobby → Gra może chwilowo wywołać
           // zdarzenie 'close' gdy przeglądarka przerysowuje DOM. Czekamy zanim
           // ogłosimy rozłączenie Hosta.
@@ -1356,27 +1514,128 @@ export class MultiplayerManager {
 
         conn.on('error', (err) => {
           if (!settled) {
-            settled = true;
-            clearTimeout(timeout);
-            const errMsg = translatePeerError(err);
-            this.setStage('error', errMsg);
-            this.disconnect();
-            reject(new Error(errMsg));
+            const rawType =
+              typeof err === 'object' && err !== null && 'type' in err
+                ? String((err as { type?: unknown }).type)
+                : '';
+            const outcome = rawType === 'peer-unavailable' ? 'fatal' : 'retryable';
+            finishFailure(outcome, translatePeerError(err));
           }
         });
       });
 
       peer.on('error', (err) => {
         if (!settled) {
-          settled = true;
-          clearTimeout(timeout);
-          const errMsg = translatePeerError(err);
-          this.setStage('error', errMsg);
-          this.disconnect();
-          reject(new Error(errMsg));
+          const rawType =
+            typeof err === 'object' && err !== null && 'type' in err
+              ? String((err as { type?: unknown }).type)
+              : '';
+          const fatalTypes = new Set([
+            'peer-unavailable',
+            'browser-incompatible',
+            'ssl-unavailable',
+            'unavailable-id',
+          ]);
+          finishFailure(
+            fatalTypes.has(rawType) ? 'fatal' : 'retryable',
+            translatePeerError(err)
+          );
         }
       });
     });
+  }
+
+  async joinRoom(
+    roomCode: string,
+    playerName: string,
+    companyName: string,
+    color: string,
+    opts?: { archetype?: ArchetypeId; playerCard?: PlayerCardProfile; forceRelay?: boolean }
+  ): Promise<{ lobby: LobbyState; playerId: string }> {
+    const normalizedCode = normalizeRoomCode(roomCode);
+    if (!normalizedCode || normalizedCode.length < 5) {
+      const msg =
+        getCurrentLanguage() === 'en'
+          ? 'Enter a valid room code (e.g. MD-4821).'
+          : 'Podaj poprawny kod pokoju (np. MD-4821).';
+      this.setStage('error', msg);
+      throw new Error(msg);
+    }
+
+    this.disconnect();
+    this.isHostFlag = false;
+    const attemptToken = ++this.joinAttemptSeq;
+    const hostPeerId = roomCodeToPeerId(normalizedCode);
+    const manualForceRelay = opts?.forceRelay ?? getForceTurnRelay();
+    const turnAvailable = getTurnDiagnostics().configured;
+    const archetype = opts?.archetype ?? 'standard';
+
+    const firstTimeoutMs =
+      !manualForceRelay && turnAvailable ? AUTO_RELAY_FALLBACK_MS : CONNECTION_TIMEOUT_MS;
+
+    const firstAttempt = await this.runJoinAttempt({
+      normalizedCode,
+      hostPeerId,
+      playerName,
+      companyName,
+      color,
+      archetype,
+      playerCard: opts?.playerCard,
+      forceRelay: manualForceRelay,
+      isFallbackRetry: false,
+      timeoutMs: firstTimeoutMs,
+      attemptToken,
+    });
+
+    if (firstAttempt.ok) {
+      return { lobby: firstAttempt.lobby, playerId: firstAttempt.playerId };
+    }
+
+    if (firstAttempt.outcome === 'aborted' || this.joinAttemptSeq !== attemptToken) {
+      throw new Error(firstAttempt.errorMsg);
+    }
+
+    if (firstAttempt.outcome === 'retryable' && !manualForceRelay && turnAvailable) {
+      this.setStage(
+        'connecting_peer',
+        getCurrentLanguage() === 'en'
+          ? 'Switching to Hotspot mode (TURN Relay)...'
+          : 'Przełączanie na tryb Hotspot (TURN Relay)...'
+      );
+      await new Promise((res) => window.setTimeout(res, 120));
+      if (this.joinAttemptSeq !== attemptToken) {
+        throw new Error(firstAttempt.errorMsg);
+      }
+
+      const relayAttempt = await this.runJoinAttempt({
+        normalizedCode,
+        hostPeerId,
+        playerName,
+        companyName,
+        color,
+        archetype,
+        playerCard: opts?.playerCard,
+        forceRelay: true,
+        isFallbackRetry: true,
+        timeoutMs: RELAY_CONNECTION_TIMEOUT_MS,
+        attemptToken,
+      });
+
+      if (relayAttempt.ok) {
+        return { lobby: relayAttempt.lobby, playerId: relayAttempt.playerId };
+      }
+      if (relayAttempt.outcome === 'aborted' || this.joinAttemptSeq !== attemptToken) {
+        throw new Error(relayAttempt.errorMsg);
+      }
+
+      this.setStage('error', relayAttempt.errorMsg);
+      this.disconnect();
+      throw new Error(relayAttempt.errorMsg);
+    }
+
+    this.setStage('error', firstAttempt.errorMsg);
+    this.disconnect();
+    throw new Error(firstAttempt.errorMsg);
   }
 
   private handleClientIncoming(msg: NetworkMessage): void {
@@ -1897,6 +2156,7 @@ export class MultiplayerManager {
   }
 
   disconnect(): void {
+    this.joinAttemptSeq++;
     this.stopHeartbeat();
     this.stopPublicDirectoryHeartbeat();
     this.stopStartRetry();
