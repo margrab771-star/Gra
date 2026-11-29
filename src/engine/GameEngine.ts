@@ -127,6 +127,7 @@ import { recalculateSynergiesAndPassengerDemand } from './SynergySystem';
 import {
   addPlotWarehouseStock,
   computeEmergencyResponseEtaGrid,
+  computeNetworkClusters,
   consumePlotWarehouseStock,
   hasExternalMarketAccess,
   processTollsAndLogisticsTick,
@@ -672,9 +673,10 @@ export function stepGameSimulation(state: GameState): void {
   // Przelicz bilans mediów każdego gracza przed tiknięciem budynków (z rozbiciem na klastry sieciowe)
   const utilityByPlayer = new Map<string, UtilityTickSnapshot>();
   const allProducedLots: ProducedResourceLot[] = [];
+  const preClusters = computeNetworkClusters(state);
   for (const player of state.players) {
     if (player.isEliminated) continue;
-    const util = computePlayerUtilityAndResourceBalance(state, player);
+    const util = computePlayerUtilityAndResourceBalance(state, player, preClusters);
     player.electricityBalance = util.electricityNet;
     player.waterBalance = util.waterNet;
     player.sewageBalance = util.sewageNet;
@@ -861,9 +863,10 @@ export function stepGameSimulation(state: GameState): void {
     );
   }
   // Odśwież bilans mediów po pracy elektrowni paliwowych (aby prąd na mapie i w HUD był aktualny natychmiast)
+  const postClusters = computeNetworkClusters(state);
   for (const player of state.players) {
     if (player.isEliminated) continue;
-    const postUtil = computePlayerUtilityAndResourceBalance(state, player);
+    const postUtil = computePlayerUtilityAndResourceBalance(state, player, postClusters);
     player.electricityBalance = postUtil.electricityNet;
     player.waterBalance = postUtil.waterNet;
     player.sewageBalance = postUtil.sewageNet;

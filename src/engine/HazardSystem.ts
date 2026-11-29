@@ -117,7 +117,92 @@ export function buyServiceVehicleForPlayer(
   }
   player.cash -= cost;
   building.fleetSize = cur + 1;
+  cachedHazardIndexKey = '';
   return { ok: true };
+}
+
+export interface HazardTickIndex {
+  plotsByCoord: Map<string, Plot>;
+  stationPlotsByOwner: Map<string, Plot[]>;
+  riskyCountByOwner: Map<string, number>;
+  hasHospitalByOwner: Map<string, boolean>;
+  policePatrolRatioByOwner: Map<string, number>;
+}
+
+let cachedHazardIndexKey = '';
+let cachedHazardTickIndex: HazardTickIndex | null = null;
+let cachedHazardPlotsById: Map<string, Plot> | null = null;
+let cachedHazardPlayersById: Map<string, Player> | null = null;
+
+function getOrBuildHazardTickIndex(state: GameState): {
+  tickIndex: HazardTickIndex;
+  plotsById: Map<string, Plot>;
+  playersById: Map<string, Player>;
+} {
+  const key = `${state.time.tick}|${state.networkRevision ?? 0}|${state.plots.length}|${state.players.length}`;
+  if (cachedHazardIndexKey === key && cachedHazardTickIndex && cachedHazardPlotsById && cachedHazardPlayersById) {
+    return {
+      tickIndex: cachedHazardTickIndex,
+      plotsById: cachedHazardPlotsById,
+      playersById: cachedHazardPlayersById,
+    };
+  }
+
+  const plotsById = new Map<string, Plot>();
+  const plotsByCoord = new Map<string, Plot>();
+  const playersById = new Map<string, Player>();
+  const stationPlotsByOwner = new Map<string, Plot[]>();
+  const riskyCountByOwner = new Map<string, number>();
+  const hasHospitalByOwner = new Map<string, boolean>();
+  const policeFleetByOwner = new Map<string, number>();
+
+  for (const pl of state.players) {
+    playersById.set(pl.id, pl);
+  }
+  for (const p of state.plots) {
+    plotsById.set(p.id, p);
+    plotsByCoord.set(`${p.gridX}_${p.gridY}`, p);
+    const b = p.building;
+    if (p.ownerId && b && b.isActive && !b.destroyedRuins) {
+      const t = b.type;
+      if (t === 'fireStation' || t === 'hazmatBase' || t === 'hospital' || t === 'policeStation') {
+        let arr = stationPlotsByOwner.get(p.ownerId);
+        if (!arr) {
+          arr = [];
+          stationPlotsByOwner.set(p.ownerId, arr);
+        }
+        arr.push(p);
+        if (t === 'hospital') hasHospitalByOwner.set(p.ownerId, true);
+        if (t === 'policeStation') {
+          policeFleetByOwner.set(p.ownerId, (policeFleetByOwner.get(p.ownerId) ?? 0) + (b.fleetSize ?? 1));
+        }
+      }
+      if (t === 'casino' || t === 'jewelryWorkshop' || t === 'investmentBank' || t === 'resort' || t === 'warehouse') {
+        riskyCountByOwner.set(p.ownerId, (riskyCountByOwner.get(p.ownerId) ?? 0) + 1);
+      }
+    }
+  }
+
+  const policePatrolRatioByOwner = new Map<string, number>();
+  for (const [oid, fleet] of policeFleetByOwner.entries()) {
+    const risky = Math.max(1, riskyCountByOwner.get(oid) ?? 0);
+    policePatrolRatioByOwner.set(oid, Math.min(1.5, fleet / risky));
+  }
+
+  const tickIndex: HazardTickIndex = {
+    plotsByCoord,
+    stationPlotsByOwner,
+    riskyCountByOwner,
+    hasHospitalByOwner,
+    policePatrolRatioByOwner,
+  };
+
+  cachedHazardIndexKey = key;
+  cachedHazardTickIndex = tickIndex;
+  cachedHazardPlotsById = plotsById;
+  cachedHazardPlayersById = playersById;
+
+  return { tickIndex, plotsById, playersById };
 }
 
 /**
@@ -127,10 +212,13 @@ export function buyServiceVehicleForPlayer(
 export function getSafetyCoverageForPlot(
   state: GameState,
   playerId: string,
-  targetPlot: Plot
+  targetPlot: Plot,
+  tickIndex?: HazardTickIndex
 ): SafetyCoverage {
-  const plotsByCoord = new Map<string, Plot>();
-  for (const p of state.plots) plotsByCoord.set(`${p.gridX}_${p.gridY}`, p);
+  const idx = tickIndex ?? getOrBuildHazardTickIndex(state).tickIndex;
+  const plotsByCoord = idx.plotsByCoord;
+  const ownerStations = idx.stationPlotsByOwner.get(playerId) ?? [];
+  const riskyCount = Math.max(1, idx.riskyCountByOwner.get(playerId) ?? 0);
 
   let fireStationPlotId: string | undefined;
   let fireEta: number | undefined;
@@ -147,8 +235,8 @@ export function getSafetyCoverageForPlot(
     let bestId: string | undefined;
     let bestEta = Infinity;
 
-    for (const p of state.plots) {
-      if (p.ownerId !== playerId || !p.building || !stationCanHandleKind(p.building, kind)) {
+    for (const p of ownerStations) {
+      if (!p.building || !stationCanHandleKind(p.building, kind)) {
         continue;
       }
       if (kind === 'police') {
@@ -196,20 +284,6 @@ export function getSafetyCoverageForPlot(
 
   const polRes = findBestForKind('police');
   policePlotId = polRes.plotId;
-
-  const riskyCount = Math.max(
-    1,
-    state.plots.filter(
-      (p) =>
-        p.ownerId === playerId &&
-        p.building &&
-        (p.building.type === 'casino' ||
-          p.building.type === 'jewelryWorkshop' ||
-          p.building.type === 'investmentBank' ||
-          p.building.type === 'resort' ||
-          p.building.type === 'warehouse')
-    ).length
-  );
 
   return {
     hasFireStation: Boolean(fireStationPlotId),
@@ -314,18 +388,18 @@ export function triggerHazardForBuilding(
 export function processHazardsTick(state: GameState): void {
   if (!state.dispatches) state.dispatches = [];
 
-  const plotsByCoord = new Map<string, Plot>();
-  for (const p of state.plots) plotsByCoord.set(`${p.gridX}_${p.gridY}`, p);
+  const { tickIndex, plotsById, playersById } = getOrBuildHazardTickIndex(state);
+  const { plotsByCoord, hasHospitalByOwner, policePatrolRatioByOwner } = tickIndex;
 
   // 1. Przetwarzanie floty w drodze i kolejki zdarzeń
   const remainingDispatches: ServiceDispatch[] = [];
   for (const d of state.dispatches) {
-    const targetPlot = state.plots.find((p) => p.id === d.targetPlotId);
+    const targetPlot = plotsById.get(d.targetPlotId);
     const b = targetPlot?.building;
     if (!targetPlot || !b || !b.activeHazard) continue;
 
     if (d.status === 'queued') {
-      const station = state.plots.find((p) => p.id === d.stationPlotId);
+      const station = plotsById.get(d.stationPlotId);
       if (station?.building && station.building.isActive) {
         const busy = countActiveDispatchesFromStation(state, d.stationPlotId);
         if (busy < (station.building.fleetSize ?? 1)) {
@@ -349,21 +423,19 @@ export function processHazardsTick(state: GameState): void {
   }
   state.dispatches = remainingDispatches;
 
-  // 2. Przetwarzanie aktywnych incydentów i generowanie nowych
+  // 2. Przetwarzanie aktywnych incydentów i generowanie nowych (leniwe wyznaczanie trasy!)
   for (const plot of state.plots) {
     const b = plot.building;
     if (!b || !b.isActive || !b.ownerId || b.destroyedRuins) continue;
-    const owner = state.players.find((p) => p.id === b.ownerId);
+    const owner = playersById.get(b.ownerId);
     if (!owner) continue;
-
-    const coverage = getSafetyCoverageForPlot(state, owner.id, plot);
-    const techMods = getPlayerGlobalTechModifiers(state, owner);
 
     if (b.activeHazard) {
       // Jeśli brakowało wyjazdu, a gracz zbudował/zwolnił pojazd lub stację — przypisz obsługę teraz!
       const sKind = getServiceKindForHazard(b.activeHazard.kind);
       const hasDisp = state.dispatches.some((d) => d.targetPlotId === plot.id);
       if (!hasDisp) {
+        const coverage = getSafetyCoverageForPlot(state, owner.id, plot, tickIndex);
         const respId =
           sKind === 'fire'
             ? coverage.fireStationPlotId
@@ -373,7 +445,7 @@ export function processHazardsTick(state: GameState): void {
                 ? coverage.hospitalPlotId
                 : coverage.policePlotId;
         if (respId) {
-          const stPlot = state.plots.find((p) => p.id === respId);
+          const stPlot = plotsById.get(respId);
           if (stPlot?.building) {
             const busy = countActiveDispatchesFromStation(state, respId);
             const route = computeWeightedRoadRouteWithIndex(stPlot, plot, owner.id, plotsByCoord, true, state);
@@ -502,10 +574,12 @@ export function processHazardsTick(state: GameState): void {
       b.type === 'investmentBank' ||
       b.type === 'resort';
 
+    const techMods = getPlayerGlobalTechModifiers(state, owner);
     const safetyReduction = Math.max(0.2, 1 - techMods.safetyBonus * 0.5);
     const damageRisk = b.damagePercent > 45 ? 1.8 : 1.0;
 
     if (hazmatProne && Math.random() < 0.0022 * safetyReduction * damageRisk) {
+      const coverage = getSafetyCoverageForPlot(state, owner.id, plot, tickIndex);
       const kind =
         b.type === 'uraniumMine' ||
         b.type === 'uraniumEnrichment' ||
@@ -518,14 +592,16 @@ export function processHazardsTick(state: GameState): void {
         pushHazardNews(state, plot, owner, kind, Boolean(coverage.hazmatPlotId));
       }
     } else if (fireProne && Math.random() < 0.0028 * safetyReduction * damageRisk) {
+      const coverage = getSafetyCoverageForPlot(state, owner.id, plot, tickIndex);
       triggerHazardForBuilding(b, 'fire', coverage, state, plot);
       if (owner.id === state.currentPlayerId) {
         pushHazardNews(state, plot, owner, 'fire', Boolean(coverage.fireStationPlotId));
       }
     } else if (heistProne) {
       const crimeFactor = 0.4 + plot.crimeScore / 60;
-      const patrolShield = Math.max(0.18, 1 - coverage.policePatrolRatio * 0.58);
+      const patrolShield = Math.max(0.18, 1 - (policePatrolRatioByOwner.get(owner.id) ?? 0) * 0.58);
       if (Math.random() < 0.009 * crimeFactor * patrolShield) {
+        const coverage = getSafetyCoverageForPlot(state, owner.id, plot, tickIndex);
         triggerHazardForBuilding(b, 'robbery', coverage, state, plot);
         if (owner.id === state.currentPlayerId) {
           pushHazardNews(state, plot, owner, 'robbery', coverage.hasPolice);
@@ -533,8 +609,9 @@ export function processHazardsTick(state: GameState): void {
       }
     } else if (
       (b.category === 'mining' || b.category === 'processing') &&
-      Math.random() < (coverage.hasHospital ? 0.002 : 0.005) * damageRisk
+      Math.random() < (hasHospitalByOwner.get(owner.id) ? 0.002 : 0.005) * damageRisk
     ) {
+      const coverage = getSafetyCoverageForPlot(state, owner.id, plot, tickIndex);
       triggerHazardForBuilding(b, 'medical_accident', coverage, state, plot);
     }
   }

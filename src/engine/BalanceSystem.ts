@@ -76,7 +76,8 @@ export function getUtilitySnapshotForPlot(
 
 export function computePlayerUtilityAndResourceBalance(
   state: GameState,
-  player: Player
+  player: Player,
+  precomputedClusters?: NetworkClusterMap
 ): UtilityBalanceReport {
   let electricityProduced = 0;
   let electricityConsumed = 0;
@@ -98,7 +99,7 @@ export function computePlayerUtilityAndResourceBalance(
   const resImport: Partial<Record<ResourceType, number>> = {};
   const resExport: Partial<Record<ResourceType, number>> = {};
 
-  const clusters = computeNetworkClusters(state);
+  const clusters = precomputedClusters ?? computeNetworkClusters(state);
   const clusterAcc = new Map<number, ClusterAccum>();
   const playerOwnedPlots: Plot[] = [];
 

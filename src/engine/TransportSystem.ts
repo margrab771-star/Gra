@@ -307,6 +307,53 @@ export function computeWeightedRoadRouteWithIndex(
   return out;
 }
 
+let cachedLogiStamp = '';
+let cachedAirByPlayer = new Map<string, Set<number>>();
+let cachedPortsByPlayer = new Map<string, Map<number, Plot[]>>();
+
+function getLogisticsHubIndex(
+  state: GameState,
+  clusters: NetworkClusterMap
+): { airByPlayer: Map<string, Set<number>>; portsByPlayer: Map<string, Map<number, Plot[]>> } {
+  const stamp = `${getNetworkStamp(state)}|${clusters.clusterCount}`;
+  if (stamp === cachedLogiStamp) {
+    return { airByPlayer: cachedAirByPlayer, portsByPlayer: cachedPortsByPlayer };
+  }
+  const airByPlayer = new Map<string, Set<number>>();
+  const portsByPlayer = new Map<string, Map<number, Plot[]>>();
+  for (const p of state.plots) {
+    const b = p.building;
+    if (!p.ownerId || !b || !b.isActive || b.destroyedRuins) continue;
+    if (b.type !== 'cargoAirport' && b.type !== 'cargoPort') continue;
+    const cid = clusters.clusterByPlotId.get(p.id) ?? 0;
+    if (cid === 0) continue;
+    if (b.type === 'cargoAirport') {
+      let set = airByPlayer.get(p.ownerId);
+      if (!set) {
+        set = new Set<number>();
+        airByPlayer.set(p.ownerId, set);
+      }
+      set.add(cid);
+    } else {
+      let byCid = portsByPlayer.get(p.ownerId);
+      if (!byCid) {
+        byCid = new Map<number, Plot[]>();
+        portsByPlayer.set(p.ownerId, byCid);
+      }
+      let arr = byCid.get(cid);
+      if (!arr) {
+        arr = [];
+        byCid.set(cid, arr);
+      }
+      arr.push(p);
+    }
+  }
+  cachedLogiStamp = stamp;
+  cachedAirByPlayer = airByPlayer;
+  cachedPortsByPlayer = portsByPlayer;
+  return { airByPlayer, portsByPlayer };
+}
+
 export function evaluatePlotLogisticsMode(
   state: GameState,
   playerId: string,
@@ -338,35 +385,27 @@ export function evaluatePlotLogisticsMode(
     return 'road';
   }
 
+  const { airByPlayer, portsByPlayer } = getLogisticsHubIndex(state, clusters);
+
   // Lotnisko Cargo dodaje tryb lotniczy TYLKO w obrębie tego samego klastra lądowo-mostowego
-  const hasAirport =
-    plotCluster !== 0 &&
-    state.plots.some(
-      (p) =>
-        p.ownerId === playerId &&
-        p.building?.type === 'cargoAirport' &&
-        p.building.isActive &&
-        !p.building.destroyedRuins &&
-        clusters.clusterByPlotId.get(p.id) === plotCluster
-    );
-  if (hasAirport) return 'air';
+  if (plotCluster !== 0 && airByPlayer.get(playerId)?.has(plotCluster)) {
+    return 'air';
+  }
 
   // Port Towarowy obsługuje ładunki w tym samym klastrze sieciowym (bez teleportacji przez wodę)
-  const hasPort =
-    plotCluster !== 0 &&
-    state.plots.some(
+  const clusterPorts = plotCluster !== 0 ? portsByPlayer.get(playerId)?.get(plotCluster) : undefined;
+  if (
+    clusterPorts &&
+    clusterPorts.some(
       (p) =>
-        p.ownerId === playerId &&
-        p.building?.type === 'cargoPort' &&
-        p.building.isActive &&
-        !p.building.destroyedRuins &&
-        clusters.clusterByPlotId.get(p.id) === plotCluster &&
-        (plot.terrain === 'coastal' ||
-          plot.hasWater ||
-          Math.hypot(p.gridX - plot.gridX, p.gridY - plot.gridY) <= 4 ||
-          computeWeightedRoadRouteWithIndex(plot, p, playerId, plotsByCoord, true, state) !== null)
-    );
-  if (hasPort) return 'sea';
+        plot.terrain === 'coastal' ||
+        plot.hasWater ||
+        Math.hypot(p.gridX - plot.gridX, p.gridY - plot.gridY) <= 4 ||
+        computeWeightedRoadRouteWithIndex(plot, p, playerId, plotsByCoord, true, state) !== null
+    )
+  ) {
+    return 'sea';
+  }
 
   if (startRoads.length > 0) {
     const visited = new Set<string>();

@@ -1,11 +1,13 @@
 import { DIFFICULTY_PRESETS, GAME_CONFIG, GOVERNMENT_CONFIGS } from '../config/gameConfig';
 import { getArchetypeDefinition } from '../data/archetypes';
+import { BUILDING_DEFINITIONS } from '../data/buildings';
 import { RESOURCE_DEFINITIONS } from '../data/resources';
 import { getCurrentLanguage } from '../i18n';
 import { formatCompactMoney, formatGameDate, formatMoney } from '../utils/formatters';
 export { hasRoadAccess, isRoadExemptBuilding } from './TransportSystem';
 import type {
   Building,
+  BuildingType,
   GameState,
   MarketCyclePhase,
   MarketCycleState,
@@ -615,6 +617,240 @@ function computeGroupDominanceScore(state: GameState, activeSet: Set<string>): n
   }
 
   return Math.max(0, Math.min(100, score));
+}
+
+export function getTrackedMonopolyResources(): readonly ResourceType[] {
+  return TRACKED_MONOPOLY_RESOURCES;
+}
+
+export interface PlayerMonopolyAnalysis {
+  playerProdByRes: Partial<Record<ResourceType, number>>;
+  totalProdByRes: Partial<Record<ResourceType, number>>;
+  playerShareByRes: Partial<Record<ResourceType, number>>;
+  leaderByRes: Partial<Record<ResourceType, { playerId: string; share: number }>>;
+  nonEnergyActiveCount: number;
+  hasElectricity: boolean;
+  cyclePhaseByRes: Partial<Record<ResourceType, MarketCyclePhase>>;
+}
+
+/**
+ * Szybka zbiorcza analiza udziałów w Globalnym Monopol Meterze oraz faz cykli rynkowych (O(N) w jednym przebiegu).
+ */
+export function getPlayerMonopolyAnalysis(
+  state: GameState,
+  playerId: string
+): PlayerMonopolyAnalysis {
+  const { prodByPlayer, totalByRes } = collectTrackedProduction(state);
+  const playerProdByRes = prodByPlayer[playerId] ?? {};
+  const playerShareByRes: Partial<Record<ResourceType, number>> = {};
+  const leaderByRes: Partial<Record<ResourceType, { playerId: string; share: number }>> = {};
+  let nonEnergyActiveCount = 0;
+  let hasElectricity = false;
+
+  for (const res of TRACKED_MONOPOLY_RESOURCES) {
+    const total = totalByRes[res] ?? 0;
+    const myAmt = playerProdByRes[res] ?? 0;
+    if (myAmt > 0) {
+      if (res === 'electricity') hasElectricity = true;
+      else nonEnergyActiveCount++;
+    }
+    if (total <= 0) {
+      playerShareByRes[res] = 0;
+      continue;
+    }
+    playerShareByRes[res] = Math.round((myAmt / total) * 100);
+    let topId = '';
+    let topShare = 0;
+    for (const p of state.players) {
+      if (p.isEliminated) continue;
+      const amt = prodByPlayer[p.id]?.[res] ?? 0;
+      if (amt <= 0) continue;
+      const pct = Math.round((amt / total) * 100);
+      if (pct > topShare) {
+        topShare = pct;
+        topId = p.id;
+      }
+    }
+    if (topId) {
+      leaderByRes[res] = { playerId: topId, share: topShare };
+    }
+  }
+
+  const cyclePhaseByRes: Partial<Record<ResourceType, MarketCyclePhase>> = {};
+  for (const [resKey, sector] of Object.entries(RESOURCE_SECTOR_MAP)) {
+    const c = state.marketCycles?.find((mc) => mc.sector === sector);
+    if (c) {
+      cyclePhaseByRes[resKey as ResourceType] = c.phase;
+    }
+  }
+
+  return {
+    playerProdByRes,
+    totalProdByRes: totalByRes,
+    playerShareByRes,
+    leaderByRes,
+    nonEnergyActiveCount,
+    hasElectricity,
+    cyclePhaseByRes,
+  };
+}
+
+export interface EstimatedBuildingEconomics {
+  buildCost: number;
+  grossRevenue: number;
+  inputCost: number;
+  operatingCost: number;
+  netProfit: number;
+  paybackRoi: number;
+  unmetInputsCount: number;
+  hasLocalInputCoverage: boolean;
+}
+
+/**
+ * Rzeczywista estymacja opłacalności budynku na tick (uwzględnia skalowanie zysków mediów,
+ * koszty HR/ZUS, surowców wsadowych, synergii, podatków i kar emisyjnych).
+ */
+export function estimateBuildingTickEconomics(
+  state: GameState,
+  player: Player,
+  buildingType: BuildingType,
+  opts: {
+    producedByRes?: Map<ResourceType, number>;
+    hasMarketListingByRes?: Set<ResourceType>;
+    isClosedMp?: boolean;
+    synergyPercent?: number;
+    passengerDemandPercent?: number;
+    plot?: Plot;
+    hasHQ?: boolean;
+  } = {}
+): EstimatedBuildingEconomics {
+  const def = BUILDING_DEFINITIONS[buildingType];
+  const entMods = getPlayerEntrepreneurModifiers(state, player);
+  const archMods = getArchetypeDefinition(player.archetype).modifiers;
+  const preset = DIFFICULTY_PRESETS[state.settings.difficultyPreset ?? 'standard'] ?? DIFFICULTY_PRESETS.standard;
+  const isClosedMp = opts.isClosedMp ?? (state.settings.mode === 'mp_fast' || state.settings.mode === 'mp_long');
+
+  let buildMult = 1.0;
+  if (def.category === 'mining' || def.category === 'processing') buildMult *= archMods.heavyBuildCostMult;
+  if (
+    buildingType === 'coalPowerPlant' ||
+    buildingType === 'coalMine' ||
+    buildingType === 'wasteIncinerator' ||
+    def.category === 'processing'
+  ) {
+    buildMult *= archMods.coalHeavyCostMult;
+  }
+  if (buildingType === 'rdLab' || buildingType === 'university' || buildingType === 'dataCenter') {
+    buildMult *= archMods.labPatentCostMult;
+  }
+  if (
+    buildingType === 'busDepot' ||
+    buildingType === 'metroStation' ||
+    buildingType === 'trainStation' ||
+    buildingType === 'passengerTerminal' ||
+    buildingType === 'warehouse'
+  ) {
+    buildMult *= archMods.passengerFleetCostMult;
+  }
+  if (state.government?.currentGov === 'free_market') {
+    buildMult *= 0.92;
+  }
+  const buildCost = Math.round(
+    def.baseCost * Math.max(0.55, 1 - entMods.researchDiscount * 0.35) * buildMult
+  );
+
+  const isCommercialConsumer =
+    def.category === 'real_estate' ||
+    def.category === 'attractions' ||
+    buildingType === 'jewelryWorkshop' ||
+    buildingType === 'jewelryLuxury';
+  const synPct = (opts.synergyPercent ?? 0) / 100;
+  const demPct = isCommercialConsumer ? ((opts.passengerDemandPercent ?? 100) - 100) / 100 : 0;
+  const rawComb = isCommercialConsumer ? synPct + demPct * 0.65 : synPct;
+  const cappedSyn = rawComb > 0.55 ? 0.55 + (rawComb - 0.55) * 0.42 : rawComb;
+  const synergyFactor = Math.max(0.55, Math.min(1.95, 1 + cappedSyn));
+
+  const plotAttr = opts.plot?.attractiveness ?? 55;
+  const realEstateFactor = isCommercialConsumer
+    ? Math.max(0.55, Math.min(1.38, (plotAttr / 65) * (1 + state.voterMood / 350)))
+    : 1.0;
+
+  let prodMult = synergyFactor * realEstateFactor * (1 + entMods.profitBonus);
+  if (def.category === 'mining') prodMult *= archMods.miningYieldMult;
+  if (isCommercialConsumer) prodMult *= 1 + archMods.retailMarginDelta;
+
+  const depositRichness =
+    def.requiredDeposit && opts.plot
+      ? opts.plot.deposits.find((d) => d.type === def.requiredDeposit)?.richness ?? 1
+      : 1;
+
+  let grossRevenue = def.baseRevenue * prodMult;
+  for (const [resKey, qty] of Object.entries(def.outputs)) {
+    const r = resKey as ResourceType;
+    const utilScale = r === 'electricity' ? 0.32 : r === 'water' ? 0.36 : 1.0;
+    const price = getResourcePrice(state, r) * (1 + entMods.sellPriceBonus);
+    grossRevenue += (qty ?? 0) * prodMult * depositRichness * price * utilScale;
+  }
+
+  let inputCost = 0;
+  let unmetInputsCount = 0;
+  let localHits = 0;
+  const inputEntries = Object.entries(def.inputs);
+  for (const [resKey, rawQty] of inputEntries) {
+    const r = resKey as ResourceType;
+    const qty = rawQty ?? 0;
+    if (qty <= 0) continue;
+    if (r === 'water') {
+      inputCost += qty * (getResourcePrice(state, 'water') / 5);
+      continue;
+    }
+    const localOut = opts.producedByRes?.get(r) ?? 0;
+    const stockAmt = player.warehouseStockpile[r] ?? 0;
+    const hasLocal = localOut >= qty * 0.5 || stockAmt >= qty * 5;
+    if (hasLocal) {
+      localHits++;
+      inputCost += qty * getResourcePrice(state, r) * 0.52;
+    } else {
+      unmetInputsCount++;
+      const marketAvailable = !isClosedMp || Boolean(opts.hasMarketListingByRes?.has(r));
+      const mult = marketAvailable ? 1.05 : 2.2;
+      inputCost += qty * getResourcePrice(state, r) * (1 - entMods.buyPriceDiscount) * mult;
+    }
+  }
+
+  const shortagePremium = 1 + ((state.laborShortageIndex ?? 10) / 100) * 0.65;
+  const wagePerWorker = GAME_CONFIG.baseWagePerWorkerPerTick * shortagePremium * 1.02;
+  const hrPayroll = def.maxWorkers * wagePerWorker * (1 + 0.2048 * state.zusMultiplier);
+  const energyCost = Math.max(0, def.electricityUsage) * (getResourcePrice(state, 'electricity') / 10);
+  const waterCost = Math.max(0, def.waterUsage) * (getResourcePrice(state, 'water') / 5);
+  const maint =
+    def.baseMaintenance *
+    (opts.hasHQ ? 0.9 : 1.0) *
+    preset.maintenanceMult *
+    (def.category === 'mining' || def.category === 'processing' ? archMods.industrialUpkeepMult : 1.0);
+  const ecoFine =
+    def.pollutionLevel > 3
+      ? def.pollutionLevel * 115 * archMods.pollutionFineMult
+      : 0;
+
+  const operatingCost = hrPayroll + energyCost + waterCost + maint + ecoFine;
+  const preTaxNet = grossRevenue - inputCost - operatingCost;
+  const estTax =
+    Math.max(0, preTaxNet) * state.taxRate +
+    (def.category === 'processing' ? grossRevenue * GAME_CONFIG.vatExciseRate * 0.25 : 0);
+  const netProfit = Math.round(preTaxNet - estTax);
+  const paybackRoi = (netProfit / Math.max(85_000, buildCost)) * 1000;
+
+  return {
+    buildCost,
+    grossRevenue: Math.round(grossRevenue),
+    inputCost: Math.round(inputCost),
+    operatingCost: Math.round(operatingCost),
+    netProfit,
+    paybackRoi,
+    unmetInputsCount,
+    hasLocalInputCoverage: inputEntries.length === 0 || localHits === inputEntries.length,
+  };
 }
 
 export function getOverallDominanceScore(state: GameState, playerId: string): number {

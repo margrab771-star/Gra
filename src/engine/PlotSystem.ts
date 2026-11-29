@@ -322,115 +322,176 @@ export function hasPlayerDiscoveredPlot(
 }
 
 export function recalculateSpatialNetwork(plots: Plot[]): void {
-  const size = Math.round(Math.sqrt(plots.length));
-  const roadPlots = plots.filter((p) => p.hasRoad);
-  const powerGenerators = plots.filter(
-    (p) =>
-      p.building &&
-      p.building.isActive &&
-      !p.building.destroyedRuins &&
-      (p.building.category === 'energy' ||
-        p.building.type === 'copperCablePlant' ||
-        p.building.type === 'wasteIncinerator' ||
-        p.building.type === 'plasmaGasificationPlant')
-  );
-  const waterSources = plots.filter(
-    (p) =>
-      p.terrain === 'water' ||
-      p.terrain === 'coastal' ||
-      (p.building &&
-        p.building.isActive &&
-        !p.building.destroyedRuins &&
-        (p.building.type === 'waterPlant' ||
-          p.building.type === 'bioSewagePlant' ||
-          p.building.type === 'closedLoopSewagePlant'))
-  );
-  const heavyIndustry = plots.filter(
-    (p) =>
-      p.building &&
-      p.building.isActive &&
-      !p.building.destroyedRuins &&
-      (p.building.category === 'mining' ||
-        p.building.type === 'oilRefinery' ||
-        p.building.type === 'steelMill' ||
-        p.building.type === 'chemicalPlant' ||
-        p.building.type === 'coalPowerPlant' ||
-        p.building.type === 'gasPowerPlant' ||
-        p.building.type === 'wasteIncinerator' ||
-        p.building.type === 'wasteLandfill' ||
-        p.building.type === 'uraniumEnrichment' ||
-        p.building.type === 'batteryFactory')
-  );
-  const attractions = plots.filter(
-    (p) =>
-      p.building &&
-      p.building.isActive &&
-      !p.building.destroyedRuins &&
-      (p.building.type === 'amusementPark' ||
-        p.building.type === 'culturalCenter' ||
-        p.building.type === 'marinaPromenade' ||
-        p.building.type === 'casino' ||
-        p.building.type === 'cityPark' ||
-        p.building.type === 'monumentFountain' ||
-        p.building.type === 'monumentObelisk' ||
-        p.building.type === 'monumentHelipad' ||
-        p.building.type === 'monumentFounder' ||
-        p.building.type === 'season1DominionSpire' ||
-        p.building.type === 'arenaStadium' ||
-        p.building.type === 'gastronomyBoulevard')
-  );
-  const parks = plots.filter(
-    (p) =>
-      p.building &&
-      p.building.isActive &&
-      !p.building.destroyedRuins &&
-      (p.building.type === 'cityPark' ||
-        p.building.type === 'monumentFountain' ||
-        p.building.type === 'monumentObelisk' ||
-        p.building.type === 'monumentHelipad' ||
-        p.building.type === 'monumentFounder' ||
-        p.building.type === 'season1DominionSpire')
-  );
-  const casinos = plots.filter(
-    (p) => p.building && p.building.isActive && !p.building.destroyedRuins && p.building.type === 'casino'
-  );
-  const policeStations = plots.filter(
-    (p) =>
-      p.building &&
-      p.building.isActive &&
-      !p.building.destroyedRuins &&
-      (p.building.type === 'policeStation' || p.building.type === 'militaryBase')
-  );
-  const devBoosters = plots.filter(
-    (p) =>
-      p.building &&
-      !p.building.destroyedRuins &&
-      (p.building.category === 'real_estate' ||
-        p.building.category === 'attractions' ||
-        p.building.category === 'education')
-  );
+  const n = plots.length;
+  const size = Math.round(Math.sqrt(n));
+  const totalCells = size * size;
+  const waterTerrainGrid = new Uint8Array(totalCells);
+  const roadDist = new Int16Array(totalCells);
+  roadDist.fill(99);
+  const bfsQueue = new Int32Array(totalCells);
+  let qHead = 0;
+  let qTail = 0;
 
-  for (const plot of plots) {
+  const powerGenerators: Plot[] = [];
+  const waterPlantSources: Plot[] = [];
+  const heavyIndustry: {
+    plot: Plot;
+    baseWeight: number;
+    factor: number;
+  }[] = [];
+  const attractions: Plot[] = [];
+  const parks: Plot[] = [];
+  const casinos: Plot[] = [];
+  let policePatrolReduction = 0;
+  const devBoosters: Plot[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const p = plots[i];
+    if (p.gridX >= 0 && p.gridX < size && p.gridY >= 0 && p.gridY < size) {
+      const idx = p.gridY * size + p.gridX;
+      if (p.terrain === 'water' || p.terrain === 'coastal') {
+        waterTerrainGrid[idx] = 1;
+      }
+      if (p.hasRoad) {
+        roadDist[idx] = 0;
+        bfsQueue[qTail++] = idx;
+      }
+    }
+
+    const b = p.building;
+    if (!b || b.destroyedRuins) continue;
+
+    if (
+      b.category === 'real_estate' ||
+      b.category === 'attractions' ||
+      b.category === 'education'
+    ) {
+      devBoosters.push(p);
+    }
+
+    if (!b.isActive) continue;
+
+    if (
+      b.category === 'energy' ||
+      b.type === 'copperCablePlant' ||
+      b.type === 'wasteIncinerator' ||
+      b.type === 'plasmaGasificationPlant'
+    ) {
+      powerGenerators.push(p);
+    }
+    if (
+      b.type === 'waterPlant' ||
+      b.type === 'bioSewagePlant' ||
+      b.type === 'closedLoopSewagePlant'
+    ) {
+      waterPlantSources.push(p);
+    }
+    if (
+      b.category === 'mining' ||
+      b.type === 'oilRefinery' ||
+      b.type === 'steelMill' ||
+      b.type === 'chemicalPlant' ||
+      b.type === 'coalPowerPlant' ||
+      b.type === 'gasPowerPlant' ||
+      b.type === 'wasteIncinerator' ||
+      b.type === 'wasteLandfill' ||
+      b.type === 'uraniumEnrichment' ||
+      b.type === 'batteryFactory'
+    ) {
+      const hasCleanFilter = b.techTree.some(
+        (tn) => tn.status === 'done' && tn.effects.cleanFilter
+      );
+      const hazmatLeak =
+        b.activeHazard &&
+        (b.activeHazard.kind === 'chemical_leak' || b.activeHazard.kind === 'radiation') &&
+        !b.activeHazard.contained;
+      const baseWeight = b.type === 'wasteLandfill' ? 5.5 : 10;
+      const factor = hazmatLeak ? 1.8 : hasCleanFilter ? 0.2 : 1.0;
+      heavyIndustry.push({ plot: p, baseWeight, factor });
+    }
+    if (
+      b.type === 'amusementPark' ||
+      b.type === 'culturalCenter' ||
+      b.type === 'marinaPromenade' ||
+      b.type === 'casino' ||
+      b.type === 'cityPark' ||
+      b.type === 'monumentFountain' ||
+      b.type === 'monumentObelisk' ||
+      b.type === 'monumentHelipad' ||
+      b.type === 'monumentFounder' ||
+      b.type === 'season1DominionSpire' ||
+      b.type === 'arenaStadium' ||
+      b.type === 'gastronomyBoulevard'
+    ) {
+      attractions.push(p);
+    }
+    if (
+      b.type === 'cityPark' ||
+      b.type === 'monumentFountain' ||
+      b.type === 'monumentObelisk' ||
+      b.type === 'monumentHelipad' ||
+      b.type === 'monumentFounder' ||
+      b.type === 'season1DominionSpire'
+    ) {
+      parks.push(p);
+    }
+    if (b.type === 'casino') {
+      casinos.push(p);
+    }
+    if (b.type === 'policeStation' || b.type === 'militaryBase') {
+      const fleet = b.fleetSize ?? 2;
+      const patrolFactor = Math.min(45, fleet * 10);
+      policePatrolReduction += Math.round(patrolFactor * 0.7);
+    }
+  }
+
+  const hasAnyRoad = qTail > 0;
+  while (qHead < qTail) {
+    const cur = bfsQueue[qHead++];
+    const nextDist = roadDist[cur] + 1;
+    const cx = cur % size;
+    const cy = (cur - cx) / size;
+    if (cx > 0 && roadDist[cur - 1] > nextDist) {
+      roadDist[cur - 1] = nextDist;
+      bfsQueue[qTail++] = cur - 1;
+    }
+    if (cx + 1 < size && roadDist[cur + 1] > nextDist) {
+      roadDist[cur + 1] = nextDist;
+      bfsQueue[qTail++] = cur + 1;
+    }
+    if (cy > 0 && roadDist[cur - size] > nextDist) {
+      roadDist[cur - size] = nextDist;
+      bfsQueue[qTail++] = cur - size;
+    }
+    if (cy + 1 < size && roadDist[cur + size] > nextDist) {
+      roadDist[cur + size] = nextDist;
+      bfsQueue[qTail++] = cur + size;
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    const plot = plots[i];
+    const px = plot.gridX;
+    const py = plot.gridY;
+
     if (plot.hasRoad || plot.terrain === 'urban') {
       plot.distanceToRoad = 0;
-    } else if (roadPlots.length > 0) {
-      let minD = 99;
-      for (const rp of roadPlots) {
-        const d = Math.abs(rp.gridX - plot.gridX) + Math.abs(rp.gridY - plot.gridY);
-        if (d < minD) minD = d;
-        if (minD <= 1) break;
-      }
-      plot.distanceToRoad = minD;
+    } else if (hasAnyRoad && px >= 0 && px < size && py >= 0 && py < size) {
+      plot.distanceToRoad = roadDist[py * size + px];
     } else {
       plot.distanceToRoad = 5;
     }
 
     let hasPower = plot.terrain === 'urban';
     if (!hasPower) {
-      for (const gp of powerGenerators) {
+      for (let j = 0; j < powerGenerators.length; j++) {
+        const gp = powerGenerators[j];
         const range = gp.building?.type === 'nuclearPowerPlant' ? 16 : 9;
-        const d = Math.hypot(gp.gridX - plot.gridX, gp.gridY - plot.gridY);
-        if (d <= range) {
+        const dx = gp.gridX - px;
+        if (dx > range || dx < -range) continue;
+        const dy = gp.gridY - py;
+        if (dy > range || dy < -range) continue;
+        if (dx * dx + dy * dy <= range * range) {
           hasPower = true;
           break;
         }
@@ -440,46 +501,70 @@ export function recalculateSpatialNetwork(plots: Plot[]): void {
 
     let hasWater = plot.terrain === 'urban' || plot.terrain === 'coastal';
     if (!hasWater) {
-      for (const wp of waterSources) {
+      for (let j = 0; j < waterPlantSources.length; j++) {
+        const wp = waterPlantSources[j];
         const range = wp.building?.type === 'waterPlant' ? 11 : 4;
-        const d = Math.hypot(wp.gridX - plot.gridX, wp.gridY - plot.gridY);
-        if (d <= range) {
+        const dx = wp.gridX - px;
+        if (dx > range || dx < -range) continue;
+        const dy = wp.gridY - py;
+        if (dy > range || dy < -range) continue;
+        if (dx * dx + dy * dy <= range * range) {
           hasWater = true;
           break;
+        }
+      }
+    }
+    if (!hasWater) {
+      const y0 = Math.max(0, py - 4);
+      const y1 = Math.min(size - 1, py + 4);
+      const x0 = Math.max(0, px - 4);
+      const x1 = Math.min(size - 1, px + 4);
+      outerWater: for (let wy = y0; wy <= y1; wy++) {
+        const dySq = (wy - py) * (wy - py);
+        const rowOff = wy * size;
+        for (let wx = x0; wx <= x1; wx++) {
+          if (waterTerrainGrid[rowOff + wx] === 1 && (wx - px) * (wx - px) + dySq <= 16) {
+            hasWater = true;
+            break outerWater;
+          }
         }
       }
     }
     plot.hasWater = hasWater;
 
     let penalty = 0;
-    for (const hp of heavyIndustry) {
-      if (hp.id === plot.id) continue;
-      const d = Math.hypot(hp.gridX - plot.gridX, hp.gridY - plot.gridY);
+    for (let j = 0; j < heavyIndustry.length; j++) {
+      const hi = heavyIndustry[j];
+      if (hi.plot.id === plot.id) continue;
+      const dx = hi.plot.gridX - px;
+      if (dx > 3 || dx < -3) continue;
+      const dy = hi.plot.gridY - py;
+      if (dy > 3 || dy < -3) continue;
+      const d = Math.hypot(dx, dy);
       if (d <= 3.6) {
-        const hasCleanFilter = hp.building?.techTree.some(
-          (n) => n.status === 'done' && n.effects.cleanFilter
-        );
-        const hazmatLeak =
-          hp.building?.activeHazard &&
-          (hp.building.activeHazard.kind === 'chemical_leak' ||
-            hp.building.activeHazard.kind === 'radiation') &&
-          !hp.building.activeHazard.contained;
-        const baseWeight = hp.building?.type === 'wasteLandfill' ? 5.5 : 10;
-        const factor = hazmatLeak ? 1.8 : hasCleanFilter ? 0.2 : 1.0;
-        penalty += Math.round((4.0 - d) * baseWeight * factor);
+        penalty += Math.round((4.0 - d) * hi.baseWeight * hi.factor);
       }
     }
     let parkMitigation = 0;
-    for (const pk of parks) {
-      const d = Math.hypot(pk.gridX - plot.gridX, pk.gridY - plot.gridY);
-      if (d <= 2.6) parkMitigation += 0.35;
+    for (let j = 0; j < parks.length; j++) {
+      const pk = parks[j];
+      const dx = pk.gridX - px;
+      if (dx > 2 || dx < -2) continue;
+      const dy = pk.gridY - py;
+      if (dy > 2 || dy < -2) continue;
+      if (dx * dx + dy * dy <= 6.76) parkMitigation += 0.35;
     }
     plot.neighborPenalty = Math.min(75, Math.round(penalty * Math.max(0.35, 1 - parkMitigation)));
 
     let attrBonus = 0;
-    for (const ap of attractions) {
+    for (let j = 0; j < attractions.length; j++) {
+      const ap = attractions[j];
       if (ap.id === plot.id) continue;
-      const d = Math.hypot(ap.gridX - plot.gridX, ap.gridY - plot.gridY);
+      const dx = ap.gridX - px;
+      if (dx > 4 || dx < -4) continue;
+      const dy = ap.gridY - py;
+      if (dy > 4 || dy < -4) continue;
+      const d = Math.hypot(dx, dy);
       if (d <= 4.2) {
         attrBonus += Math.round((4.5 - d) * 7);
       }
@@ -488,8 +573,13 @@ export function recalculateSpatialNetwork(plots: Plot[]): void {
 
     // Przestępczość lokalna (Kasyna / duże centra vs Policja)
     let crime = plot.terrain === 'urban' ? 14 : 5;
-    for (const cp of casinos) {
-      const d = Math.hypot(cp.gridX - plot.gridX, cp.gridY - plot.gridY);
+    for (let j = 0; j < casinos.length; j++) {
+      const cp = casinos[j];
+      const dx = cp.gridX - px;
+      if (dx > 6 || dx < -6) continue;
+      const dy = cp.gridY - py;
+      if (dy > 6 || dy < -6) continue;
+      const d = Math.hypot(dx, dy);
       if (d <= 6) {
         crime += Math.round((6.5 - d) * 9);
       }
@@ -503,10 +593,8 @@ export function recalculateSpatialNetwork(plots: Plot[]): void {
     ) {
       crime += 15;
     }
-    for (const pp of policeStations) {
-      const fleet = pp.building?.fleetSize ?? 2;
-      const patrolFactor = Math.min(45, fleet * 10);
-      crime = Math.max(0, crime - Math.round(patrolFactor * 0.7));
+    if (policePatrolReduction > 0) {
+      crime = Math.max(0, crime - policePatrolReduction);
     }
     plot.crimeScore = Math.max(0, Math.min(100, crime));
 
@@ -526,10 +614,14 @@ export function recalculateSpatialNetwork(plots: Plot[]): void {
                   : 50;
 
     let devBoost = 0;
-    for (const p2 of devBoosters) {
+    for (let j = 0; j < devBoosters.length; j++) {
+      const p2 = devBoosters[j];
       if (p2.id === plot.id) continue;
-      const d = Math.hypot(p2.gridX - plot.gridX, p2.gridY - plot.gridY);
-      if (d <= 3.5) devBoost += 6;
+      const dx = p2.gridX - px;
+      if (dx > 3 || dx < -3) continue;
+      const dy = p2.gridY - py;
+      if (dy > 3 || dy < -3) continue;
+      if (dx * dx + dy * dy <= 12.25) devBoost += 6;
     }
 
     const radPenalty = (plot.irradiatedTicks ?? 0) > 0 ? 50 : 0;
@@ -550,7 +642,7 @@ export function recalculateSpatialNetwork(plots: Plot[]): void {
         plot.building && plot.building.category === 'mining' ? 35_000 : 0;
       const devFactor = 1 + Math.min(1.0, (devBoost + plot.attractionBonus) * 0.035);
       const pollutionFactor = Math.max(0.6, 1 - plot.neighborPenalty * 0.004);
-      const distCenter = Math.hypot(plot.gridX - size / 2, plot.gridY - size / 2);
+      const distCenter = Math.hypot(px - size / 2, py - size / 2);
       const locationBonus = Math.max(0.85, 1.32 - distCenter / (size * 1.15));
 
       plot.price =
