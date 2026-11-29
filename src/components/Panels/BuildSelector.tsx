@@ -95,6 +95,7 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
     const categoryFiltered = BUILDING_DEFINITION_LIST.filter((def) => {
       if (selectedCategory !== 'all' && def.category !== selectedCategory) return false;
       if (def.requiredCosmeticUnlockId) {
+        if (def.type === 'season1DominionSpire') return true;
         return Boolean(currentPlayer.playerCard?.unlockedMonumentIds?.includes(def.type));
       }
       return true;
@@ -108,8 +109,13 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
           Boolean(currentPlayer.playerCard?.unlockedMonumentIds?.includes(def.type)))
     );
 
+    const buildableNowSet = new Set(buildableNow.map((def) => def.type));
     const lockedCount = categoryFiltered.length - buildableNow.length;
-    const filtered = showLockedTiers ? categoryFiltered : buildableNow;
+    const filtered = showLockedTiers
+      ? categoryFiltered
+      : categoryFiltered.filter(
+          (def) => buildableNowSet.has(def.type) || def.type === 'season1DominionSpire'
+        );
     const plotHasRoadAccess = hasRoadAccess(gameState, plot, currentPlayer.id);
     const terrainLabel = localizeTerrain(plot.terrain, TERRAIN_NAMES[plot.terrain], lang);
 
@@ -222,7 +228,7 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
         </div>
 
         {/* Lista struktur */}
-        <div className="space-y-2.5 max-h-[54vh] md:max-h-[58vh] overflow-y-auto pr-1">
+        <div className="space-y-2.5 pr-0.5">
           {filtered.length === 0 ? (
             <div className="p-4 rounded-lg bg-[#0b0f17] border border-[#243044] text-center text-xs text-slate-400 space-y-2">
               <div>
@@ -274,9 +280,19 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
                 gameState.plots.some(
                   (p) => p.ownerId === currentPlayer.id && p.building?.type === 'corporateHQ'
                 );
+              const spireDuplicate =
+                def.type === 'season1DominionSpire' &&
+                gameState.plots.some(
+                  (p) =>
+                    p.ownerId === currentPlayer.id &&
+                    p.building?.type === 'season1DominionSpire'
+                );
+              const spireLocked =
+                def.type === 'season1DominionSpire' &&
+                !currentPlayer.playerCard?.unlockedMonumentIds?.includes('season1DominionSpire');
 
               const showFullChecklist =
-                !check.ok || showLockedTiers || !corpMet || !unlockTechMet;
+                !check.ok || showLockedTiers || !corpMet || !unlockTechMet || spireLocked || spireDuplicate;
               const synPreview = previewBuildingSynergyAtPlot(gameState, plot, def.type);
 
               return (
@@ -298,6 +314,18 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
                           <span className="font-semibold text-slate-100 text-sm leading-tight">
                             {def.name}
                           </span>
+                          {spireLocked && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/55 text-[10px] font-semibold text-amber-200">
+                              {lang === 'en'
+                                ? '🔒 Reward: Season 1 Battle Pass (Tier 30)'
+                                : '🔒 Nagroda: Karnet Sezon 1 (Poz. 30)'}
+                            </span>
+                          )}
+                          {def.type === 'season1DominionSpire' && !spireLocked && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-[10px] font-semibold text-amber-300">
+                              {lang === 'en' ? '🏆 S1 Tier 30 • Max 1' : '🏆 Sezon 1 Poz. 30 • Maks. 1'}
+                            </span>
+                          )}
                           {!corpMet && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[10px] font-semibold text-amber-300">
                               🔒 {lang === 'en' ? 'Tier' : 'Etap'} {def.requiredCorpLevel}: {requiredCorpInfo.name}
@@ -446,6 +474,26 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
                             {lang === 'en'
                               ? 'Corporate HQ has already been constructed in your empire.'
                               : 'Siedziba Główna HQ została już zbudowana w Twoim imperium.'}
+                          </span>
+                        </div>
+                      )}
+                      {spireLocked && (
+                        <div className="text-amber-300">
+                          <span className="font-bold mr-1">✕</span>
+                          <span>
+                            {lang === 'en'
+                              ? 'Exclusive Season 1 Battle Pass (Tier 30) reward — claim in Menu -> Battle Pass (never sold in CEO Shop).'
+                              : 'Ekskluzywna nagroda Karnetu Sezon 1 (Poz. 30) — odbierz w Menu -> Karnet Bojowy (niedostępna w Sklepie Prezesa).'}
+                          </span>
+                        </div>
+                      )}
+                      {spireDuplicate && (
+                        <div className="text-rose-400">
+                          <span className="font-bold mr-1">✕</span>
+                          <span>
+                            {lang === 'en'
+                              ? 'Season 1 Dominion Spire has already been constructed in your empire (max 1).'
+                              : 'Wieża Dominacji Sezonu 1 została już zbudowana w Twoim imperium (maks. 1).'}
                           </span>
                         </div>
                       )}

@@ -311,7 +311,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   };
 
   const diagnosticsFooterBar = (
-    <div className="px-5 py-2.5 border-t border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2.5 text-xs shrink-0">
+    <div className="px-3.5 sm:px-5 py-2 border-t border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 rounded-b-2xl">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-slate-400 font-medium">{t('lobby.turnStatusLabel')}</span>
         <span
@@ -387,9 +387,9 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
     });
 
     return (
-      <div className="min-h-screen w-full bg-[#080c14] text-slate-100 flex items-center justify-center p-2.5 md:p-5 overflow-y-auto">
-        <div className="w-[92vw] max-w-[1280px] lg:max-h-[95vh] rounded-2xl bg-[#111827] border border-[#243044] shadow-2xl flex flex-col overflow-hidden">
-          <div className="px-4 md:px-5 py-3 border-b border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div className="min-h-dvh w-full bg-[#080c14] text-slate-100 flex flex-col justify-center p-2 sm:p-4 overflow-y-auto overflow-x-hidden">
+        <div className="w-full sm:w-[95vw] max-w-[1280px] mx-auto my-auto lg:max-h-[95dvh] rounded-2xl bg-[#111827] border border-[#243044] shadow-2xl flex flex-col lg:overflow-hidden">
+          <div className="px-3.5 sm:px-5 py-2.5 border-b border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2 shrink-0 rounded-t-2xl">
             <div>
               <div className="text-[11px] font-mono text-sky-400 flex items-center gap-2 flex-wrap">
                 <span>{t('lobby.roomHeader')}</span>
@@ -445,7 +445,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 md:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+          <div className="flex-1 lg:overflow-y-auto p-3.5 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 text-xs">
             {/* LEWA KOLUMNA: Ustawienia Hosta */}
             <div className="lg:col-span-6 space-y-3">
               {isHost && (
@@ -455,7 +455,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               )}
 
               <div className="p-3 rounded-xl bg-[#0b0f17] border border-[#243044] space-y-2.5">
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div>
                     <label className="text-slate-400 flex items-center gap-1 mb-1 text-[11px]">
                       <span>{t('lobby.tempo')}</span>
@@ -969,24 +969,24 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
     );
   }
 
-  // Widok przed pokojem (2 kolumny dopasowane do monitora)
+  // Widok przed pokojem (2 kolumny dopasowane do monitora i urządzeń mobilnych)
   return (
-    <div className="min-h-screen w-full bg-[#080c14] text-slate-100 flex items-center justify-center p-2.5 md:p-5 overflow-y-auto">
-      <div className="w-[92vw] max-w-[1220px] lg:max-h-[94vh] rounded-2xl bg-[#111827] border border-[#243044] shadow-2xl flex flex-col overflow-hidden">
-        <div className="px-5 md:px-6 py-3.5 border-b border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div>
-            <h2 className="text-lg md:text-2xl font-extrabold text-white tracking-tight">
+    <div className="min-h-dvh w-full bg-[#080c14] text-slate-100 flex flex-col justify-center p-2 sm:p-4 overflow-y-auto overflow-x-hidden">
+      <div className="w-full sm:w-[95vw] max-w-[1220px] mx-auto my-auto lg:max-h-[94dvh] rounded-2xl bg-[#111827] border border-[#243044] shadow-2xl flex flex-col lg:overflow-hidden">
+        <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2 shrink-0 rounded-t-2xl">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-xl 2xl:text-2xl font-extrabold text-white tracking-tight">
               {t('lobby.title')}
             </h2>
-            <p className="text-xs md:text-sm text-slate-400">{t('lobby.subtitle')}</p>
+            <p className="text-[11px] sm:text-xs 2xl:text-sm text-slate-400">{t('lobby.subtitle')}</p>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <LanguageSwitcher compact />
             {onOpenTutorial && (
               <button
                 type="button"
                 onClick={onOpenTutorial}
-                className="px-3 py-1.5 rounded-xl bg-[#182235] border border-amber-500/40 text-amber-200 text-xs md:text-sm font-semibold cursor-pointer"
+                className="px-2.5 py-1.5 rounded-xl bg-[#182235] border border-amber-500/40 text-amber-200 text-xs sm:text-sm font-semibold cursor-pointer"
               >
                 🎓
               </button>
@@ -994,14 +994,14 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             <button
               type="button"
               onClick={onLeave}
-              className="px-4 py-2 rounded-xl bg-[#1a2438] hover:bg-[#24314a] text-sm text-slate-200 font-semibold cursor-pointer"
+              className="px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-[#1a2438] hover:bg-[#24314a] text-xs sm:text-sm text-slate-200 font-semibold cursor-pointer"
             >
               {t('common.back')}
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs md:text-sm">
+        <div className="flex-1 lg:overflow-y-auto p-3.5 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs md:text-sm">
           {/* LEWA KOLUMNA: Profil Prezesa do Pokoju */}
           <div className="lg:col-span-5 space-y-4">
             <div>
@@ -1049,7 +1049,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
           {/* PRAWA KOLUMNA: Zakładki Stwórz / Otwarte Sesje / Dołącz */}
           <div className="lg:col-span-7 flex flex-col justify-between gap-4">
             <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => selectModeTab('choose')}

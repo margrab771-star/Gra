@@ -26,6 +26,7 @@ const ENTERTAINMENT_ANCHORS = new Set<BuildingType>([
   'monumentObelisk',
   'monumentHelipad',
   'monumentFounder',
+  'season1DominionSpire',
   'gastronomyBoulevard',
 ]);
 
@@ -78,6 +79,28 @@ const SMOG_SENSITIVE_TYPES = new Set<BuildingType>([
   'marinaPromenade',
   'verticalFarm',
 ]);
+
+function isDominionSpireAuraTarget(type: BuildingType): boolean {
+  if (
+    type === 'cityPark' ||
+    type === 'monumentFountain' ||
+    type === 'monumentObelisk' ||
+    type === 'monumentHelipad' ||
+    type === 'monumentFounder' ||
+    type === 'season1DominionSpire'
+  ) {
+    return false;
+  }
+  const cat = BUILDING_DEFINITIONS[type]?.category;
+  return (
+    cat === 'real_estate' ||
+    cat === 'attractions' ||
+    cat === 'finance' ||
+    cat === 'influence' ||
+    type === 'jewelryWorkshop' ||
+    type === 'jewelryLuxury'
+  );
+}
 
 function isClusterIndustrial(type: BuildingType): boolean {
   const cat = BUILDING_DEFINITIONS[type]?.category;
@@ -202,8 +225,10 @@ function evaluateSynergyWithIndex(
   let entertainmentPercent = 0;
   let industrialPercent = 0;
   let innovationPercent = 0;
+  let spireAuraPercent = 0;
   let smogPenalty = 0;
   let parkCount = 0;
+  let seenDominionSpire = false;
 
   const seenRetailTypes = new Set<BuildingType>();
   const seenEntTypes = new Set<BuildingType>();
@@ -260,6 +285,23 @@ function evaluateSynergyWithIndex(
       }
       if (ot === 'apartmentComplex' && dist <= 3.1) {
         nearbyApartments++;
+      }
+
+      if (
+        ot === 'season1DominionSpire' &&
+        ot !== targetType &&
+        dist <= 3.2 &&
+        !seenDominionSpire &&
+        isDominionSpireAuraTarget(targetType)
+      ) {
+        seenDominionSpire = true;
+        spireAuraPercent = 5;
+        items.push({
+          kind: 'dominion_spire_aura',
+          label: 'Aura Wieży Dominacji S1',
+          percentDelta: 5,
+          sourcePlotId: other.id,
+        });
       }
 
       // Promień 1-2 pola (maks ~2.4 euklidesowo obejmuje skosy 2x2 / 3x3)
@@ -327,7 +369,8 @@ function evaluateSynergyWithIndex(
             ot === 'monumentFountain' ||
             ot === 'monumentObelisk' ||
             ot === 'monumentHelipad' ||
-            ot === 'monumentFounder') &&
+            ot === 'monumentFounder' ||
+            ot === 'season1DominionSpire') &&
           SMOG_SENSITIVE_TYPES.has(targetType)
         ) {
           parkCount++;
@@ -395,7 +438,8 @@ function evaluateSynergyWithIndex(
     retailPercent +
     entertainmentPercent +
     industrialPercent +
-    innovationPercent -
+    innovationPercent +
+    spireAuraPercent -
     smogPenalty;
 
   return {

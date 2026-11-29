@@ -98,7 +98,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         };
 
   return (
-    <div className="min-h-screen w-full bg-[#080c14] text-slate-100 flex items-center justify-center p-3 sm:p-4 xl:p-6 relative overflow-y-auto overflow-x-hidden">
+    <div className="min-h-dvh w-full bg-[#080c14] text-slate-100 flex flex-col justify-center p-2.5 sm:p-4 2xl:p-6 relative overflow-y-auto overflow-x-hidden">
       {/* Animowane tło izometryczne i linie fintech */}
       <div
         className="absolute -inset-8 opacity-15 pointer-events-none menu-grid-drift"
@@ -127,25 +127,25 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         />
       </svg>
 
-      <div className="relative z-10 w-[92vw] max-w-[1280px] space-y-3.5 xl:space-y-5 my-auto">
+      <div className="relative z-10 w-full max-w-[1280px] mx-auto px-0.5 sm:px-2 space-y-2.5 sm:space-y-3.5 2xl:space-y-5 my-auto">
         {/* Pasek górny z przełącznikiem PL | EN */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs xl:text-sm font-mono uppercase tracking-wider">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] sm:text-xs 2xl:text-sm font-mono uppercase tracking-wider">
             ● {t('menu.liveBadge')}
           </div>
           <LanguageSwitcher />
         </div>
 
-        {/* Szeroki 2-kolumnowy Dashboard Desktopowy */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 xl:gap-6 items-stretch">
+        {/* Szeroki 2-kolumnowy Dashboard Desktopowy (1 kolumna poniżej 1024px) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 2xl:gap-6 items-stretch">
           {/* LEWA KOLUMNA: Hero & Główne Akcje */}
-          <div className="lg:col-span-7 rounded-2xl bg-[#111827]/95 border border-[#243044] p-5 md:p-6 xl:p-8 shadow-2xl flex flex-col justify-between gap-4 xl:gap-5 backdrop-blur-md">
-            <div className="space-y-3.5 xl:space-y-4">
+          <div className="lg:col-span-7 rounded-2xl bg-[#111827]/95 border border-[#243044] p-4 sm:p-5 2xl:p-7 shadow-2xl flex flex-col justify-between gap-3.5 2xl:gap-5 backdrop-blur-md">
+            <div className="space-y-3 2xl:space-y-4">
               <div>
-                <h1 className="text-4xl md:text-5xl xl:text-6xl font-black tracking-tight text-white leading-none">
+                <h1 className="text-3xl sm:text-4xl lg:text-[42px] 2xl:text-6xl font-black tracking-tight text-white leading-none">
                   MARKET <span className="text-amber-400">DOMINION</span>
                 </h1>
-                <p className="text-sm md:text-base xl:text-lg text-slate-300 mt-2">
+                <p className="text-xs sm:text-sm lg:text-base 2xl:text-lg text-slate-300 mt-1.5 sm:mt-2">
                   {t('menu.subtitle')}
                 </p>
               </div>
@@ -246,32 +246,32 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </div>
 
             {/* Przyciski trybów rozgrywki */}
-            <div className="space-y-2.5 xl:space-y-3">
+            <div className="space-y-2 2xl:space-y-3">
               <button
                 type="button"
                 onClick={onNewSinglePlayer}
-                className="w-full py-3.5 xl:py-4 px-5 xl:px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-base md:text-lg xl:text-xl transition-all shadow-lg shadow-emerald-950/50 flex flex-wrap items-center justify-between gap-2 cursor-pointer"
+                className="w-full py-2.5 sm:py-3 2xl:py-4 px-4 sm:px-5 2xl:px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm sm:text-base 2xl:text-xl transition-all shadow-lg shadow-emerald-950/50 flex flex-wrap items-center justify-between gap-1.5 cursor-pointer"
               >
                 <span>🏢 {t('menu.newSp')}</span>
-                <span className="text-xs xl:text-sm font-medium opacity-95">{t('menu.newSpSub')}</span>
+                <span className="text-[11px] sm:text-xs 2xl:text-sm font-medium opacity-95">{t('menu.newSpSub')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={onOpenMultiplayer}
-                className="w-full py-3.5 xl:py-4 px-5 xl:px-6 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-base md:text-lg xl:text-xl transition-all shadow-lg shadow-sky-950/50 flex flex-wrap items-center justify-between gap-2 cursor-pointer"
+                className="w-full py-2.5 sm:py-3 2xl:py-4 px-4 sm:px-5 2xl:px-6 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-sm sm:text-base 2xl:text-xl transition-all shadow-lg shadow-sky-950/50 flex flex-wrap items-center justify-between gap-1.5 cursor-pointer"
               >
                 <span>🌐 {t('menu.multiplayer')}</span>
-                <span className="text-xs xl:text-sm font-medium opacity-95">{t('menu.multiplayerSub')}</span>
+                <span className="text-[11px] sm:text-xs 2xl:text-sm font-medium opacity-95">{t('menu.multiplayerSub')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={onOpenWeeklyChallenge}
-                className="w-full py-3 xl:py-3.5 px-5 xl:px-6 rounded-2xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/45 text-amber-200 font-bold text-sm md:text-base xl:text-lg transition-all flex flex-wrap items-center justify-between gap-2 cursor-pointer"
+                className="w-full py-2.5 sm:py-3 2xl:py-3.5 px-4 sm:px-5 2xl:px-6 rounded-2xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/45 text-amber-200 font-bold text-xs sm:text-sm 2xl:text-lg transition-all flex flex-wrap items-center justify-between gap-1.5 cursor-pointer"
               >
                 <span>🏆 {t('menu.weeklyChallenge')}</span>
-                <span className="text-xs xl:text-sm font-medium text-amber-300">
+                <span className="text-[11px] sm:text-xs 2xl:text-sm font-medium text-amber-300">
                   {t('menu.weeklySub', { xp: 450 })}
                 </span>
               </button>
@@ -279,24 +279,24 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </div>
 
           {/* PRAWA KOLUMNA: Centrum Prezesa & Progresja */}
-          <div className="lg:col-span-5 rounded-2xl bg-[#111827]/95 border border-[#243044] p-5 md:p-6 xl:p-8 shadow-2xl flex flex-col justify-between gap-4 xl:gap-5 backdrop-blur-md">
-            <div className="space-y-3.5 xl:space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs xl:text-sm font-mono uppercase tracking-wider text-amber-300 font-bold">
+          <div className="lg:col-span-5 rounded-2xl bg-[#111827]/95 border border-[#243044] p-4 sm:p-5 2xl:p-7 shadow-2xl flex flex-col justify-between gap-3.5 2xl:gap-5 backdrop-blur-md">
+            <div className="space-y-3 2xl:space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs 2xl:text-sm font-mono uppercase tracking-wider text-amber-300 font-bold">
                   {t('menu.ceoCenter')}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={onOpenProfile}
-                    className="px-3 py-1.5 rounded-lg bg-[#151c28] hover:bg-[#1e293d] border border-amber-500/40 text-amber-200 text-xs xl:text-sm font-semibold cursor-pointer"
+                    className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[#151c28] hover:bg-[#1e293d] border border-amber-500/40 text-amber-200 text-xs 2xl:text-sm font-semibold cursor-pointer"
                   >
                     {t('menu.profileBtn')}
                   </button>
                   <button
                     type="button"
                     onClick={onOpenAuth}
-                    className="px-3 py-1.5 rounded-lg bg-[#151c28] hover:bg-[#1e293d] border border-[#2d3b52] text-slate-200 text-xs xl:text-sm font-semibold cursor-pointer"
+                    className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[#151c28] hover:bg-[#1e293d] border border-[#2d3b52] text-slate-200 text-xs 2xl:text-sm font-semibold cursor-pointer"
                   >
                     {activeProfile.isGuest ? t('menu.loginBtn') : t('menu.accountBtn')}
                   </button>
@@ -304,9 +304,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </div>
 
               {/* Karta Prezesa */}
-              <div className="p-3.5 xl:p-4 rounded-xl bg-[#0b0f17] border border-[#243044] space-y-2.5 text-xs xl:text-sm">
-                <div className="flex items-center gap-3.5">
-                  <div className="w-14 h-14 xl:w-16 xl:h-16 rounded-xl bg-[#151c28] border border-amber-500/40 flex items-center justify-center text-3xl shrink-0">
+              <div className="p-3 sm:p-3.5 2xl:p-4 rounded-xl bg-[#0b0f17] border border-[#243044] space-y-2 text-xs 2xl:text-sm">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 2xl:w-16 2xl:h-16 rounded-xl bg-[#151c28] border border-amber-500/40 flex items-center justify-center text-2xl 2xl:text-3xl shrink-0">
                     {activeProfile.avatar}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -379,13 +379,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </div>
 
               {/* Siatka 2x2: Sklep, Karnet, Tabela Wyników, Samouczek */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={onOpenShop}
-                  className="p-3.5 xl:p-4 rounded-xl bg-amber-950/35 hover:bg-amber-900/45 border border-amber-400/50 text-amber-200 flex flex-col items-start justify-between gap-1.5 min-h-[76px] xl:min-h-[88px] text-left transition-colors cursor-pointer"
+                  className="p-3 2xl:p-4 rounded-xl bg-amber-950/35 hover:bg-amber-900/45 border border-amber-400/50 text-amber-200 flex flex-col items-start justify-between gap-1 min-h-[64px] 2xl:min-h-[84px] text-left transition-colors cursor-pointer"
                 >
-                  <span className="flex items-center gap-1.5 font-bold text-sm xl:text-base">
+                  <span className="flex items-center gap-1.5 font-bold text-xs sm:text-sm 2xl:text-base">
                     <MCoinIcon size={16} />
                     <span>{t('menu.shopBtn')}</span>
                   </span>
@@ -397,9 +397,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <button
                   type="button"
                   onClick={onOpenBattlePass}
-                  className="relative p-3.5 xl:p-4 rounded-xl bg-sky-950/35 hover:bg-sky-900/45 border border-sky-400/50 text-sky-200 flex flex-col items-start justify-between gap-1.5 min-h-[76px] xl:min-h-[88px] text-left transition-colors cursor-pointer"
+                  className="relative p-3 2xl:p-4 rounded-xl bg-sky-950/35 hover:bg-sky-900/45 border border-sky-400/50 text-sky-200 flex flex-col items-start justify-between gap-1 min-h-[64px] 2xl:min-h-[84px] text-left transition-colors cursor-pointer"
                 >
-                  <span className="font-bold text-sm xl:text-base">
+                  <span className="font-bold text-xs sm:text-sm 2xl:text-base">
                     🎖️ {t('menu.battlePassBtn', { lvl: bp.level })}
                   </span>
                   <span className="text-xs font-mono text-sky-300">
@@ -415,7 +415,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <button
                   type="button"
                   onClick={onOpenLeaderboard}
-                  className="p-3.5 xl:p-4 rounded-xl bg-[#0b0f17] hover:bg-[#151c28] border border-[#243044] text-slate-100 text-sm xl:text-base font-bold text-left min-h-[68px] xl:min-h-[78px] flex items-center transition-colors cursor-pointer"
+                  className="p-3 2xl:p-4 rounded-xl bg-[#0b0f17] hover:bg-[#151c28] border border-[#243044] text-slate-100 text-xs sm:text-sm 2xl:text-base font-bold text-left min-h-[56px] 2xl:min-h-[76px] flex items-center transition-colors cursor-pointer"
                 >
                   {t('menu.leaderboardBtn')}
                 </button>
@@ -423,7 +423,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <button
                   type="button"
                   onClick={onStartTutorial}
-                  className="p-3.5 xl:p-4 rounded-xl bg-[#0b0f17] hover:bg-[#151c28] border border-sky-500/40 text-sky-200 text-sm xl:text-base font-bold text-left min-h-[68px] xl:min-h-[78px] flex items-center transition-colors cursor-pointer"
+                  className="p-3 2xl:p-4 rounded-xl bg-[#0b0f17] hover:bg-[#151c28] border border-sky-500/40 text-sky-200 text-xs sm:text-sm 2xl:text-base font-bold text-left min-h-[56px] 2xl:min-h-[76px] flex items-center transition-colors cursor-pointer"
                 >
                   {t('menu.tutorialBtn')}
                 </button>
@@ -431,18 +431,18 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </div>
 
             {/* Skrót statystyk na dole prawej kolumny */}
-            <div className="pt-3 border-t border-[#1e293b] grid grid-cols-3 gap-2.5 text-center text-xs text-slate-400">
-              <div className="p-2.5 rounded-xl bg-[#0b0f17] border border-[#1a2232]">
+            <div className="pt-2.5 border-t border-[#1e293b] grid grid-cols-1 sm:grid-cols-3 gap-2 text-center text-xs text-slate-400">
+              <div className="p-2 rounded-xl bg-[#0b0f17] border border-[#1a2232]">
                 <div className="font-bold text-slate-200">{t('menu.statStructures')}</div>
                 <div className="text-[11px] truncate mt-0.5">{t('menu.statStructuresSub')}</div>
               </div>
-              <div className="p-2.5 rounded-xl bg-[#0b0f17] border border-[#1a2232]">
+              <div className="p-2 rounded-xl bg-[#0b0f17] border border-[#1a2232]">
                 <div className="font-bold text-slate-200">{t('menu.statBestNetWorth')}</div>
                 <div className="font-mono text-amber-300 text-xs font-semibold mt-0.5">
                   {formatCompactMoney(activeProfile.records.highestNetWorth)}
                 </div>
               </div>
-              <div className="p-2.5 rounded-xl bg-[#0b0f17] border border-[#1a2232]">
+              <div className="p-2 rounded-xl bg-[#0b0f17] border border-[#1a2232]">
                 <div className="font-bold text-slate-200">{t('menu.statWinRate')}</div>
                 <div className="font-mono text-emerald-300 text-xs font-semibold mt-0.5">
                   {activeProfile.records.matchesWon} / {activeProfile.records.matchesPlayed}

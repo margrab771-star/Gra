@@ -695,9 +695,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
         </div>
 
         {/* Zakładki */}
-        <div
-          className={`grid ${isWarehouse && isMine ? 'grid-cols-5' : 'grid-cols-4'} gap-1 p-1 rounded-lg bg-[#0b0f17] border border-[#243044] text-[11px]`}
-        >
+        <div className="flex flex-wrap gap-1 p-1 rounded-lg bg-[#0b0f17] border border-[#243044] text-[11px]">
           {[
             { key: 'finance', label: t('bldg.tabFinance') },
             ...(isWarehouse && isMine ? [{ key: 'logistics', label: t('bldg.tabLogistics') }] : []),
@@ -709,7 +707,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
               key={tb.key}
               type="button"
               onClick={() => setTab(tb.key as TabKey)}
-              className={`py-1.5 px-1 rounded font-medium transition-all truncate ${
+              className={`flex-1 min-w-[68px] py-1.5 px-1.5 rounded font-medium transition-all text-center whitespace-nowrap ${
                 tab === tb.key
                   ? 'bg-[#1c2638] text-amber-300 border border-amber-500/30 shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'

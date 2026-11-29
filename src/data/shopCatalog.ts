@@ -398,6 +398,8 @@ export const MONUMENT_COSMETIC_BY_BUILDING: Partial<Record<BuildingType, string>
   monumentObelisk: 'mon_obelisk',
   monumentHelipad: 'mon_helipad',
   monumentFounder: 'mon_founder',
+  // Ekskluzywna nagroda Sezonu 1 Karnetu Bojowego (Poziom 30 — nigdy niedostępna w Sklepie Prezesa)
+  season1DominionSpire: 'bp_s1_dominion_spire',
 };
 
 export function isScenarioUnlocked(

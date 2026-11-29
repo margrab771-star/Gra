@@ -209,9 +209,14 @@ function normalizeAccount(acc: UserAccountProfile): UserAccountProfile {
   const achCount = Array.isArray(acc.unlockedAchievements) ? acc.unlockedAchievements.length : 0;
   const legacyWelcomeMCoins = isLegacyV7Account ? 150 + achCount * 15 : 0;
   const baseCoins = typeof acc.mCoins === 'number' ? acc.mCoins : guestBase.mCoins;
-  const unlockedCosmetics = Array.isArray(acc.unlockedCosmetics)
-    ? Array.from(new Set(['hq_classic', 'frame_slate', 'title_startup', 'theme_fintech', ...acc.unlockedCosmetics]))
+  const claimedPassLevels = Array.isArray(acc.claimedPassLevels) ? acc.claimedPassLevels : [];
+  const baseCosmetics = Array.isArray(acc.unlockedCosmetics)
+    ? ['hq_classic', 'frame_slate', 'title_startup', 'theme_fintech', ...acc.unlockedCosmetics]
     : ['hq_classic', 'frame_slate', 'title_startup', 'theme_fintech'];
+  if (claimedPassLevels.includes(30)) {
+    baseCosmetics.push('bp_s1_dominion_spire');
+  }
+  const unlockedCosmetics = Array.from(new Set(baseCosmetics));
 
   return {
     ...guestBase,
@@ -221,7 +226,7 @@ function normalizeAccount(acc: UserAccountProfile): UserAccountProfile {
     prestigeLevel: Math.max(0, Number(acc.prestigeLevel ?? 0)),
     uiThemeId: acc.uiThemeId ?? 'theme_fintech',
     battlePassXp: Math.max(0, Number(acc.battlePassXp ?? 0)),
-    claimedPassLevels: Array.isArray(acc.claimedPassLevels) ? acc.claimedPassLevels : [],
+    claimedPassLevels,
     questState: ensureQuestStateUpToDate(acc.questState),
     pvpMatches: Math.max(0, Number(acc.pvpMatches ?? 0)),
     pvpWins: Math.max(0, Number(acc.pvpWins ?? 0)),

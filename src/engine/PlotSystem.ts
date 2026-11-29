@@ -375,6 +375,7 @@ export function recalculateSpatialNetwork(plots: Plot[]): void {
         p.building.type === 'monumentObelisk' ||
         p.building.type === 'monumentHelipad' ||
         p.building.type === 'monumentFounder' ||
+        p.building.type === 'season1DominionSpire' ||
         p.building.type === 'arenaStadium' ||
         p.building.type === 'gastronomyBoulevard')
   );
@@ -387,7 +388,8 @@ export function recalculateSpatialNetwork(plots: Plot[]): void {
         p.building.type === 'monumentFountain' ||
         p.building.type === 'monumentObelisk' ||
         p.building.type === 'monumentHelipad' ||
-        p.building.type === 'monumentFounder')
+        p.building.type === 'monumentFounder' ||
+        p.building.type === 'season1DominionSpire')
   );
   const casinos = plots.filter(
     (p) => p.building && p.building.isActive && !p.building.destroyedRuins && p.building.type === 'casino'

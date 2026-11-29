@@ -163,7 +163,9 @@ export type BuildingType =
   | 'monumentFounder'
   | 'monumentObelisk'
   | 'monumentHelipad'
-  | 'monumentFountain';
+  | 'monumentFountain'
+  // Ekskluzywna nagroda Sezonu 1 Karnetu Bojowego (Poziom 30)
+  | 'season1DominionSpire';
 
 export type ArchetypeId =
   | 'standard'
@@ -394,7 +396,15 @@ export interface ResourceDeposit {
 // ─── Plot, Offers & Spatial Grid ──────────────────────────────────────────────
 
 export interface SynergyBreakdownItem {
-  kind: 'retail_zone' | 'entertainment_district' | 'innovation_campus' | 'industrial_cluster' | 'passenger_hub' | 'smog_penalty' | 'park_mitigation';
+  kind:
+    | 'retail_zone'
+    | 'entertainment_district'
+    | 'innovation_campus'
+    | 'industrial_cluster'
+    | 'passenger_hub'
+    | 'smog_penalty'
+    | 'park_mitigation'
+    | 'dominion_spire_aura';
   label: string;
   percentDelta: number;
   sourcePlotId?: string;

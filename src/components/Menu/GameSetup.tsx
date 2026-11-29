@@ -205,22 +205,22 @@ export const GameSetup: React.FC<GameSetupProps> = ({
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#080c14] text-slate-100 flex items-center justify-center p-2.5 md:p-5 overflow-y-auto">
-      <div className="w-[92vw] max-w-[1220px] lg:max-h-[94vh] rounded-2xl bg-[#111827] border border-[#243044] shadow-2xl flex flex-col overflow-hidden">
+    <div className="min-h-dvh w-full bg-[#080c14] text-slate-100 flex flex-col justify-center p-2 sm:p-4 overflow-y-auto overflow-x-hidden">
+      <div className="w-full sm:w-[95vw] max-w-[1220px] mx-auto my-auto lg:max-h-[94dvh] rounded-2xl bg-[#111827] border border-[#243044] shadow-2xl flex flex-col lg:overflow-hidden">
         {/* Górny pasek nagłówka */}
-        <div className="px-5 md:px-6 py-3.5 border-b border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div>
-            <h2 className="text-lg md:text-2xl font-extrabold text-white tracking-tight">
+        <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2 shrink-0 rounded-t-2xl">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-xl 2xl:text-2xl font-extrabold text-white tracking-tight">
               {t('setup.title')}
             </h2>
-            <p className="text-xs md:text-sm text-slate-400">{t('setup.subtitle')}</p>
+            <p className="text-[11px] sm:text-xs 2xl:text-sm text-slate-400">{t('setup.subtitle')}</p>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <LanguageSwitcher compact />
             <button
               type="button"
               onClick={onBack}
-              className="px-4 py-2 rounded-xl bg-[#1a2438] hover:bg-[#24314a] text-sm text-slate-200 font-semibold cursor-pointer"
+              className="px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-[#1a2438] hover:bg-[#24314a] text-xs sm:text-sm text-slate-200 font-semibold cursor-pointer"
             >
               {t('common.back')}
             </button>
@@ -228,7 +228,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
         </div>
 
         {/* Pasek 3 dużych zakładek konfiguracji */}
-        <div className="px-5 md:px-6 py-3 bg-[#0d131f] border-b border-[#243044] grid grid-cols-1 sm:grid-cols-3 gap-2.5 shrink-0">
+        <div className="px-4 sm:px-5 py-2 sm:py-2.5 bg-[#0d131f] border-b border-[#243044] grid grid-cols-1 md:grid-cols-3 gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setStep(1)}
@@ -277,7 +277,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
         </div>
 
         {/* Główny obszar wybranej zakładki */}
-        <div className="flex-1 overflow-y-auto p-5 md:p-6 space-y-5">
+        <div className="flex-1 lg:overflow-y-auto p-3.5 sm:p-5 space-y-4">
           {/* ZAKŁADKA 1: Firma i Archetyp */}
           {step === 1 && (
             <div className="space-y-5">
@@ -699,10 +699,10 @@ export const GameSetup: React.FC<GameSetupProps> = ({
         </div>
 
         {/* Zawsze widoczna dolna belka: Mnożnik Nagród, Sklep, nawigacja kroków i przycisk Start */}
-        <div className="px-5 md:px-6 py-3.5 border-t border-[#243044] bg-[#0b0f17] shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-950/45 via-[#121c2d] to-emerald-950/40 border border-amber-400/50 space-y-0.5">
-              <div className="font-bold text-sm text-amber-200 flex items-center gap-1.5 flex-wrap">
+        <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-t border-[#243044] bg-[#0b0f17] shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 rounded-b-2xl">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-950/45 via-[#121c2d] to-emerald-950/40 border border-amber-400/50 space-y-0.5">
+              <div className="font-bold text-xs sm:text-sm text-amber-200 flex items-center gap-1.5 flex-wrap">
                 <span>✨ {t('setup.rewardMult')}</span>
                 <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 font-mono text-amber-300">
                   ×{rewardInfo.totalMultiplier.toFixed(2)} XP &amp;
@@ -710,7 +710,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                 <MCoinIcon size={15} />
                 <span className="font-mono text-amber-300">M</span>
               </div>
-              <div className="text-[11px] text-slate-300 flex flex-wrap gap-x-2.5">
+              <div className="text-[10px] sm:text-[11px] text-slate-300 flex flex-wrap gap-x-2">
                 {rewardInfo.breakdown.map((b) => (
                   <span key={b}>• {b}</span>
                 ))}
@@ -720,19 +720,19 @@ export const GameSetup: React.FC<GameSetupProps> = ({
             <button
               type="button"
               onClick={onOpenShop}
-              className="px-4 py-2.5 rounded-xl bg-[#151c28] hover:bg-[#1e293d] border border-amber-400/50 text-amber-200 text-sm font-bold flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2 rounded-xl bg-[#151c28] hover:bg-[#1e293d] border border-amber-400/50 text-amber-200 text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <MCoinIcon size={15} />
               <span>{t('setup.shopBtn', { coins: activeProfile.mCoins })}</span>
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2.5">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             {step > 1 && (
               <button
                 type="button"
                 onClick={() => setStep((s) => (s === 3 ? 2 : 1))}
-                className="px-4 py-3 rounded-xl bg-[#151c28] hover:bg-[#1f293d] border border-[#2d3b52] text-slate-200 text-sm font-semibold cursor-pointer"
+                className="px-3.5 py-2.5 rounded-xl bg-[#151c28] hover:bg-[#1f293d] border border-[#2d3b52] text-slate-200 text-xs sm:text-sm font-semibold cursor-pointer"
               >
                 {t('setup.prevStep')}
               </button>
@@ -741,7 +741,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
               <button
                 type="button"
                 onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
-                className="px-4 py-3 rounded-xl bg-sky-600/25 hover:bg-sky-600/40 border border-sky-400/50 text-sky-200 text-sm font-bold cursor-pointer"
+                className="px-3.5 py-2.5 rounded-xl bg-sky-600/25 hover:bg-sky-600/40 border border-sky-400/50 text-sky-200 text-xs sm:text-sm font-bold cursor-pointer"
               >
                 {t('setup.nextStep')}
               </button>
@@ -750,7 +750,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
               type="button"
               disabled={!archetypeUnlocked || !scenarioUnlocked}
               onClick={handleLaunch}
-              className="px-7 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-[#1a2233] disabled:text-slate-400 disabled:border disabled:border-[#243044] text-white font-extrabold text-sm md:text-base shadow-lg cursor-pointer disabled:cursor-not-allowed"
+              className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-[#1a2233] disabled:text-slate-400 disabled:border disabled:border-[#243044] text-white font-extrabold text-sm md:text-base shadow-lg cursor-pointer disabled:cursor-not-allowed"
             >
               {!archetypeUnlocked || !scenarioUnlocked
                 ? t('setup.launchLocked')

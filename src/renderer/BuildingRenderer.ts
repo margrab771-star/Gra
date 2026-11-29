@@ -175,6 +175,9 @@ export class BuildingRenderer {
       case 'monumentFounder':
         this.drawMonumentFounder(ctx, scale);
         break;
+      case 'season1DominionSpire':
+        this.drawSeason1DominionSpire(ctx, scale, ownerColor);
+        break;
       case 'arenaStadium':
         this.drawArenaStadium(ctx, scale);
         break;
@@ -1698,6 +1701,72 @@ export class BuildingRenderer {
     for (const dx of [-5, -1, 3]) {
       ctx.fillRect(dx * scale, -h + 2 * scale, 1.5 * scale, h - 2 * scale);
     }
+  }
+
+  private drawSeason1DominionSpire(
+    ctx: CanvasRenderingContext2D,
+    scale: number,
+    ownerColor: string
+  ): void {
+    // Ekskluzywna Wieża Dominacji Sezonu 1: marmurowe podium z zielenią, szklano-złoty korpus i świecąca iglica
+    const pulse = 0.65 + Math.sin(this.frameCount * 0.1) * 0.3;
+    this.drawIsoBox(ctx, 0, 2.2 * scale, 24 * scale, 18 * scale, 3 * scale, '#1e293b', '#0f172a');
+    ctx.fillStyle = '#059669';
+    ctx.fillRect(-10 * scale, 0.2 * scale, 4 * scale, 2.2 * scale);
+    ctx.fillRect(6 * scale, 0.2 * scale, 4 * scale, 2.2 * scale);
+
+    // Dolna sekcja szklano-granatowa z pionowymi złotymi żebrami
+    const tier1H = 19 * scale;
+    this.drawIsoBox(ctx, 0, 0.5 * scale, 17 * scale, 13 * scale, tier1H, '#0f294a', '#091b34');
+    // Pasek właściciela
+    ctx.fillStyle = ownerColor;
+    ctx.fillRect(-7.5 * scale, -3.5 * scale, 15 * scale, 1.8 * scale);
+
+    // Złote przeszklenia fasady dolnej
+    for (let i = 1; i <= 4; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(251, 191, 36, 0.72)' : 'rgba(56, 189, 248, 0.75)';
+      ctx.fillRect(-6.5 * scale, -i * 3.8 * scale, 13 * scale, 1.4 * scale);
+    }
+
+    // Cofnięte górne piętro (szklano-złota korona)
+    const tier2BaseY = -tier1H + 1 * scale;
+    const tier2H = 14 * scale;
+    this.drawIsoBox(ctx, 0, tier2BaseY, 11.5 * scale, 9 * scale, tier2H, '#b45309', '#78350f');
+    for (let i = 1; i <= 3; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(253, 224, 71, 0.85)' : 'rgba(186, 230, 253, 0.85)';
+      ctx.fillRect(-4.2 * scale, tier2BaseY - i * 3.8 * scale, 8.4 * scale, 1.4 * scale);
+    }
+
+    // Szczytowy taras i złota piramida
+    const roofY = tier2BaseY - tier2H;
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.moveTo(-4.8 * scale, roofY);
+    ctx.lineTo(0, roofY - 7 * scale);
+    ctx.lineTo(4.8 * scale, roofY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 0.9 * scale;
+    ctx.stroke();
+
+    // Świecąca iglica nawigacyjna i złota poświata
+    ctx.strokeStyle = `rgba(253, 224, 71, ${pulse})`;
+    ctx.lineWidth = 1.6 * scale;
+    ctx.beginPath();
+    ctx.moveTo(0, roofY - 7 * scale);
+    ctx.lineTo(0, roofY - 19 * scale);
+    ctx.stroke();
+
+    ctx.fillStyle = `rgba(250, 204, 21, ${pulse})`;
+    ctx.beginPath();
+    ctx.arc(0, roofY - 20 * scale, 2.2 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(56, 189, 248, ${pulse * 0.6})`;
+    ctx.lineWidth = 1 * scale;
+    ctx.beginPath();
+    ctx.arc(0, roofY - 20 * scale, 4.2 * scale, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
   private drawPrAgency(ctx: CanvasRenderingContext2D, scale: number, level: number): void {

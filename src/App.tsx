@@ -529,8 +529,10 @@ export function App() {
     { key: 'leaderboard', icon: '🏆', label: t('app.dockLeaderboard') },
   ];
 
+  const rightPanelOpen = !isMobile && Boolean(sidePanelContent);
+
   return (
-    <div className="w-screen h-screen flex flex-col bg-[#080c14] text-slate-100 overflow-hidden select-none">
+    <div className="w-screen h-dvh flex flex-col bg-[#080c14] text-slate-100 overflow-hidden select-none">
       {/* Górny pasek giełdowy */}
       <TopTicker
         gameState={gameState}
@@ -567,9 +569,9 @@ export function App() {
         }}
       />
 
-      {/* Główny obszar roboczy: Mapa Izometryczna 2.5D + boczny panel na Desktopie */}
+      {/* Główny obszar roboczy: Mapa Izometryczna 2.5D + zakotwiczony prawy panel na Desktopie */}
       <div className="relative flex-1 flex overflow-hidden">
-        <div className="relative flex-1 h-full">
+        <div className="relative flex-1 h-full min-w-0">
           <GameCanvas
             gameState={gameState}
             selectedPlotId={selectedPlotId}
@@ -582,6 +584,7 @@ export function App() {
             areaSelectedPlotIds={areaSelectedPlotIds}
             hoveredBuildType={hoveredBuildType}
             focusRequest={focusRequest}
+            rightPanelOpen={rightPanelOpen}
             onCancelSpecialMode={() => {
               actions.setTargetMode(null);
               actions.setCloneBlueprintSource(null);
@@ -623,7 +626,11 @@ export function App() {
           {/* Dolny pasek narzędziowy (Dock) */}
           <nav
             id="toolbar-dock"
-            className="absolute bottom-3 left-2.5 right-14 md:right-auto z-20 flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar pt-2.5 pb-1.5 px-2 rounded-xl bg-[#0b0f17]/92 border border-[#243044] shadow-2xl backdrop-blur-md max-w-[calc(100%-64px)]"
+            className={`absolute bottom-2.5 sm:bottom-3 left-2 sm:left-2.5 z-20 flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar pt-2 pb-1.5 px-2 rounded-xl bg-[#0b0f17]/92 border border-[#243044] shadow-2xl backdrop-blur-md transition-all ${
+              rightPanelOpen
+                ? 'max-w-[calc(100%-408px)] lg:max-w-[calc(100%-430px)]'
+                : 'right-14 md:right-auto max-w-[calc(100%-64px)]'
+            }`}
           >
             {dockItems.map((item) => (
               <button
@@ -634,7 +641,7 @@ export function App() {
                   if (item.key === 'finance') setFinanceInitialTab('pnl');
                   actions.setActiveModal(activeModal === item.key ? 'none' : item.key);
                 }}
-                className={`relative px-2.5 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
+                className={`relative px-2 xl:px-2.5 py-1.5 xl:py-2 rounded-lg text-[11px] xl:text-xs font-medium flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
                   activeModal === item.key
                     ? 'bg-amber-500/20 border border-amber-400/60 text-amber-300'
                     : 'bg-[#131b2b] hover:bg-[#1b263c] border border-[#212d42] text-slate-200'
@@ -659,7 +666,7 @@ export function App() {
                   setSeenChatCount(chatTotalCount);
                   setChatOpen(next);
                 }}
-                className={`relative px-2.5 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
+                className={`relative px-2 xl:px-2.5 py-1.5 xl:py-2 rounded-lg text-[11px] xl:text-xs font-medium flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
                   chatOpen
                     ? 'bg-sky-500/20 border border-sky-400/70 text-sky-200'
                     : 'bg-[#131b2b] hover:bg-[#1b263c] border border-sky-500/35 text-slate-200'
@@ -675,14 +682,17 @@ export function App() {
               </button>
             )}
           </nav>
-        </div>
 
-        {/* Prawy panel inspektora działki/budynku na Desktopie */}
-        {!isMobile && sidePanelContent && (
-          <aside className="w-[385px] xl:w-[425px] h-full bg-[#111827] border-l border-[#243044] p-4 overflow-y-auto shrink-0 z-20">
-            {sidePanelContent}
-          </aside>
-        )}
+          {/* Prawy panel inspektora działki/budynku zakotwiczony bezpiecznie w viewporcie na Desktopie */}
+          {rightPanelOpen && (
+            <aside
+              id="right-inspector-panel"
+              className="absolute top-2.5 right-2 sm:right-3 z-20 w-[340px] lg:w-[360px] max-w-[calc(100vw-16px)] max-h-[calc(100dvh-140px)] overflow-y-auto overflow-x-hidden rounded-2xl bg-[#111827]/96 border border-[#243044] shadow-2xl backdrop-blur-md p-3.5"
+            >
+              {sidePanelContent}
+            </aside>
+          )}
+        </div>
       </div>
 
       {/* Wysuwana dolna szuflada na Telefonach */}

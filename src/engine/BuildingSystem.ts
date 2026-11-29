@@ -327,6 +327,14 @@ export function checkBuildingRequirements(
   if (def.requiredCosmeticUnlockId) {
     const ownedMonuments = player.playerCard?.unlockedMonumentIds ?? [];
     if (!ownedMonuments.includes(buildingType)) {
+      if (buildingType === 'season1DominionSpire') {
+        return {
+          ok: false,
+          reason: en
+            ? '🔒 Reward: Season 1 Battle Pass (Tier 30)'
+            : '🔒 Nagroda: Karnet Sezon 1 (Poz. 30)',
+        };
+      }
       return {
         ok: false,
         reason: en
@@ -367,6 +375,17 @@ export function checkBuildingRequirements(
       reason: en
         ? 'You may own only one Corporate HQ per empire.'
         : 'Możesz posiadać tylko jedną Siedzibę Główną (HQ) na imperium.',
+    };
+  }
+  if (
+    buildingType === 'season1DominionSpire' &&
+    state.plots.some((p) => p.ownerId === player.id && p.building?.type === 'season1DominionSpire')
+  ) {
+    return {
+      ok: false,
+      reason: en
+        ? 'You may build only one Season 1 Dominion Spire per corporation.'
+        : 'Możesz wybudować tylko jedną Wieżę Dominacji Sezonu 1 na korporację.',
     };
   }
   if (!def.requiredTerrain.includes(plot.terrain)) {
@@ -1898,6 +1917,11 @@ export function processBuildingTick(
   }
   if (roadAccessOk && (building.type === 'jewelryWorkshop' || building.type === 'jewelryLuxury')) {
     player.reputation = Math.min(100, player.reputation + (building.type === 'jewelryLuxury' ? 0.25 : 0.12));
+  }
+  if (roadAccessOk && building.type === 'season1DominionSpire') {
+    player.reputation = Math.min(100, player.reputation + 0.16);
+    player.influence.financial += 0.25;
+    player.influence.social += 0.22;
   }
   if (roadAccessOk && building.type === 'coldStorage') {
     state.voterMood = Math.min(100, state.voterMood + 0.1);

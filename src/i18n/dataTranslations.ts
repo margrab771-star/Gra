@@ -1150,7 +1150,7 @@ const BATTLE_PASS_TIER_EN: Record<number, string> = {
   27: '+175 M-Coins',
   28: 'HQ Skin: Platinum Prestige Spire',
   29: '+210 M-Coins',
-  30: 'S1 Finale: Golden Founder Statue + 300 M',
+  30: 'S1 Finale: Season 1 Dominion Spire (Exclusive) + 300 M',
 };
 
 export function localizeBattlePassTierTitle(
@@ -1870,6 +1870,9 @@ export function localizeSynergyLabel(label: string, lang: Language): string {
   }
   if (label === 'Park Miejski: Ochrona zieleni') {
     return 'City Park: Green Buffer';
+  }
+  if (label === 'Aura Wieży Dominacji S1') {
+    return 'Dominion Spire S1 Aura';
   }
   const retailMatch = /^Strefa Kupujących \((.+)\)$/.exec(label);
   if (retailMatch) return `Retail Zone (${mapShortNameToEn(retailMatch[1])})`;

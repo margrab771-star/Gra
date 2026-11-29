@@ -52,6 +52,7 @@ interface GameCanvasProps {
   areaSelectedPlotIds?: string[];
   hoveredBuildType?: BuildingType | null;
   focusRequest?: { plotId: string; nonce: number } | null;
+  rightPanelOpen?: boolean;
   onCancelSpecialMode?: () => void;
   onTargetPlot?: (plotId: string) => void;
   onChangeHeatmapMode?: (mode: MapHeatmapMode) => void;
@@ -115,6 +116,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
     areaSelectedPlotIds = [],
     hoveredBuildType = null,
     focusRequest = null,
+    rightPanelOpen = false,
     onCancelSpecialMode,
     onTargetPlot,
     onChangeHeatmapMode,
@@ -710,7 +712,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
         )}
 
         {/* Pasek dynamicznych nakładek analitycznych mapy (Heatmaps) i narzędzi QoL */}
-        <div className="absolute top-2.5 left-2.5 z-10 flex flex-col gap-1.5 max-w-[calc(100%-20px)]">
+        <div
+          className={`absolute top-2.5 left-2.5 z-10 flex flex-col gap-1.5 ${
+            rightPanelOpen ? 'max-w-[calc(100%-362px)] lg:max-w-[calc(100%-384px)]' : 'max-w-[calc(100%-20px)]'
+          }`}
+        >
           {onChangeHeatmapMode && (
             <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0b0f17]/90 border border-[#243044] backdrop-blur-md shadow-xl">
               {HEATMAP_MODE_OPTIONS.map((hm) => {
@@ -765,7 +771,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
         </div>
 
         {/* Szybkie przyciski zoom / wyśrodkowania */}
-        <div className="absolute bottom-20 md:bottom-5 right-3 flex flex-col gap-1.5 z-10">
+        <div
+          className={`absolute bottom-16 md:bottom-4 flex flex-col gap-1.5 z-10 transition-all ${
+            rightPanelOpen ? 'right-[358px] lg:right-[380px]' : 'right-2.5 md:right-3'
+          }`}
+        >
           <button
             type="button"
             onClick={() => zoomBy(1.22)}

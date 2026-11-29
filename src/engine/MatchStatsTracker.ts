@@ -84,6 +84,7 @@ export function updatePlayerMatchStatsAccumTick(state: GameState): void {
         pl.building.type === 'monumentObelisk' ||
         pl.building.type === 'monumentHelipad' ||
         pl.building.type === 'monumentFounder' ||
+        pl.building.type === 'season1DominionSpire' ||
         pl.building.type === 'fusionReactor'
       ) {
         cleanOrGreenBuildings++;

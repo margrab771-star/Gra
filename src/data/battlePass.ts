@@ -53,7 +53,15 @@ export const BATTLE_PASS_SEASON_1: BattlePassRewardTier[] = [
   { level: 27, title: '+175 Monet M', preview: '🪙', kind: 'mcoins', mCoinsBonus: 175 },
   { level: 28, title: 'Skórka HQ: Platynowa Iglica Prestiżu', preview: '💎', kind: 'hq', cosmeticId: 'hq_platinum', hqVariantId: 'platinum_spire' },
   { level: 29, title: '+210 Monet M', preview: '🪙', kind: 'mcoins', mCoinsBonus: 210 },
-  { level: 30, title: 'Finał S1: Złoty Pomnik Założyciela + 300 M', preview: '🗽', kind: 'monument', cosmeticId: 'mon_founder', monumentType: 'monumentFounder', mCoinsBonus: 300 },
+  {
+    level: 30,
+    title: 'Finał S1: Wieża Dominacji Sezonu 1 (Ekskluzywna) + 300 M',
+    preview: '🏙️',
+    kind: 'monument',
+    cosmeticId: 'bp_s1_dominion_spire',
+    monumentType: 'season1DominionSpire',
+    mCoinsBonus: 300,
+  },
 ];
 
 export function computeBattlePassLevel(bpXp: number): {

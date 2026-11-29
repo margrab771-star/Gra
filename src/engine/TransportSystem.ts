@@ -20,6 +20,7 @@ const ROAD_EXEMPT_BUILDINGS = new Set<BuildingType>([
   'monumentObelisk',
   'monumentHelipad',
   'monumentFounder',
+  'season1DominionSpire',
 ]);
 
 export function isRoadExemptBuilding(type: BuildingType): boolean {

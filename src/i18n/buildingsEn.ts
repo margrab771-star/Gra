@@ -610,6 +610,19 @@ export const BUILDINGS_EN: Record<BuildingType, BuildingTextEn> = {
     strategyHint: 'Crown monument beside Corporate HQ with full City Park ecological benefits.',
     specialEffects: ['Identical stats to City Park (Zero P2W)', 'Neutralizes nearby smog & noise'],
   },
+  season1DominionSpire: {
+    name: 'Season 1 Dominion Spire',
+    shortName: 'Dominion Spire S1',
+    description:
+      'Exclusive Season 1 Battle Pass finale landmark (Tier 30). Sleek glass-and-gold skyscraper (max 1 per corp): shields nearby blocks from smog and radiates a +5% aura to neighboring offices & services.',
+    strategyHint:
+      'Build once at the center of your commercial & hospitality district to raise land value, prestige, and neighboring service revenue (+5%).',
+    specialEffects: [
+      'Max 1 per player • Season 1 Battle Pass Exclusive (Tier 30)',
+      '+5% aura to adjacent offices, hotels, malls & service buildings (radius 3)',
+      'Neutralizes local smog, lifts plot appeal & executive reputation',
+    ],
+  },
 };
 
 const MINING_CLEAN_FILTER_EN: Record<string, string> = {
@@ -1820,6 +1833,12 @@ const EXPLICIT_NODES_EN: Record<string, NodeTextEn> = {
   plasma_t3: { name: 'Plasma Slag Vitrification', description: 'Locks mineral residue into inert glass aggregate with zero dust.', tradeoffNote: 'Clean scrubber shield, -18% maintenance.' },
   plasma_t4: { name: 'Magnetic Rare-Earth Separation', description: 'Captures additional trace copper and rare metals from plasma ash.', tradeoffNote: '+20% resource recovery, -20% staffing.'},
   plasma_flagship: { name: 'Closed-Matter Plasma Reactor (Flagship Project)', description: 'Autonomous Zero-Waste plant turning waste dumps into clean MW & rare metals.', tradeoffNote: '+30% waste disposal, +24% yield & +40 influence.'},
+
+  s1spire_t1: { name: 'Diplomatic Concourse & Art Gallery', description: 'Prestigious commercial & cultural lobby attracting global executive delegations.', tradeoffNote: '+12% base revenue and +10 social influence.' },
+  s1spire_t2: { name: 'Solar Curtain Facade & Water Loop', description: 'Double-skin photovoltaic glazing paired with closed-loop greywater recycling.', tradeoffNote: '-25% power draw, -35% water draw & drought shield.' },
+  s1spire_t3: { name: 'Suspended Anti-Smog Terraces', description: 'Vertical botanical terraces scrubbing particulates around downtown towers.', tradeoffNote: '+14% revenue, -4 local smog & clean air filter.' },
+  s1spire_t4: { name: 'Executive Exchange Club & Penthouses', description: 'Members-only skyline summit venue for institutional investors and chairmen.', tradeoffNote: '+20% revenue and +18 financial influence.' },
+  s1spire_flagship: { name: 'Season 1 Luminous Crown (Flagship Project)', description: 'Illuminated golden beacon spire and executive summit hall crowning your skyline.', tradeoffNote: '+26% revenue, +32 influence & strong air scrubbing.' },
 };
 
 const MONUMENT_SUFFIX_MAP: Record<string, NodeTextEn> = {

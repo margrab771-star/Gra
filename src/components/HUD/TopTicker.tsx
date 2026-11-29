@@ -172,33 +172,314 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
       return [...pinned, ...others.slice(0, Math.max(0, 7 - pinned.length))];
     }, [gameState.resourcePrices, pinnedResources]);
 
+    const renderUtilityCapsule = (compact = false) => (
+      <button
+        type="button"
+        onClick={onToggleUtilityPopover}
+        className={`flex items-center flex-wrap ${
+          compact ? 'gap-1 px-1.5 py-0.5 text-[10px]' : 'gap-1.5 px-2 py-0.5 text-[11px]'
+        } rounded border font-mono shrink-0 transition-colors ${
+          anyUtilityDeficit
+            ? 'bg-rose-950/40 border-rose-500/45 text-rose-200 hover:border-rose-400'
+            : 'bg-[#111827] border-[#243044] text-slate-200 hover:border-sky-400/60'
+        }`}
+        title={
+          lang === 'en'
+            ? 'Click to expand power, water, sewage, and waste balance'
+            : 'Kliknij, aby rozwinąć szczegółowy bilans prądu, wody, ścieków i odpadów'
+        }
+      >
+        <span className={elecBalance >= 0 ? 'text-amber-300' : 'text-rose-400 font-bold'}>
+          ⚡{elecBalance >= 0 ? `+${elecBalance}` : elecBalance}
+        </span>
+        <span className="text-slate-600">|</span>
+        <span className={waterBalance >= 0 ? 'text-sky-300' : 'text-rose-400 font-bold'}>
+          💧{waterBalance >= 0 ? `+${waterBalance}` : waterBalance}
+        </span>
+        <span className="text-slate-600">|</span>
+        <span className={sewageBalance >= 0 ? 'text-teal-300' : 'text-rose-400 font-bold'}>
+          🚰{sewageBalance >= 0 ? `+${sewageBalance}` : sewageBalance}
+        </span>
+        <span className="text-slate-600">|</span>
+        <span className={wasteBalance >= 0 ? 'text-lime-300' : 'text-rose-400 font-bold'}>
+          🗑️{wasteBalance >= 0 ? `+${wasteBalance}` : wasteBalance}
+        </span>
+      </button>
+    );
+
+    const renderSpeedControls = (compact = false) => (
+      <div
+        className="flex items-center bg-[#111827] border border-[#243044] rounded-md p-0.5 shrink-0"
+        title={
+          canControlSpeed
+            ? lang === 'en'
+              ? 'Simulation speed'
+              : 'Prędkość symulacji'
+            : lang === 'en'
+              ? 'Clock controlled by Host — click to request a speed change'
+              : 'Zegar kontrolowany przez Hosta — kliknięcie wysyła prośbę o zmianę tempa'
+        }
+      >
+        {SPEED_OPTIONS.map((opt) => (
+          <button
+            key={opt.value}
+            type="button"
+            onClick={() =>
+              canControlSpeed ? onSetSpeed(opt.value) : onRequestSpeed(opt.value)
+            }
+            className={`${
+              compact ? 'px-1 py-0.5 text-[10px]' : 'px-1.5 2xl:px-2 py-0.5 text-[11px]'
+            } rounded font-mono transition-colors ${
+              gameState.speed === opt.value
+                ? opt.value === 0
+                  ? 'bg-rose-500/25 text-rose-300'
+                  : 'bg-emerald-500/25 text-emerald-300 font-semibold'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {opt.value === 0 ? '⏸' : opt.label}
+          </button>
+        ))}
+      </div>
+    );
+
+    const renderActionIconButtons = (compact = false) => (
+      <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={onToggleTransportRoutes}
+          className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-xs'} rounded border transition-colors ${
+            showTransportRoutes
+              ? 'bg-sky-500/20 border-sky-400/60 text-sky-300'
+              : 'bg-[#111827] border-[#243044] text-slate-400 hover:text-slate-200'
+          }`}
+          title={
+            lang === 'en'
+              ? 'Toggle sea, air, and road supply routes on the map'
+              : 'Pokaż / ukryj trasy morskie, lotnicze i drogowe na mapie'
+          }
+        >
+          🛣️
+        </button>
+
+        {onOpenTutorial && (
+          <button
+            type="button"
+            onClick={onOpenTutorial}
+            className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-xs'} rounded bg-[#111827] border border-[#243044] hover:border-amber-400 text-amber-300`}
+            title={lang === 'en' ? 'Strategy Guide & Handbook' : 'Kompendium Zasad i Samouczek'}
+          >
+            🎓
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onSaveGame}
+          className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-xs'} rounded bg-[#111827] border border-[#243044] hover:border-sky-400 text-slate-300`}
+          title={lang === 'en' ? 'Save / Load match (Save slots)' : 'Zapisz / Wczytaj grę (Sloty zapisu)'}
+        >
+          💾
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenMenu}
+          className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-xs'} rounded bg-[#111827] border border-[#243044] hover:border-slate-400 text-slate-300`}
+          title={lang === 'en' ? 'Main menu' : 'Menu główne'}
+        >
+          ☰
+        </button>
+      </div>
+    );
+
+    const renderAlertCapsules = (compact = false) => (
+      <>
+        {pendingB2BCount > 0 && (
+          <button
+            type="button"
+            onClick={onOpenOffersModal}
+            className={`${
+              compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
+            } rounded bg-emerald-500/20 border border-emerald-400/55 text-emerald-200 font-semibold animate-pulse shrink-0`}
+            title={
+              lang === 'en'
+                ? 'You have pending B2B contract offers needing your response'
+                : 'Masz oczekujące oferty kontraktów B2B wymagające Twojej decyzji'
+            }
+          >
+            🤝 {pendingB2BCount} B2B
+          </button>
+        )}
+
+        {pendingOffersCount > 0 && (
+          <button
+            type="button"
+            onClick={onOpenOffersModal}
+            className={`${
+              compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
+            } rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 font-semibold animate-pulse shrink-0`}
+            title={
+              lang === 'en'
+                ? 'You have incoming plot buyout offers'
+                : 'Masz oczekujące oferty wykupu działek'
+            }
+          >
+            {compact
+              ? `📩 ${pendingOffersCount}`
+              : lang === 'en'
+                ? `📩 ${pendingOffersCount} Offer${pendingOffersCount === 1 ? '' : 's'}`
+                : `📩 ${pendingOffersCount} Ofert${pendingOffersCount === 1 ? 'a' : 'y'}`}
+          </button>
+        )}
+
+        {secretGoals.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowAuctionPopover(false);
+              setShowGoalsPopover((v) => !v);
+            }}
+            className={`${
+              compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
+            } rounded border font-semibold shrink-0 transition-colors ${
+              doneGoalsCount === secretGoals.length
+                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                : 'bg-[#111827] border-[#243044] hover:border-amber-400/60 text-amber-200'
+            }`}
+            title={
+              lang === 'en'
+                ? 'Secret Corporate Goals (hidden from rivals)'
+                : 'Tajne Cele Osobiste (ukryte przed konkurencją)'
+            }
+          >
+            {compact ? `🎯${doneGoalsCount}/${secretGoals.length}` : `${lang === 'en' ? '🎯 Goals' : '🎯 Cele'} ${doneGoalsCount}/${secretGoals.length}`}
+          </button>
+        )}
+
+        {liveAuction && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowGoalsPopover(false);
+              setShowAuctionPopover((v) => !v);
+            }}
+            className={`${
+              compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
+            } rounded border font-mono font-semibold shrink-0 transition-colors flex items-center gap-1 ${
+              showAuctionPopover
+                ? 'bg-amber-500/30 border-amber-300 text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.45)]'
+                : 'bg-amber-500/15 border-amber-400/60 hover:bg-amber-500/25 text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.3)] animate-pulse'
+            }`}
+            title={
+              lang === 'en'
+                ? `Live Bailiff Auction: ${liveAuction.title} — click to bid or locate on map`
+                : `Licytacja na żywo: ${liveAuction.title} — kliknij, aby licytować lub zobaczyć działkę na mapie`
+            }
+          >
+            <span>🔨</span>
+            <span>{liveAuction.secondsRemaining}s</span>
+          </button>
+        )}
+      </>
+    );
+
     return (
       <header
         id="top-ticker"
-        className="w-full bg-[#0b0f17]/95 border-b border-[#243044] backdrop-blur-md z-30 shrink-0 relative"
+        className="w-full max-w-full bg-[#0b0f17]/95 border-b border-[#243044] backdrop-blur-md z-30 shrink-0 relative"
       >
-        {/* Górny wiersz wykonawczy */}
-        <div className="px-2.5 md:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#1b2434]">
-          <div className="flex items-center gap-2 md:gap-2.5 min-w-0 flex-1">
+        {/* Wersja mobilna (< 768px): Kompaktowy dwuwierszowy HUD */}
+        <div className="md:hidden border-b border-[#1b2434]">
+          <div className="px-2 py-1 flex items-center justify-between gap-1.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <div className="flex items-center gap-1 shrink-0">
+                <span className="w-2 h-2 rounded-sm bg-emerald-400 shadow-[0_0_6px_#10b981]" />
+                <span className="font-extrabold text-[11px] text-slate-100 tracking-tight">MD</span>
+              </div>
+
+              <div className="flex flex-col leading-none shrink-0">
+                <span className="text-[9px] text-slate-400 uppercase">
+                  {lang === 'en' ? 'Cash' : 'Gotówka'}
+                </span>
+                <span
+                  className={`font-mono text-[11px] font-semibold ${
+                    currentPlayer.cash < 0 ? 'text-rose-400' : 'text-slate-100'
+                  }`}
+                >
+                  {formatCompactMoney(currentPlayer.cash)}
+                </span>
+              </div>
+
+              <div className="flex flex-col leading-none shrink-0">
+                <span className="text-[9px] text-slate-400 uppercase">
+                  {lang === 'en' ? 'Worth' : 'Wycena'}
+                </span>
+                <span className="font-mono text-[11px] font-semibold text-amber-300">
+                  {formatCompactMoney(currentPlayer.netWorth)}
+                </span>
+              </div>
+
+              <div className="flex flex-col leading-none shrink-0">
+                <span className="text-[9px] text-slate-400 uppercase">
+                  {lang === 'en' ? 'Dom.' : 'Dominacja'}
+                </span>
+                <span className="font-mono text-[11px] font-semibold text-sky-300">
+                  👑 {dominancePct}%/{domThreshold}%
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {showCountdown && (
+                <span className="px-1.5 py-0.5 rounded bg-[#111827] border border-[#243044] font-mono text-[10px] text-amber-300">
+                  ⏱{formatTimeRemaining(gameState.challengeTimeRemaining)}
+                </span>
+              )}
+              {renderActionIconButtons(true)}
+            </div>
+          </div>
+
+          <div className="px-2 py-1 bg-[#0a0e16] border-t border-[#161f30] flex flex-wrap items-center justify-between gap-1.5 min-w-0">
+            <div className="flex items-center gap-1 flex-wrap min-w-0">
+              {renderUtilityCapsule(true)}
+              {renderAlertCapsules(true)}
+            </div>
+            <div className="flex items-center gap-1 shrink-0 ml-auto">
+              <span className="font-mono text-[10px] text-slate-300 px-1.5 py-0.5 rounded bg-[#111827] border border-[#243044]">
+                {formatGameDate(gameState.time)}
+              </span>
+              {renderSpeedControls(true)}
+            </div>
+          </div>
+        </div>
+
+        {/* Wersja desktopowa i laptopowa (>= 768px): brak ucinania przy 1366x768 i skalowaniu 125–150% */}
+        <div className="hidden md:flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 px-2.5 lg:px-3 2xl:px-4 py-1.5 border-b border-[#1b2434] min-w-0">
+          {/* Grupa lewa: Logo + Kluczowe finanse i dominacja */}
+          <div className="flex items-center gap-2 lg:gap-2.5 2xl:gap-3.5 min-w-0 flex-wrap">
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400 shadow-[0_0_8px_#10b981]" />
-              <span className="font-bold tracking-tight text-xs md:text-sm text-slate-100 hidden sm:inline">
+              <span className="font-bold tracking-tight text-xs xl:text-sm text-slate-100 hidden xl:inline">
                 {GAME_CONFIG.title.toUpperCase()}
               </span>
+              <span className="font-extrabold tracking-tight text-xs text-slate-100 xl:hidden">
+                MD
+              </span>
               <span
-                className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-semibold text-amber-300 hidden lg:inline"
+                className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-semibold text-amber-300 hidden 2xl:inline"
                 title={corpTier.description}
               >
                 {lang === 'en' ? `Lvl.${corpTier.level}` : `Poz.${corpTier.level}`} {corpTier.name}
               </span>
             </div>
 
-            <div className="flex items-center gap-2.5 md:gap-3.5 text-xs overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-2 lg:gap-2.5 xl:gap-3 text-[11px] 2xl:text-xs min-w-0 flex-wrap">
               <div
                 className="flex flex-col leading-tight shrink-0"
                 title={lang === 'en' ? 'Available liquid cash' : 'Dostępna gotówka'}
               >
-                <span className="text-[10px] text-slate-400 uppercase">
+                <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase">
                   {lang === 'en' ? 'Cash' : 'Gotówka'}
                 </span>
                 <span
@@ -214,7 +495,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 className="flex flex-col leading-tight shrink-0"
                 title={lang === 'en' ? 'Net cash flow per minute' : 'Przepływ pieniężny netto na minutę'}
               >
-                <span className="text-[10px] text-slate-400 uppercase">Cash Flow/min</span>
+                <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase">Cash Flow/m</span>
                 <span
                   className={`font-mono font-semibold ${
                     currentPlayer.cashFlowPerMin >= 0 ? 'text-emerald-400' : 'text-rose-400'
@@ -229,7 +510,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 className="flex flex-col leading-tight shrink-0"
                 title={lang === 'en' ? 'Corporate net worth valuation' : 'Wycena netto imperium'}
               >
-                <span className="text-[10px] text-slate-400 uppercase">
+                <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase">
                   {lang === 'en' ? 'Net Worth' : 'Wycena Netto'}
                 </span>
                 <span className="font-mono font-semibold text-amber-300">
@@ -238,14 +519,14 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               </div>
 
               <div
-                className="hidden md:flex flex-col leading-tight shrink-0"
+                className="flex flex-col leading-tight shrink-0"
                 title={
                   lang === 'en'
                     ? `Current market domination vs configured target (${domThreshold}%)`
                     : `Aktualny wskaźnik Dominacji Rynkowej względem ustawionego celu (${domThreshold}%)`
                 }
               >
-                <span className="text-[10px] text-slate-400 uppercase">
+                <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase">
                   {lang === 'en' ? 'Domination' : 'Dominacja'}
                 </span>
                 <span className="font-mono font-semibold text-sky-300">
@@ -253,150 +534,8 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 </span>
               </div>
 
-              {/* Klikalne kapsułki bilansu Prądu, Wody, Ścieków i Odpadów */}
-              <button
-                type="button"
-                onClick={onToggleUtilityPopover}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] font-mono shrink-0 transition-colors ${
-                  anyUtilityDeficit
-                    ? 'bg-rose-950/40 border-rose-500/45 text-rose-200 hover:border-rose-400'
-                    : 'bg-[#111827] border-[#243044] text-slate-200 hover:border-sky-400/60'
-                }`}
-                title={
-                  lang === 'en'
-                    ? 'Click to expand power, water, sewage, and waste balance'
-                    : 'Kliknij, aby rozwinąć szczegółowy bilans prądu, wody, ścieków i odpadów'
-                }
-              >
-                <span className={elecBalance >= 0 ? 'text-amber-300' : 'text-rose-400 font-bold'}>
-                  ⚡{elecBalance >= 0 ? `+${elecBalance}` : elecBalance}
-                </span>
-                <span className="text-slate-600">|</span>
-                <span className={waterBalance >= 0 ? 'text-sky-300' : 'text-rose-400 font-bold'}>
-                  💧{waterBalance >= 0 ? `+${waterBalance}` : waterBalance}
-                </span>
-                <span className="text-slate-600 hidden sm:inline">|</span>
-                <span
-                  className={`hidden sm:inline ${
-                    sewageBalance >= 0 ? 'text-teal-300' : 'text-rose-400 font-bold'
-                  }`}
-                >
-                  🚰{sewageBalance >= 0 ? `+${sewageBalance}` : sewageBalance}
-                </span>
-                <span className="text-slate-600 hidden sm:inline">|</span>
-                <span
-                  className={`hidden sm:inline ${
-                    wasteBalance >= 0 ? 'text-lime-300' : 'text-rose-400 font-bold'
-                  }`}
-                >
-                  🗑️{wasteBalance >= 0 ? `+${wasteBalance}` : wasteBalance}
-                </span>
-              </button>
-
-              {pendingB2BCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onOpenOffersModal}
-                  className="px-2 py-1 rounded bg-emerald-500/20 border border-emerald-400/55 text-emerald-200 text-[11px] font-semibold animate-pulse shrink-0"
-                  title={
-                    lang === 'en'
-                      ? 'You have pending B2B contract offers needing your response'
-                      : 'Masz oczekujące oferty kontraktów B2B wymagające Twojej decyzji'
-                  }
-                >
-                  🤝 {pendingB2BCount} B2B
-                </button>
-              )}
-
-              {pendingOffersCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onOpenOffersModal}
-                  className="px-2 py-1 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[11px] font-semibold animate-pulse shrink-0"
-                  title={
-                    lang === 'en'
-                      ? 'You have incoming plot buyout offers'
-                      : 'Masz oczekujące oferty wykupu działek'
-                  }
-                >
-                  {lang === 'en'
-                    ? `📩 ${pendingOffersCount} Offer${pendingOffersCount === 1 ? '' : 's'}`
-                    : `📩 ${pendingOffersCount} Ofert${pendingOffersCount === 1 ? 'a' : 'y'}`}
-                </button>
-              )}
-
-              {secretGoals.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAuctionPopover(false);
-                    setShowGoalsPopover((v) => !v);
-                  }}
-                  className={`px-2 py-1 rounded border text-[11px] font-semibold shrink-0 transition-colors ${
-                    doneGoalsCount === secretGoals.length
-                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                      : 'bg-[#111827] border-[#243044] hover:border-amber-400/60 text-amber-200'
-                  }`}
-                  title={
-                    lang === 'en'
-                      ? 'Secret Corporate Goals (hidden from rivals)'
-                      : 'Tajne Cele Osobiste (ukryte przed konkurencją)'
-                  }
-                >
-                  {lang === 'en' ? '🎯 Goals' : '🎯 Cele'} {doneGoalsCount}/{secretGoals.length}
-                </button>
-              )}
-
-              {liveAuction && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowGoalsPopover(false);
-                    setShowAuctionPopover((v) => !v);
-                  }}
-                  className={`px-2 py-1 rounded border text-[11px] font-mono font-semibold shrink-0 transition-colors flex items-center gap-1 ${
-                    showAuctionPopover
-                      ? 'bg-amber-500/30 border-amber-300 text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.45)]'
-                      : 'bg-amber-500/15 border-amber-400/60 hover:bg-amber-500/25 text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.3)] animate-pulse'
-                  }`}
-                  title={
-                    lang === 'en'
-                      ? `Live Bailiff Auction: ${liveAuction.title} — click to bid or locate on map`
-                      : `Licytacja na żywo: ${liveAuction.title} — kliknij, aby licytować lub zobaczyć działkę na mapie`
-                  }
-                >
-                  <span>🔨</span>
-                  <span>{liveAuction.secondsRemaining}s</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={onOpenInfluenceModal}
-                className="hidden 2xl:flex items-center gap-1 px-2 py-1 rounded bg-[#111827] border border-[#243044] hover:border-amber-400/50 text-[11px] text-slate-200 shrink-0"
-                title={`${govCfg.name}: ${govCfg.summary}`}
-              >
-                <span>{govCfg.badge}</span>
-                <span className="max-w-[115px] truncate">
-                  {govCfg.name.replace('Rząd ', '').replace(' Cabinet', '')}
-                </span>
-              </button>
-
-              {gameState.settings.weeklyChallengeId && (
-                <span
-                  className="hidden xl:inline px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-300 font-mono text-[10px] shrink-0"
-                  title={
-                    lang === 'en'
-                      ? `Weekly Challenge ${gameState.settings.weeklyChallengeId} — target: ${formatCompactMoney(gameState.settings.weeklyTargetNetWorth ?? 0)} by year ${gameState.settings.weeklyMaxYear ?? 2035}`
-                      : `Wyzwanie Tygodnia ${gameState.settings.weeklyChallengeId} — cel: ${formatCompactMoney(gameState.settings.weeklyTargetNetWorth ?? 0)} do roku ${gameState.settings.weeklyMaxYear ?? 2035}`
-                  }
-                >
-                  🏆 {gameState.settings.weeklyChallengeId}
-                </span>
-              )}
-
               <div
-                className="hidden xl:flex flex-col leading-tight shrink-0"
+                className="hidden 2xl:flex flex-col leading-tight shrink-0"
                 title={
                   lang === 'en'
                     ? 'Voter approval & skilled labor availability'
@@ -413,12 +552,12 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             </div>
           </div>
 
-          {/* Prawa sekcja: Status MP + SYNC LIVE + Zegar + Kontrola prędkości */}
-          <div className="flex items-center flex-wrap gap-1.5 md:gap-2 shrink-0">
+          {/* Grupa prawa: Status MP + Zegar + Prędkość + Narzędzia (order-2 na 768-1440px, order-3 na 2xl) */}
+          <div className="flex items-center gap-1 lg:gap-1.5 shrink-0 ml-auto xl:order-3">
             {isMultiplayer && (
               <>
                 <div
-                  className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/35 text-[10px] font-mono text-emerald-300"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/35 text-[10px] font-mono text-emerald-300"
                   title={
                     lang === 'en'
                       ? `Clock synchronized with Host · Tick #${gameState.time.tick}`
@@ -426,11 +565,11 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                   }
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                  <span>SYNC LIVE</span>
-                  <span className="hidden sm:inline text-slate-400">#{gameState.time.tick}</span>
+                  <span>SYNC</span>
+                  <span className="hidden lg:inline text-slate-400">#{gameState.time.tick}</span>
                 </div>
 
-                <div className="hidden xl:flex items-center gap-1.5 px-2 py-1 rounded bg-[#111827] border border-[#243044]">
+                <div className="hidden 2xl:flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#111827] border border-[#243044]">
                   {gameState.players.slice(0, 8).map((p) => (
                     <div
                       key={p.id}
@@ -457,7 +596,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
 
             {showCountdown && (
               <div
-                className={`px-2 py-0.5 rounded font-mono text-xs border ${
+                className={`px-1.5 py-0.5 rounded font-mono text-[11px] border ${
                   gameState.challengeTimeRemaining < 300
                     ? 'bg-rose-500/15 border-rose-500/40 text-rose-300 animate-pulse'
                     : 'bg-[#111827] border-[#243044] text-amber-300'
@@ -468,88 +607,43 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               </div>
             )}
 
-            <div className="hidden sm:block font-mono text-xs text-slate-300 px-2 py-1 rounded bg-[#111827] border border-[#243044]">
+            <div className="font-mono text-[11px] 2xl:text-xs text-slate-300 px-1.5 2xl:px-2 py-0.5 rounded bg-[#111827] border border-[#243044]">
               {formatGameDate(gameState.time)}
             </div>
 
-            {/* Kontrolki prędkości (0.5x..10x) */}
-            <div
-              className="flex items-center bg-[#111827] border border-[#243044] rounded-md p-0.5"
-              title={
-                canControlSpeed
-                  ? lang === 'en'
-                    ? 'Simulation speed'
-                    : 'Prędkość symulacji'
-                  : lang === 'en'
-                    ? 'Clock controlled by Host — click to request a speed change'
-                    : 'Zegar kontrolowany przez Hosta — kliknięcie wysyła prośbę o zmianę tempa'
-              }
-            >
-              {SPEED_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() =>
-                    canControlSpeed ? onSetSpeed(opt.value) : onRequestSpeed(opt.value)
-                  }
-                  className={`px-1.5 md:px-2 py-0.5 rounded text-[11px] font-mono transition-colors ${
-                    gameState.speed === opt.value
-                      ? opt.value === 0
-                        ? 'bg-rose-500/25 text-rose-300'
-                        : 'bg-emerald-500/25 text-emerald-300 font-semibold'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {opt.value === 0 ? '⏸' : opt.label}
-                </button>
-              ))}
-            </div>
+            {renderSpeedControls(false)}
+            {renderActionIconButtons(false)}
+          </div>
+
+          {/* Sekcja mediów i akcji: na <= 1280px (oraz 1366/skalowanie) płynnie w pełnym drugim wierszu bez ucinania */}
+          <div className="order-3 xl:order-2 basis-full xl:basis-auto flex items-center flex-wrap gap-1.5 pt-1 xl:pt-0 border-t border-[#161e2e] xl:border-t-0 min-w-0">
+            {renderUtilityCapsule(false)}
+            {renderAlertCapsules(false)}
 
             <button
               type="button"
-              onClick={onToggleTransportRoutes}
-              className={`px-2 py-1 rounded border text-xs transition-colors ${
-                showTransportRoutes
-                  ? 'bg-sky-500/20 border-sky-400/60 text-sky-300'
-                  : 'bg-[#111827] border-[#243044] text-slate-400 hover:text-slate-200'
-              }`}
-              title={
-                lang === 'en'
-                  ? 'Toggle sea, air, and road supply routes on the map'
-                  : 'Pokaż / ukryj trasy morskie, lotnicze i drogowe na mapie'
-              }
+              onClick={onOpenInfluenceModal}
+              className="hidden 2xl:flex items-center gap-1 px-2 py-0.5 rounded bg-[#111827] border border-[#243044] hover:border-amber-400/50 text-[11px] text-slate-200 shrink-0"
+              title={`${govCfg.name}: ${govCfg.summary}`}
             >
-              🛣️
+              <span>{govCfg.badge}</span>
+              <span className="max-w-[115px] truncate">
+                {govCfg.name.replace('Rząd ', '').replace(' Cabinet', '')}
+              </span>
             </button>
 
-            {onOpenTutorial && (
-              <button
-                type="button"
-                onClick={onOpenTutorial}
-                className="px-2 py-1 rounded bg-[#111827] border border-[#243044] hover:border-amber-400 text-xs text-amber-300"
-                title={lang === 'en' ? 'Strategy Guide & Handbook' : 'Kompendium Zasad i Samouczek'}
+            {gameState.settings.weeklyChallengeId && (
+              <span
+                className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-300 font-mono text-[10px] shrink-0"
+                title={
+                  lang === 'en'
+                    ? `Weekly Challenge ${gameState.settings.weeklyChallengeId} — target: ${formatCompactMoney(gameState.settings.weeklyTargetNetWorth ?? 0)} by year ${gameState.settings.weeklyMaxYear ?? 2035}`
+                    : `Wyzwanie Tygodnia ${gameState.settings.weeklyChallengeId} — cel: ${formatCompactMoney(gameState.settings.weeklyTargetNetWorth ?? 0)} do roku ${gameState.settings.weeklyMaxYear ?? 2035}`
+                }
               >
-                🎓
-              </button>
+                🏆 {gameState.settings.weeklyChallengeId}
+              </span>
             )}
-
-            <button
-              type="button"
-              onClick={onSaveGame}
-              className="px-2 py-1 rounded bg-[#111827] border border-[#243044] hover:border-sky-400 text-xs text-slate-300"
-              title={lang === 'en' ? 'Save / Load match (Save slots)' : 'Zapisz / Wczytaj grę (Sloty zapisu)'}
-            >
-              💾
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenMenu}
-              className="px-2 py-1 rounded bg-[#111827] border border-[#243044] hover:border-slate-400 text-xs text-slate-300"
-              title={lang === 'en' ? 'Main menu' : 'Menu główne'}
-            >
-              ☰
-            </button>
           </div>
         </div>
 
@@ -947,11 +1041,11 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
         )}
 
         {/* Kompaktowy Live Ticker bez ucinania + przycisk Pełnego Rynku */}
-        <div className="px-2 py-1 flex items-center gap-1.5 bg-[#0e1420]">
+        <div className="px-2 py-1 flex items-center gap-1.5 bg-[#0e1420] min-w-0">
           <button
             type="button"
             onClick={() => setShowMarketModal((v) => !v)}
-            className={`px-2.5 py-1 rounded border text-[11px] font-semibold shrink-0 whitespace-nowrap transition-colors ${
+            className={`px-2 sm:px-2.5 py-0.5 sm:py-1 rounded border text-[10px] sm:text-[11px] font-semibold shrink-0 whitespace-nowrap transition-colors ${
               showMarketModal
                 ? 'bg-sky-600/35 border-sky-400 text-white'
                 : 'bg-sky-950/60 hover:bg-sky-900/70 border-sky-500/45 text-sky-200'
@@ -962,7 +1056,10 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 : 'Otwórz lub zamknij pełną tabelę wszystkich surowców, cykle koniunkturalne i przypnij ulubione'
             }
           >
-            {lang === 'en' ? '📈 Full Market & Indexes' : '📈 Pełny Rynek & Indeksy'}
+            <span className="hidden sm:inline">
+              {lang === 'en' ? '📈 Full Market & Indexes' : '📈 Pełny Rynek & Indeksy'}
+            </span>
+            <span className="sm:hidden">{lang === 'en' ? '📈 Market' : '📈 Rynek'}</span>
           </button>
 
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1">
