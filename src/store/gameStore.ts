@@ -128,7 +128,7 @@ interface GameStoreState {
     newlyUnlocked: AchievementDefinition[];
   } | null;
   recordedMatchEnded: boolean;
-  mapToolMode: 'normal' | 'area_select' | 'road_local' | 'road_highway' | 'road_bridge';
+  mapToolMode: 'normal' | 'area_select' | 'road_local' | 'road_highway';
   areaSelectedPlotIds: string[];
   hoveredBuildType: BuildingType | null;
   cloneBlueprintSource: {
@@ -144,7 +144,7 @@ interface GameStoreState {
   setShowBattlePassModal: (show: boolean) => void;
   refreshActiveProfile: () => void;
   applyUpdatedProfile: (profile: UserAccountProfile) => void;
-  setMapToolMode: (mode: 'normal' | 'area_select' | 'road_local' | 'road_highway' | 'road_bridge') => void;
+  setMapToolMode: (mode: 'normal' | 'area_select' | 'road_local' | 'road_highway') => void;
   setAreaSelectedPlotIds: (ids: string[]) => void;
   setHoveredBuildType: (bType: BuildingType | null) => void;
   setCloneBlueprintSource: (

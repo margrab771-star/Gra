@@ -50,7 +50,7 @@ const CHAPTERS_PL: TutorialChapter[] = [
       {
         heading: 'Budowa dróg i myto',
         points: [
-          'Kupuj sąsiednie działki i kładź na nich Zwykłe Drogi lub szybkie Autostrady Płatne (większa przepustowość, brak opóźnień i przychód z myta).',
+          'Kupuj sąsiednie działki i przeciągaj narzędzie „Rysuj Drogę (R)” lub „Rysuj Autostradę” — na wodzie automatycznie wybudują się mosty (autostrady dają też większą przepustowość i przychód z myta).',
           'Jako właściciel drogi możesz ustawić wysokość myta (Darmowe → Zaporowe), zablokować przejazd konkurentom lub nałożyć pełną blokadę drogi.',
           'Członkowie tej samej Koalicji przejeżdżają przez autostrady sojuszników całkowicie ZA DARMO (0% myta).',
         ],
@@ -239,7 +239,7 @@ const CHAPTERS_EN: TutorialChapter[] = [
       {
         heading: 'Building Roads & Tolls',
         points: [
-          'Buy neighboring plots and lay Standard Roads or fast Toll Highways (higher throughput, zero congestion, plus passive toll cash).',
+          'Buy neighboring plots and drag “Draw Road (R)” or “Draw Highway” — dragging across water automatically constructs Road Bridges (toll highways also add higher throughput and toll revenue).',
           'Road owners control toll tariffs (Free → Prohibitive) and can selectively deny passage or enforce full transit blockades.',
           'Coalition members drive across allied toll highways completely FREE (0% toll).',
         ],

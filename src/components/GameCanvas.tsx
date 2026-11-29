@@ -32,7 +32,33 @@ import { TILE_HEIGHT, TILE_WIDTH } from '../renderer/utils';
 import { formatCompactMoney, formatMoney } from '../utils/formatters';
 import { DarkToggle } from './HUD/DarkControls';
 
-type MapToolMode = 'normal' | 'area_select' | 'road_local' | 'road_highway' | 'road_bridge';
+type MapToolMode = 'normal' | 'area_select' | 'road_local' | 'road_highway';
+
+type CanvasGameState = Parameters<typeof getPlayerOwnedPlotCount>[0];
+type CanvasPlayer = Parameters<typeof getRoadBuildCostForPlot>[1];
+
+function estimateRoadDragCost(
+  st: CanvasGameState,
+  player: CanvasPlayer | undefined,
+  pathIds: string[],
+  roadClass: 'local' | 'highway'
+): number {
+  if (!player) return 0;
+  let ownedStep = getPlayerOwnedPlotCount(st, player.id);
+  return pathIds.reduce((sum, pid) => {
+    const pl = st.plots.find((q) => q.id === pid);
+    if (!pl || pl.building || (pl.irradiatedTicks ?? 0) > 0) return sum;
+    if (pl.terrain === 'water') {
+      if (pl.hasRoad) return sum;
+      return sum + getRoadBuildCostForPlot(st, player, pl, 'bridge');
+    }
+    if (pl.ownerId !== null && pl.ownerId !== player.id) return sum;
+    if (pl.ownerId === null && !pl.purchasable) return sum;
+    if (pl.hasRoad && (roadClass === 'local' || pl.roadType === 'highway')) return sum;
+    const buyStep = pl.ownerId === null ? getPlotPurchasePrice(pl, ownedStep++) : 0;
+    return sum + buyStep + getRoadBuildCostForPlot(st, player, pl, roadClass);
+  }, 0);
+}
 
 interface CloneBlueprintSource {
   buildingId: string;
@@ -248,11 +274,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
               liveAreaIdsRef.current.length > 0 ? liveAreaIdsRef.current : areaSelectedRef.current,
             roadPreviewIds: liveRoadIdsRef.current,
             roadPreviewClass:
-              mapToolModeRef.current === 'road_bridge'
-                ? 'bridge'
-                : mapToolModeRef.current === 'road_highway'
-                  ? 'highway'
-                  : 'local',
+              mapToolModeRef.current === 'road_highway' ? 'highway' : 'local',
             previewBuildingType:
               hoveredBuildTypeRef.current ?? cloneBlueprintRef.current?.buildingType ?? null,
           }
@@ -286,7 +308,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
       const subEl = tooltipSubRef.current;
       if (!box || !titleEl || !subEl) return;
 
-      if (!plot || (plot.terrain === 'water' && !plot.hasRoad && mapToolModeRef.current !== 'road_bridge')) {
+      const isRoadMode =
+        mapToolModeRef.current === 'road_local' || mapToolModeRef.current === 'road_highway';
+      if (!plot || (plot.terrain === 'water' && !plot.hasRoad && !isRoadMode)) {
         box.style.opacity = '0';
         return;
       }
@@ -401,35 +425,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
           return;
         }
       }
-      if (e.button === 0 && (mode === 'road_local' || mode === 'road_highway' || mode === 'road_bridge')) {
+      if (e.button === 0 && (mode === 'road_local' || mode === 'road_highway')) {
         const sp = pickPlot(e.clientX, e.clientY);
         if (sp) {
           specialDragKindRef.current = 'road';
           dragStartPlotRef.current = sp;
-          const allowWater = mode === 'road_bridge';
-          const pathIds = buildManhattanRoadPath(stateRef.current.plots, sp, sp, allowWater);
+          const pathIds = buildManhattanRoadPath(stateRef.current.plots, sp, sp, true);
           liveRoadIdsRef.current = pathIds;
           const st = stateRef.current;
           const lp = st.players.find((pl) => pl.id === st.currentPlayerId);
-          const cls: 'local' | 'highway' | 'bridge' =
-            mode === 'road_bridge' ? 'bridge' : mode === 'road_highway' ? 'highway' : 'local';
-          const totalCost = lp
-            ? (() => {
-                let ownedStep = getPlayerOwnedPlotCount(st, lp.id);
-                return pathIds.reduce((s, pid) => {
-                  const pl = st.plots.find((q) => q.id === pid);
-                  if (!pl) return s;
-                  const effCls = cls === 'bridge' && pl.terrain !== 'water' ? 'local' : cls;
-                  if (pl.hasRoad && (effCls === 'local' || effCls === 'bridge' || pl.roadType === 'highway')) return s;
-                  const buyStep =
-                    effCls !== 'bridge' && pl.ownerId === null && pl.purchasable && pl.terrain !== 'water'
-                      ? getPlotPurchasePrice(pl, ownedStep++)
-                      : 0;
-                  return s + buyStep + getRoadBuildCostForPlot(st, lp, pl, effCls);
-                }, 0);
-              })()
-            : 0;
-          setRoadPreviewInfo({ count: pathIds.length, cost: totalCost });
+          const cls: 'local' | 'highway' = mode === 'road_highway' ? 'highway' : 'local';
+          setRoadPreviewInfo({
+            count: pathIds.length,
+            cost: estimateRoadDragCost(st, lp, pathIds, cls),
+          });
           return;
         }
       }
@@ -449,35 +458,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
         return;
       }
       if (specialDragKindRef.current === 'road' && dragStartPlotRef.current && plot) {
-        const isBridgeMode = mapToolModeRef.current === 'road_bridge';
         const pathIds = buildManhattanRoadPath(
           stateRef.current.plots,
           dragStartPlotRef.current,
           plot,
-          isBridgeMode
+          true
         );
         liveRoadIdsRef.current = pathIds;
         const st = stateRef.current;
         const lp = st.players.find((pl) => pl.id === st.currentPlayerId);
-        const cls: 'local' | 'highway' | 'bridge' =
-          isBridgeMode ? 'bridge' : mapToolModeRef.current === 'road_highway' ? 'highway' : 'local';
-        const totalCost = lp
-          ? (() => {
-              let ownedStep = getPlayerOwnedPlotCount(st, lp.id);
-              return pathIds.reduce((s, pid) => {
-                const pl = st.plots.find((q) => q.id === pid);
-                if (!pl) return s;
-                const effCls = cls === 'bridge' && pl.terrain !== 'water' ? 'local' : cls;
-                if (pl.hasRoad && (effCls === 'local' || effCls === 'bridge' || pl.roadType === 'highway')) return s;
-                const buyStep =
-                  effCls !== 'bridge' && pl.ownerId === null && pl.purchasable && pl.terrain !== 'water'
-                    ? getPlotPurchasePrice(pl, ownedStep++)
-                    : 0;
-                return s + buyStep + getRoadBuildCostForPlot(st, lp, pl, effCls);
-              }, 0);
-            })()
-          : 0;
-        setRoadPreviewInfo({ count: pathIds.length, cost: totalCost });
+        const cls: 'local' | 'highway' =
+          mapToolModeRef.current === 'road_highway' ? 'highway' : 'local';
+        setRoadPreviewInfo({
+          count: pathIds.length,
+          cost: estimateRoadDragCost(st, lp, pathIds, cls),
+        });
         return;
       }
 
@@ -495,12 +490,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
       }
       if (specialDragKindRef.current === 'road') {
         const ids = [...liveRoadIdsRef.current];
-        const cls: 'local' | 'highway' | 'bridge' =
-          mapToolModeRef.current === 'road_bridge'
-            ? 'bridge'
-            : mapToolModeRef.current === 'road_highway'
-              ? 'highway'
-              : 'local';
+        const cls: 'local' | 'highway' =
+          mapToolModeRef.current === 'road_highway' ? 'highway' : 'local';
         specialDragKindRef.current = 'none';
         dragStartPlotRef.current = null;
         liveRoadIdsRef.current = [];
@@ -618,10 +609,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
                   ? t('canvas.bannerMissile')
                   : roadPreviewInfo
                     ? t('canvas.roadDrawInfo', {
-                        prefix:
-                          mapToolMode === 'road_bridge'
-                            ? t('canvas.bannerBridge')
-                            : t('canvas.bannerRoad'),
+                        prefix: t('canvas.bannerRoad'),
                         count: roadPreviewInfo.count,
                         cost: formatMoney(roadPreviewInfo.cost),
                       })
@@ -745,16 +733,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
             <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0b0f17]/90 border border-[#243044] backdrop-blur-md shadow-xl w-fit">
               {(
                 [
-                  { id: 'normal', icon: '🖱️', label: t('canvas.toolNormal') },
-                  { id: 'area_select', icon: '📐', label: t('canvas.toolArea') },
-                  { id: 'road_local', icon: '🛣️', label: t('canvas.toolRoadLocal') },
-                  { id: 'road_highway', icon: '🟨', label: t('canvas.toolRoadHighway') },
-                  { id: 'road_bridge', icon: '🌉', label: t('canvas.toolRoadBridge') },
-                ] as { id: MapToolMode; icon: string; label: string }[]
+                  { id: 'normal', icon: '🖱️', label: t('canvas.toolNormal'), hint: t('canvas.toolNormalHint') },
+                  { id: 'area_select', icon: '📐', label: t('canvas.toolArea'), hint: t('canvas.toolAreaHint') },
+                  { id: 'road_local', icon: '🛣️', label: t('canvas.toolRoadLocal'), hint: t('canvas.toolRoadLocalHint') },
+                  { id: 'road_highway', icon: '🟨', label: t('canvas.toolRoadHighway'), hint: t('canvas.toolRoadHighwayHint') },
+                ] as { id: MapToolMode; icon: string; label: string; hint: string }[]
               ).map((tool) => (
                 <button
                   key={tool.id}
                   type="button"
+                  title={tool.hint}
+                  aria-label={tool.hint}
                   onClick={() => onChangeMapToolMode(mapToolMode === tool.id && tool.id !== 'normal' ? 'normal' : tool.id)}
                   className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors ${
                     mapToolMode === tool.id

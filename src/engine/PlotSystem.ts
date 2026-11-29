@@ -1528,7 +1528,7 @@ export function batchBuildRoadForPlayer(
     const plot = state.plots.find((p) => p.id === id);
     if (!plot || (plot.irradiatedTicks ?? 0) > 0) continue;
 
-    if (roadClass === 'bridge' && plot.terrain === 'water') {
+    if (plot.terrain === 'water') {
       if (plot.hasRoad || plot.building) continue;
       const cost = getRoadBuildCostForPlot(state, player, plot, 'bridge');
       if (player.cash < cost) break;
@@ -1542,6 +1542,10 @@ export function batchBuildRoadForPlayer(
       plot.isPlayerRoad = true;
       plot.roadType = 'bridge';
       plot.tollRate = 'free';
+      if (player.statsAccum) {
+        player.statsAccum.roadsBuilt = (player.statsAccum.roadsBuilt ?? 0) + 1;
+        player.statsAccum.bridgesBuilt = (player.statsAccum.bridgesBuilt ?? 0) + 1;
+      }
       builtCount++;
       continue;
     }
@@ -1550,7 +1554,7 @@ export function batchBuildRoadForPlayer(
 
     // W trybie Drag-to-Build pozwalamy najpierw automatycznie kupić wolną działkę, jeśli nie ma właściciela,
     // LUB budować bezpośrednio na własnych działkach bez budynku
-    if (plot.ownerId === null && plot.purchasable && plot.terrain !== 'water') {
+    if (plot.ownerId === null && plot.purchasable) {
       const roadCost = getRoadBuildCostForPlot(state, player, plot, effectiveClass);
       const landPrice = getPlotPurchasePrice(plot, player, state);
       if (player.cash < landPrice + roadCost) break;
@@ -1558,7 +1562,7 @@ export function batchBuildRoadForPlayer(
       if (!bought.ok) break;
       totalCost += bought.pricePaid;
     }
-    if (plot.ownerId !== player.id || plot.building || plot.terrain === 'water') {
+    if (plot.ownerId !== player.id || plot.building) {
       continue;
     }
     if (plot.hasRoad && (effectiveClass === 'local' || plot.roadType === 'highway')) {
@@ -1573,6 +1577,9 @@ export function batchBuildRoadForPlayer(
     plot.roadType = effectiveClass;
     if (effectiveClass === 'highway' && plot.tollRate === 'free') {
       plot.tollRate = 'standard';
+    }
+    if (player.statsAccum) {
+      player.statsAccum.roadsBuilt = (player.statsAccum.roadsBuilt ?? 0) + 1;
     }
     builtCount++;
   }

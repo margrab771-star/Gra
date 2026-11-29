@@ -450,8 +450,8 @@ export class IsometricRenderer {
   ): void {
     for (let i = 0; i < plotIds.length; i++) {
       const p = this.plotById.get(plotIds[i]);
-      if (!p || p.building || (roadClass !== 'bridge' && p.terrain === 'water')) continue;
-      const isWaterBridge = roadClass === 'bridge' && p.terrain === 'water';
+      if (!p || p.building) continue;
+      const isWaterBridge = p.terrain === 'water';
       const { screenX, screenY } = worldToScreen(p.gridX, p.gridY, tw, th, camera.x, camera.y);
       ctx.beginPath();
       ctx.moveTo(screenX, screenY - th / 2);
