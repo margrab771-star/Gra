@@ -73,16 +73,16 @@ export const NewspaperPanel: React.FC<NewspaperPanelProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 md:p-4">
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#243044] bg-[#0b0f17] flex items-center justify-between">
-          <div>
+      <div className="w-full max-w-4xl max-h-[90dvh] flex flex-col rounded-xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden">
+        <div className="shrink-0 px-4 py-3 border-b border-[#243044] bg-[#0b0f17] flex items-center justify-between gap-3">
+          <div className="min-w-0">
             <div className="text-[11px] font-mono text-amber-400 uppercase tracking-widest">
               {GAME_CONFIG.title} ·{' '}
               {lang === 'en'
                 ? 'Financial Daily & Macro Analysis'
                 : 'Dziennik Ekonomiczny i Analiza Makro'}
             </div>
-            <h2 className="text-lg font-bold text-slate-100">
+            <h2 className="text-base sm:text-lg font-bold text-slate-100 leading-snug">
               {lang === 'en'
                 ? '📰 Capital Herald & Market Forecasts'
                 : '📰 Głos Kapitału & Prognozy Rynkowe'}
@@ -91,7 +91,7 @@ export const NewspaperPanel: React.FC<NewspaperPanelProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-[#1c2434] text-slate-300 hover:text-white flex items-center justify-center"
+            className="w-8 h-8 rounded-lg bg-[#1c2434] text-slate-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
           >
             ✕
           </button>
@@ -99,7 +99,7 @@ export const NewspaperPanel: React.FC<NewspaperPanelProps> = ({
 
         {/* Aktywne zjawiska i nadchodzące prognozy */}
         {(gameState.activeEvents.length > 0 || gameState.pendingForecasts.length > 0) && (
-          <div className="px-4 py-2 bg-[#0e1420] border-b border-[#243044] flex flex-wrap gap-2 text-xs">
+          <div className="shrink-0 max-h-24 overflow-y-auto px-4 py-2 bg-[#0e1420] border-b border-[#243044] flex flex-wrap gap-2 text-xs">
             {gameState.pendingForecasts.map((rawPf) => {
               const pf = localizeEvent(rawPf, lang);
               return (
@@ -130,7 +130,7 @@ export const NewspaperPanel: React.FC<NewspaperPanelProps> = ({
         )}
 
         {/* Filtry */}
-        <div className="px-4 py-2 border-b border-[#243044] flex gap-1.5 overflow-x-auto no-scrollbar">
+        <div className="shrink-0 flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-800/80 bg-[#0d131f]">
           {(lang === 'en'
             ? [
                 { k: 'all', l: 'All' },
@@ -151,7 +151,7 @@ export const NewspaperPanel: React.FC<NewspaperPanelProps> = ({
               key={f.k}
               type="button"
               onClick={() => setFilter(f.k as ArticleType | 'all')}
-              className={`px-2.5 py-1 rounded text-xs font-medium shrink-0 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                 filter === f.k
                   ? 'bg-sky-500/20 text-sky-300 border border-sky-400/50'
                   : 'bg-[#0b0f17] text-slate-400 hover:text-slate-200 border border-[#243044]'
@@ -163,37 +163,45 @@ export const NewspaperPanel: React.FC<NewspaperPanelProps> = ({
         </div>
 
         {/* Lista + Treść */}
-        <div className="flex-1 grid grid-cols-1 md:grid-cols-12 overflow-hidden">
-          <div className="md:col-span-5 border-b md:border-b-0 md:border-r border-[#243044] overflow-y-auto p-3 space-y-2 max-h-52 md:max-h-none">
-            {filtered.map((art) => (
-              <button
-                key={art.id}
-                type="button"
-                onClick={() => {
-                  setSelectedId(art.id);
-                  if (!art.read) onMarkRead(art.id);
-                }}
-                className={`w-full text-left p-2.5 rounded-lg border transition-colors ${
-                  selected?.id === art.id
-                    ? 'bg-[#1a2438] border-amber-400/60'
-                    : 'bg-[#0b0f17] border-[#243044] hover:border-slate-500'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${badgeClass(art.type)}`}>
-                    {labelType(art.type)}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {!art.read && <span className="w-2 h-2 rounded-full bg-amber-400" />}
-                    <span className="font-mono text-[10px] text-slate-500">{art.dateLabel}</span>
+        <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-12 overflow-hidden">
+          <div className="shrink-0 max-h-48 md:max-h-none md:h-full md:col-span-5 min-h-0 border-b md:border-b-0 md:border-r border-[#243044] overflow-y-auto p-3 sm:p-4 space-y-2">
+            {filtered.length === 0 ? (
+              <div className="text-xs text-slate-500 py-4 text-center">
+                {lang === 'en'
+                  ? 'No articles in this category yet.'
+                  : 'Brak wiadomości w tej kategorii.'}
+              </div>
+            ) : (
+              filtered.map((art) => (
+                <button
+                  key={art.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedId(art.id);
+                    if (!art.read) onMarkRead(art.id);
+                  }}
+                  className={`w-full text-left p-2.5 rounded-lg border transition-colors cursor-pointer ${
+                    selected?.id === art.id
+                      ? 'bg-[#1a2438] border-amber-400/60'
+                      : 'bg-[#0b0f17] border-[#243044] hover:border-slate-500'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${badgeClass(art.type)}`}>
+                      {labelType(art.type)}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {!art.read && <span className="w-2 h-2 rounded-full bg-amber-400" />}
+                      <span className="font-mono text-[10px] text-slate-500">{art.dateLabel}</span>
+                    </div>
                   </div>
-                </div>
-                <div className="text-xs font-semibold text-slate-100 line-clamp-2">{art.headline}</div>
-              </button>
-            ))}
+                  <div className="text-xs font-semibold text-slate-100 line-clamp-2">{art.headline}</div>
+                </button>
+              ))
+            )}
           </div>
 
-          <div className="md:col-span-7 overflow-y-auto p-4 md:p-5 space-y-4">
+          <div className="flex-1 min-h-0 md:col-span-7 overflow-y-auto p-3 sm:p-4 md:p-5 space-y-4">
             {selected ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
