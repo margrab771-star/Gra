@@ -197,7 +197,7 @@ const CHAPTERS_PL: TutorialChapter[] = [
         heading: 'Finanse i Zwycięstwo',
         points: [
           'W trybie Multiplayer limit zadłużenia to twarde 3 aktywne kredyty (spłać istniejący w całości, aby wziąć kolejny).',
-          'Wygrywasz poprzez Dominację Solową (osiągnięcie wybranego progu dominacji 65–85%, domyślnie 75% + wycena netto), wygaśnięcie zegara wyzwania z najwyższym wynikiem, bankructwo rywali lub wspólne zwycięstwo w trybie Dominacji Koalicji!',
+          'Wygrywasz poprzez Dominację Solową (osiągnięcie wybranego progu dominacji 65–95%, domyślnie 75% + wycena netto), wygaśnięcie zegara wyzwania z najwyższym wynikiem, bankructwo rywali lub wspólne zwycięstwo w trybie Dominacji Koalicji!',
         ],
       },
     ],
@@ -386,7 +386,7 @@ const CHAPTERS_EN: TutorialChapter[] = [
         heading: 'Finance & Winning the Match',
         points: [
           'Multiplayer limits debt to 3 active loans at once (pay one off in full to borrow again).',
-          'Win via Solo Domination (crossing the configured 65–85% threshold, default 75%), leading Net Worth at Challenge timeout, eliminating all rivals, or winning together in Coalition Domination!',
+          'Win via Solo Domination (crossing the configured 65–95% threshold, default 75%), leading Net Worth at Challenge timeout, eliminating all rivals, or winning together in Coalition Domination!',
         ],
       },
     ],

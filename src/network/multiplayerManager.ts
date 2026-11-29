@@ -2683,6 +2683,7 @@ export class MultiplayerManager {
       aiDifficulty: this.lobby.aiDifficulty,
       aiCount: this.lobby.players.filter((p) => p.isAI).length,
       mutators: this.lobby.mutators,
+      dominationThreshold: this.lobby.dominationThreshold,
     });
     this.publishedRoomCode = this.lobby.roomCode;
     void publishOrHeartbeatPublicLobby({

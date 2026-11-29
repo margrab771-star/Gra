@@ -502,7 +502,7 @@ export const pl = {
   'bldg.damageLabel': 'Zniszczenie',
   'bldg.efficiencyLabel': 'Efektywność',
   'bldg.tabFinance': 'Finanse',
-  'bldg.tabLogistics': 'Logistyka i Podział',
+  'bldg.tabLogistics': 'Logistyka',
   'bldg.tabTech': 'Drzewko',
   'bldg.tabHr': 'Kadry HR',
   'bldg.tabB2B': 'B2B',

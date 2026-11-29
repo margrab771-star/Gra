@@ -695,7 +695,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
         </div>
 
         {/* Zakładki */}
-        <div className="flex flex-wrap gap-1 p-1 rounded-lg bg-[#0b0f17] border border-[#243044] text-[11px]">
+        <div className="flex flex-wrap gap-1 p-1 rounded-lg bg-[#0b0f17] border border-[#243044] text-xs">
           {[
             { key: 'finance', label: t('bldg.tabFinance') },
             ...(isWarehouse && isMine ? [{ key: 'logistics', label: t('bldg.tabLogistics') }] : []),
@@ -707,10 +707,10 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
               key={tb.key}
               type="button"
               onClick={() => setTab(tb.key as TabKey)}
-              className={`flex-1 min-w-[68px] py-1.5 px-1.5 rounded font-medium transition-all text-center whitespace-nowrap ${
+              className={`flex-auto py-1.5 px-2.5 rounded-md font-medium transition-all text-center whitespace-nowrap cursor-pointer ${
                 tab === tb.key
                   ? 'bg-[#1c2638] text-amber-300 border border-amber-500/30 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
               }`}
             >
               {tb.label}
@@ -789,17 +789,17 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-[11px] font-semibold text-slate-300 uppercase tracking-wide">
                   {t('bldg.perResSplitHeader', { count: warehouseResourceList.length })}
                 </span>
                 {onSetStockpileAllocation && (
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 min-w-0">
                     <select
                       value={customSplitRes}
                       onChange={(e) => setCustomSplitRes(e.target.value as ResourceType)}
-                      className="bg-[#151c28] border border-[#2d3b52] rounded px-1.5 py-0.5 text-[10px] text-slate-200"
+                      className="bg-[#151c28] border border-[#2d3b52] rounded px-1.5 py-0.5 text-[10px] text-slate-200 max-w-[140px] min-w-0 truncate"
                     >
                       {TRADEABLE_RESOURCE_LIST.map((rk) => (
                         <option key={rk} value={rk}>
@@ -813,7 +813,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                       onClick={() =>
                         onSetStockpileAllocation({ resource: customSplitRes, resourcePercent: globalStorePct })
                       }
-                      className="px-1.5 py-0.5 rounded bg-sky-600/25 border border-sky-400/40 text-[10px] text-sky-200"
+                      className="px-1.5 py-0.5 rounded bg-sky-600/25 border border-sky-400/40 text-[10px] text-sky-200 shrink-0 whitespace-nowrap"
                       title={t('bldg.addRuleTitle')}
                     >
                       {t('bldg.addRuleBtn')}
@@ -827,7 +827,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                   {t('bldg.noWhRes')}
                 </div>
               ) : (
-                <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1 pb-2">
                   {warehouseResourceList.map((rk) => {
                     const rd = RESOURCE_DEFINITIONS[rk];
                     const customVal = currentPlayer.stockpileAllocation?.byResource?.[rk];
@@ -835,23 +835,25 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                     const stockAmt = currentPlayer.warehouseStockpile[rk] ?? 0;
                     const rate = producedPerTickByRes[rk] ?? 0;
                     return (
-                      <div key={rk} className="p-2 rounded bg-[#131b2b] border border-[#243044] space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-slate-100">
-                            {rd.emoji} {localizeResourceName(rk, rd.name, lang)}
-                            <span className="ml-1.5 font-mono text-[10px] text-slate-400">
-                              ({stockAmt.toFixed(1)} {localizeResourceUnit(rd.unit, lang)} · +{rate.toFixed(1)}/T)
-                            </span>
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-[10px] text-amber-300">
+                      <div key={rk} className="p-2.5 rounded-lg bg-[#131b2b] border border-[#243044] space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-medium text-slate-100 leading-snug">
+                              {rd.emoji} {localizeResourceName(rk, rd.name, lang)}
+                            </div>
+                            <div className="font-mono text-[10px] text-slate-400 leading-tight mt-0.5">
+                              {stockAmt.toFixed(1)} {localizeResourceUnit(rd.unit, lang)} · +{rate.toFixed(1)}/T
+                            </div>
+                          </div>
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <span className="font-mono text-[10px] text-amber-300 whitespace-nowrap shrink-0">
                               {t('bldg.magExpShort', { store: effPct, exp: 100 - effPct })}
                             </span>
                             {customVal !== undefined && onSetStockpileAllocation && (
                               <button
                                 type="button"
                                 onClick={() => onSetStockpileAllocation({ resource: rk, resourcePercent: null })}
-                                className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-[9px] text-slate-300"
+                                className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-[9px] text-slate-300 whitespace-nowrap"
                                 title={t('bldg.resetGlobalTitle')}
                               >
                                 {t('bldg.resetGlobalBtn')}

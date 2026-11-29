@@ -1407,7 +1407,7 @@ export interface GameTime {
   minute: number;
 }
 
-export type DominationThreshold = 65 | 70 | 75 | 80 | 85;
+export type DominationThreshold = 65 | 70 | 75 | 80 | 85 | 90 | 95;
 
 export interface GameSettings {
   mode: GameMode;

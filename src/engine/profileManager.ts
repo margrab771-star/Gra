@@ -1040,6 +1040,7 @@ export function recordCompletedMatchToProfile(
     aiDifficulty: state.settings.aiDifficulty,
     aiCount: state.players.filter((p) => p.isAI).length,
     mutators: state.settings.mutators,
+    dominationThreshold: state.settings.dominationThreshold,
   });
 
   const eligibleForMatchRewards =

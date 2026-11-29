@@ -43,6 +43,7 @@ export function computeRewardMultiplier(opts: {
   aiDifficulty?: number;
   aiCount?: number;
   mutators?: Partial<MutatorFlags>;
+  dominationThreshold?: number;
 }): RewardMultiplierBreakdown {
   const preset = opts.difficultyPreset ?? 'standard';
   const presetMult = PRESET_MULTIPLIER[preset] ?? 1.0;
@@ -72,7 +73,13 @@ export function computeRewardMultiplier(opts: {
     }
   }
 
-  const totalMultiplier = Number((presetMult * (1 + aiBonus + mutatorBonus)).toFixed(2));
+  const domThresh = opts.dominationThreshold ?? 75;
+  const domBonus = domThresh >= 95 ? 0.15 : domThresh >= 90 ? 0.08 : 0;
+  if (domBonus > 0) {
+    breakdown.push(`Próg Dominacji ${domThresh}%: +${Math.round(domBonus * 100)}%`);
+  }
+
+  const totalMultiplier = Number((presetMult * (1 + aiBonus + mutatorBonus + domBonus)).toFixed(2));
   return {
     totalMultiplier,
     presetMult,

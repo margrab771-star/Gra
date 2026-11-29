@@ -55,7 +55,7 @@ export const GAME_CONFIG = {
 
 export const GAME_TITLE = GAME_CONFIG.title;
 
-export const DOMINATION_THRESHOLD_OPTIONS = [65, 70, 75, 80, 85] as const;
+export const DOMINATION_THRESHOLD_OPTIONS = [65, 70, 75, 80, 85, 90, 95] as const;
 export const DEFAULT_DOMINATION_THRESHOLD = 75;
 
 export const CORPORATION_LEVELS: Record<

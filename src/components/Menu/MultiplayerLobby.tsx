@@ -477,6 +477,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
       aiDifficulty: lobbyState.aiDifficulty,
       aiCount: lobbyState.players.filter((p) => p.isAI).length,
       mutators: lobbyState.mutators,
+      dominationThreshold: lobbyState.dominationThreshold,
     });
 
     return (

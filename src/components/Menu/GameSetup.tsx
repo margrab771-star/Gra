@@ -181,6 +181,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
     aiDifficulty,
     aiCount: Math.max(0, playerCount - 1),
     mutators,
+    dominationThreshold,
   });
   const activeMutatorCount = Object.values(mutators).filter(Boolean).length;
 

@@ -504,7 +504,7 @@ export const en: Record<TranslationKey, string> = {
   'bldg.damageLabel': 'Damage',
   'bldg.efficiencyLabel': 'Efficiency',
   'bldg.tabFinance': 'Finance',
-  'bldg.tabLogistics': 'Logistics Split',
+  'bldg.tabLogistics': 'Logistics',
   'bldg.tabTech': 'Tech Tree',
   'bldg.tabHr': 'HR & Payroll',
   'bldg.tabB2B': 'B2B',
