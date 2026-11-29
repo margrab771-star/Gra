@@ -17,10 +17,17 @@ import type {
 } from '../engine/types';
 import {
   PUBLIC_LOBBY_HEARTBEAT_MS,
+  getKnownLobbyTransport,
   isSupabaseDirectoryConfigured,
   publishOrHeartbeatPublicLobby,
   removePublicLobby,
 } from './lobbyDirectory';
+import {
+  SupabaseRealtimeRoom,
+  isSupabaseRealtimeConfigured,
+  testSupabaseRealtimeReadiness,
+  type SupabasePeerConnection,
+} from './supabaseTransport';
 
 export interface GameStateDelta {
   __delta: true;
@@ -103,7 +110,12 @@ const PEER_PREFIX = 'market-dominion-v1-';
 const CONNECTION_TIMEOUT_MS = 10_000;
 const AUTO_RELAY_FALLBACK_MS = 5_500;
 const RELAY_CONNECTION_TIMEOUT_MS = 10_000;
+const SUPABASE_JOIN_TIMEOUT_MS = 8_500;
+const SUPABASE_HOST_PROBE_MS = 2_400;
 const FORCE_TURN_RELAY_STORAGE_KEY = 'market_dominion_force_turn_relay';
+const TRANSPORT_MODE_STORAGE_KEY = 'market_dominion_transport_mode_v1';
+
+export type NetworkTransportMode = 'supabase' | 'peerjs';
 // 1000 ms między tickami STATE_SYNC – nie zatykamy wolnych łączy TURN/komórkowych
 const MIN_SYNC_INTERVAL_MS = 1_000;
 const START_RETRY_INTERVAL_MS = 1_500;
@@ -144,6 +156,32 @@ export function setForceTurnRelay(enabled: boolean): void {
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(FORCE_TURN_RELAY_STORAGE_KEY, enabled ? 'true' : 'false');
+    }
+  } catch {
+    // Ignoruj błąd zapisu w środowiskach bez localStorage
+  }
+}
+
+export function getPreferredTransportMode(): NetworkTransportMode {
+  if (!isSupabaseRealtimeConfigured()) {
+    return 'peerjs';
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(TRANSPORT_MODE_STORAGE_KEY);
+      if (saved === 'peerjs') return 'peerjs';
+      if (saved === 'supabase') return 'supabase';
+    }
+  } catch {
+    // Ignoruj błąd odczytu w środowiskach bez localStorage
+  }
+  return 'supabase';
+}
+
+export function setPreferredTransportMode(mode: NetworkTransportMode): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(TRANSPORT_MODE_STORAGE_KEY, mode);
     }
   } catch {
     // Ignoruj błąd zapisu w środowiskach bez localStorage
@@ -296,13 +334,35 @@ export function getRoomCodeFromUrl(): string | null {
   }
 }
 
-export function buildInviteLink(roomCode: string): string {
+export function getRoomTransportFromUrl(): NetworkTransportMode | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const fromSearch = new URLSearchParams(window.location.search).get('t');
+    const hash = window.location.hash || '';
+    const qIdx = hash.indexOf('?');
+    const fromHash =
+      qIdx !== -1 ? new URLSearchParams(hash.slice(qIdx + 1)).get('t') : null;
+    const raw = (fromSearch ?? fromHash ?? '').trim().toLowerCase();
+    if (raw === 'ws' || raw === 'supabase') return 'supabase';
+    if (raw === 'p2p' || raw === 'peerjs') return 'peerjs';
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildInviteLink(
+  roomCode: string,
+  transport?: NetworkTransportMode
+): string {
   const normalized = normalizeRoomCode(roomCode);
+  const tParam =
+    transport === 'supabase' ? '&t=ws' : transport === 'peerjs' ? '&t=p2p' : '';
   if (typeof window === 'undefined') {
-    return `#/multiplayer/join?room=${encodeURIComponent(normalized)}`;
+    return `#/multiplayer/join?room=${encodeURIComponent(normalized)}${tParam}`;
   }
   const base = `${window.location.origin}${window.location.pathname}`;
-  return `${base}#/multiplayer/join?room=${encodeURIComponent(normalized)}`;
+  return `${base}#/multiplayer/join?room=${encodeURIComponent(normalized)}${tParam}`;
 }
 
 const utf8Encoder = new TextEncoder();
@@ -771,6 +831,7 @@ export function translatePeerError(err: unknown): string {
 
 export interface P2PReadinessReport {
   ok: boolean;
+  transport: NetworkTransportMode;
   protocol: string;
   stunConfigured: boolean;
   turnConfigured: boolean;
@@ -787,10 +848,33 @@ export async function testP2PReadiness(): Promise<P2PReadinessReport> {
     typeof window !== 'undefined' ? window.location.protocol : 'https:';
   const turnDiag = getTurnDiagnostics();
   const supabaseConfigured = isSupabaseDirectoryConfigured();
+  const preferredMode = getPreferredTransportMode();
+
+  if (preferredMode === 'supabase' && supabaseConfigured) {
+    const wsRes = await testSupabaseRealtimeReadiness();
+    return {
+      ok: wsRes.ok,
+      transport: 'supabase',
+      protocol,
+      stunConfigured: typeof RTCPeerConnection !== 'undefined',
+      turnConfigured: turnDiag.configured,
+      turnUrls: turnDiag.urls,
+      supabaseConfigured: true,
+      latencyMs: wsRes.latencyMs,
+      message: wsRes.ok
+        ? en
+          ? 'Supabase Cloud WebSocket (Hotspot-ready HTTPS:443) ready.'
+          : 'Serwer chmurowy Supabase WS (gotowy na Hotspot HTTPS:443) potwierdzony.'
+        : en
+          ? `Supabase WS connection check failed: ${wsRes.message}`
+          : `Test połączenia Supabase WS nieudany: ${wsRes.message}`,
+    };
+  }
 
   if (typeof RTCPeerConnection === 'undefined') {
     return {
       ok: false,
+      transport: 'peerjs',
       protocol,
       stunConfigured: false,
       turnConfigured: turnDiag.configured,
@@ -818,6 +902,7 @@ export async function testP2PReadiness(): Promise<P2PReadinessReport> {
       }
       resolve({
         ok,
+        transport: 'peerjs',
         protocol,
         stunConfigured: true,
         turnConfigured: turnDiag.configured,
@@ -932,6 +1017,8 @@ export class MultiplayerManager {
   private publicLobbyTimer: number | null = null;
   private publishedRoomCode: string | null = null;
   private joinAttemptSeq = 0;
+  private activeTransport: NetworkTransportMode = getPreferredTransportMode();
+  private supabaseRoom: SupabaseRealtimeRoom | null = null;
 
   setCallbacks(cb: Partial<MultiplayerCallbacks>): void {
     this.callbacks = { ...this.callbacks, ...cb };
@@ -943,6 +1030,10 @@ export class MultiplayerManager {
 
   get isHost(): boolean {
     return this.isHostFlag;
+  }
+
+  get currentTransport(): NetworkTransportMode {
+    return this.activeTransport;
   }
 
   get currentLobby(): LobbyState | null {
@@ -997,6 +1088,7 @@ export class MultiplayerManager {
       hostDivision?: PvPDivisionId;
       hostPrestige?: number;
       hostUnlockedScenarios?: ScenarioId[];
+      transport?: NetworkTransportMode;
     }
   ): Promise<LobbyState> {
     this.disconnect();
@@ -1004,10 +1096,22 @@ export class MultiplayerManager {
     const peerId = roomCodeToPeerId(roomCode);
     this.isHostFlag = true;
     this.localPlayerId = 'player_1';
+    const requestedTransport = opts?.transport ?? getPreferredTransportMode();
+    const transport: NetworkTransportMode =
+      requestedTransport === 'supabase' && isSupabaseRealtimeConfigured()
+        ? 'supabase'
+        : 'peerjs';
+    this.activeTransport = transport;
     const en = getCurrentLanguage() === 'en';
     this.setStage(
       'signaling',
-      en ? 'Connecting to WebRTC signaling server...' : 'Łączenie z serwerem sygnalizacyjnym WebRTC...'
+      transport === 'supabase'
+        ? en
+          ? 'Connecting to Supabase Cloud WebSocket...'
+          : 'Łączenie z serwerem chmurowym Supabase (WebSocket)...'
+        : en
+          ? 'Connecting to WebRTC signaling server...'
+          : 'Łączenie z serwerem sygnalizacyjnym WebRTC...'
     );
 
     const initialLobby: LobbyState = {
@@ -1047,6 +1151,43 @@ export class MultiplayerManager {
       ],
     };
     this.lobby = initialLobby;
+
+    if (transport === 'supabase') {
+      const sbRoom = new SupabaseRealtimeRoom({
+        roomCode,
+        localPeerId: peerId,
+        hostPeerId: peerId,
+        role: 'host',
+      });
+      this.supabaseRoom = sbRoom;
+      sbRoom.onClientConnection = (conn) => {
+        this.setupHostClientConnection(conn as unknown as DataConnection);
+      };
+      try {
+        await sbRoom.connect(CONNECTION_TIMEOUT_MS);
+        this.startHeartbeat();
+        this.startPublicDirectoryHeartbeat();
+        this.setStage(
+          'connected',
+          getCurrentLanguage() === 'en'
+            ? `Room ${roomCode} live on Supabase WS — waiting for players.`
+            : `Pokój ${roomCode} aktywny w chmurze Supabase (WS) — oczekiwanie na graczy.`
+        );
+        this.callbacks.onLobbyChange?.(initialLobby);
+        return initialLobby;
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : getCurrentLanguage() === 'en'
+              ? 'Failed to open Supabase WS room.'
+              : 'Nie udało się uruchomić pokoju na serwerze Supabase WS.';
+        this.setStage('error', msg);
+        this.callbacks.onError?.(msg);
+        this.disconnect();
+        throw new Error(msg);
+      }
+    }
 
     return new Promise((resolve, reject) => {
       const peer = new Peer(peerId, getPeerOptions());
@@ -1221,6 +1362,21 @@ export class MultiplayerManager {
         } satisfies NetworkMessage);
         return;
       }
+
+      const existingPeerPid = this.peerToPlayerId.get(conn.peer);
+      const existingPlayer = existingPeerPid
+        ? this.lobby.players.find((p) => p.id === existingPeerPid)
+        : undefined;
+      if (existingPlayer) {
+        existingPlayer.connected = true;
+        conn.send({
+          kind: 'join_accepted',
+          assignedPlayerId: existingPlayer.id,
+          lobby: this.lobby,
+        } satisfies NetworkMessage);
+        return;
+      }
+
       const humanCount = this.lobby.players.filter((p) => !p.isAI).length;
       if (humanCount >= this.lobby.maxPlayers) {
         conn.send({
@@ -1313,6 +1469,11 @@ export class MultiplayerManager {
     } catch {
       // Ignoruj błąd zamykania niedokończonego kanału
     }
+    const sbRoom = this.supabaseRoom;
+    this.supabaseRoom = null;
+    if (sbRoom) {
+      void sbRoom.close();
+    }
     const peer = this.peer;
     this.peer = null;
     try {
@@ -1320,6 +1481,269 @@ export class MultiplayerManager {
     } catch {
       // Ignoruj błąd niszczenia tymczasowego peera
     }
+  }
+
+  private bindClientJoinHandshakeHandlers(params: {
+    conn: DataConnection | SupabasePeerConnection;
+    normalizedCode: string;
+    attemptToken: number;
+    isSettled: () => boolean;
+    onAccepted: (lobby: LobbyState, assignedPlayerId: string) => void;
+    onRejected: (reason: string) => void;
+    onClosedEarly: () => void;
+  }): void {
+    const {
+      conn,
+      normalizedCode,
+      attemptToken,
+      isSettled,
+      onAccepted,
+      onRejected,
+      onClosedEarly,
+    } = params;
+    let accepted = false;
+
+    conn.on('data', (raw: unknown) => {
+      if (this.hostConn !== (conn as unknown as DataConnection)) return;
+      const msg = parseIncomingNetworkMessage(raw);
+      if (!msg) return;
+
+      if (msg.kind === 'join_accepted') {
+        if (this.joinAttemptSeq !== attemptToken) return;
+        accepted = true;
+        this.localPlayerId = msg.assignedPlayerId;
+        const normalizedLobby: LobbyState = {
+          ...msg.lobby,
+          dominationThreshold: msg.lobby.dominationThreshold ?? 75,
+        };
+        this.lobby = normalizedLobby;
+        this.startHeartbeat();
+        this.setStage(
+          'connected',
+          getCurrentLanguage() === 'en'
+            ? `Connected to room ${normalizedCode}.`
+            : `Połączono z pokojem ${normalizedCode}.`
+        );
+        this.callbacks.onLobbyChange?.(normalizedLobby);
+        onAccepted(normalizedLobby, msg.assignedPlayerId);
+        if (normalizedLobby.gameStarted) {
+          this.callbacks.onGameStartSignal?.(normalizedLobby, this.localPlayerId);
+          this.requestFullSync();
+        }
+      } else if (msg.kind === 'join_rejected') {
+        onRejected(msg.reason);
+      } else {
+        this.cancelGraceTimer('host');
+        this.handleClientIncoming(msg);
+      }
+    });
+
+    conn.on('close', () => {
+      if (!accepted) {
+        if (!isSettled() && this.joinAttemptSeq === attemptToken) {
+          onClosedEarly();
+        }
+        return;
+      }
+      if (this.hostConn !== (conn as unknown as DataConnection)) return;
+      if (this.disconnectGraceTimers.has('host')) return;
+      const timerId = globalThis.setTimeout(() => {
+        this.disconnectGraceTimers.delete('host');
+        if (this.hostConn?.open) return;
+        this.callbacks.onHostDisconnected?.();
+      }, DISCONNECT_GRACE_MS) as unknown as number;
+      this.disconnectGraceTimers.set('host', timerId);
+    });
+  }
+
+  private async runSupabaseJoinAttempt(params: {
+    normalizedCode: string;
+    hostPeerId: string;
+    playerName: string;
+    companyName: string;
+    color: string;
+    archetype: ArchetypeId;
+    playerCard?: PlayerCardProfile;
+    timeoutMs: number;
+    probeTimeoutMs: number;
+    attemptToken: number;
+    isFallbackFromP2P?: boolean;
+  }): Promise<
+    | { ok: true; lobby: LobbyState; playerId: string }
+    | { ok: false; outcome: 'no_host' | 'retryable' | 'fatal' | 'aborted'; errorMsg: string }
+  > {
+    const {
+      normalizedCode,
+      hostPeerId,
+      playerName,
+      companyName,
+      color,
+      archetype,
+      playerCard,
+      timeoutMs,
+      probeTimeoutMs,
+      attemptToken,
+      isFallbackFromP2P,
+    } = params;
+    const en = getCurrentLanguage() === 'en';
+    this.activeTransport = 'supabase';
+    this.setStage(
+      'signaling',
+      isFallbackFromP2P
+        ? en
+          ? 'Checking room on Supabase Cloud WebSocket...'
+          : 'Łączenie przez serwer chmurowy Supabase (WebSocket)...'
+        : en
+          ? 'Connecting to room via Supabase WebSocket...'
+          : `Łączenie z pokojem ${normalizedCode} przez Supabase WebSocket...`
+    );
+
+    const clientPeerId = `ws_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36).slice(-4)}`;
+    let sbRoom: SupabaseRealtimeRoom;
+    try {
+      sbRoom = new SupabaseRealtimeRoom({
+        roomCode: normalizedCode,
+        localPeerId: clientPeerId,
+        hostPeerId,
+        role: 'client',
+      });
+    } catch (err) {
+      return {
+        ok: false,
+        outcome: 'retryable',
+        errorMsg: err instanceof Error ? err.message : String(err),
+      };
+    }
+
+    this.supabaseRoom = sbRoom;
+    let link: SupabasePeerConnection | null = null;
+    try {
+      link = await sbRoom.connect(Math.min(6_000, timeoutMs));
+    } catch (err) {
+      this.cleanupPendingJoinConnections();
+      return {
+        ok: false,
+        outcome: 'retryable',
+        errorMsg:
+          err instanceof Error
+            ? err.message
+            : en
+              ? 'Failed to connect to Supabase Realtime WebSocket.'
+              : 'Nie udało się połączyć z serwerem Supabase WebSocket.',
+      };
+    }
+
+    if (this.joinAttemptSeq !== attemptToken || !link) {
+      this.cleanupPendingJoinConnections();
+      return { ok: false, outcome: 'aborted', errorMsg: 'Connection attempt cancelled.' };
+    }
+
+    this.hostConn = link as unknown as DataConnection;
+    const joinPayload: NetworkMessage = {
+      kind: 'join_request',
+      name: playerName,
+      companyName,
+      color,
+      archetype,
+      playerCard,
+    };
+
+    return new Promise((resolve) => {
+      let settled = false;
+      let retryReqTimer: number | null = null;
+      let probeTimer: number | null = null;
+
+      const clearTimers = () => {
+        clearTimeout(hardTimer);
+        if (retryReqTimer !== null) {
+          clearTimeout(retryReqTimer);
+          retryReqTimer = null;
+        }
+        if (probeTimer !== null) {
+          clearTimeout(probeTimer);
+          probeTimer = null;
+        }
+      };
+
+      const finishFail = (
+        outcome: 'no_host' | 'retryable' | 'fatal' | 'aborted',
+        errorMsg: string
+      ) => {
+        if (settled) return;
+        settled = true;
+        clearTimers();
+        if (outcome !== 'aborted') {
+          this.cleanupPendingJoinConnections();
+        }
+        resolve({ ok: false, outcome, errorMsg });
+      };
+
+      const hardTimer = window.setTimeout(() => {
+        if (this.joinAttemptSeq !== attemptToken) {
+          finishFail('aborted', 'Connection attempt cancelled.');
+          return;
+        }
+        const hostOnline = sbRoom.hasActiveHostPresence();
+        finishFail(
+          hostOnline ? 'retryable' : 'no_host',
+          getCurrentLanguage() === 'en'
+            ? hostOnline
+              ? `Host did not confirm join request for room ${normalizedCode} in time.`
+              : `No room found with code ${normalizedCode}. Check the code or confirm the Host is online.`
+            : hostOnline
+              ? `Host pokoju ${normalizedCode} nie odpowiedział w wymaganym czasie.`
+              : `Nie znaleziono aktywnego pokoju ${normalizedCode}. Sprawdź kod lub upewnij się, że Host ma otwarte lobby.`
+        );
+      }, timeoutMs);
+
+      probeTimer = window.setTimeout(() => {
+        if (settled || this.joinAttemptSeq !== attemptToken) return;
+        if (!sbRoom.hasActiveHostPresence()) {
+          finishFail(
+            'no_host',
+            getCurrentLanguage() === 'en'
+              ? `Room ${normalizedCode} was not found on Supabase Cloud WebSocket.`
+              : `Nie wykryto Hosta pokoju ${normalizedCode} na kanale Supabase WS.`
+          );
+        }
+      }, probeTimeoutMs);
+
+      this.bindClientJoinHandshakeHandlers({
+        conn: link,
+        normalizedCode,
+        attemptToken,
+        isSettled: () => settled,
+        onAccepted: (lobby, assignedPlayerId) => {
+          if (!settled) {
+            settled = true;
+            clearTimers();
+          }
+          resolve({ ok: true, lobby, playerId: assignedPlayerId });
+        },
+        onRejected: (reason) => finishFail('fatal', reason),
+        onClosedEarly: () =>
+          finishFail(
+            'retryable',
+            getCurrentLanguage() === 'en'
+              ? 'Supabase WebSocket channel closed before joining completed.'
+              : 'Kanał Supabase WebSocket został zamknięty przed dołączeniem do pokoju.'
+          ),
+      });
+
+      this.setStage(
+        'waiting_host',
+        getCurrentLanguage() === 'en'
+          ? `Connected to Supabase WS (${normalizedCode}) — waiting for Host...`
+          : `Połączono z kanałem Supabase WS (${normalizedCode}) — oczekiwanie na Hosta...`
+      );
+      link.send(joinPayload);
+
+      retryReqTimer = window.setTimeout(() => {
+        if (!settled && this.joinAttemptSeq === attemptToken && link?.open) {
+          link.send(joinPayload);
+        }
+      }, 900);
+    });
   }
 
   private runJoinAttempt(params: {
@@ -1336,7 +1760,7 @@ export class MultiplayerManager {
     attemptToken: number;
   }): Promise<
     | { ok: true; lobby: LobbyState; playerId: string }
-    | { ok: false; outcome: 'retryable' | 'fatal' | 'aborted'; errorMsg: string }
+    | { ok: false; outcome: 'no_host' | 'retryable' | 'fatal' | 'aborted'; errorMsg: string }
   > {
     const {
       normalizedCode,
@@ -1351,6 +1775,7 @@ export class MultiplayerManager {
       timeoutMs,
       attemptToken,
     } = params;
+    this.activeTransport = 'peerjs';
     const en = getCurrentLanguage() === 'en';
     const fallbackLabel = en
       ? 'Switching to Hotspot mode (TURN Relay)...'
@@ -1376,9 +1801,11 @@ export class MultiplayerManager {
       const peer = new Peer(getPeerOptions({ forceRelay }));
       this.peer = peer;
       let settled = false;
-      let accepted = false;
 
-      const finishFailure = (outcome: 'retryable' | 'fatal' | 'aborted', errorMsg: string) => {
+      const finishFailure = (
+        outcome: 'no_host' | 'retryable' | 'fatal' | 'aborted',
+        errorMsg: string
+      ) => {
         if (settled) return;
         settled = true;
         clearTimeout(timeout);
@@ -1446,70 +1873,26 @@ export class MultiplayerManager {
           } satisfies NetworkMessage);
         });
 
-        conn.on('data', (raw) => {
-          if (this.hostConn !== conn) return;
-          const msg = parseIncomingNetworkMessage(raw);
-          if (!msg) return;
-
-          if (msg.kind === 'join_accepted') {
-            if (this.joinAttemptSeq !== attemptToken) return;
-            accepted = true;
+        this.bindClientJoinHandshakeHandlers({
+          conn,
+          normalizedCode,
+          attemptToken,
+          isSettled: () => settled,
+          onAccepted: (lobby, assignedPlayerId) => {
             if (!settled) {
               settled = true;
               clearTimeout(timeout);
             }
-            this.localPlayerId = msg.assignedPlayerId;
-            const normalizedLobby: LobbyState = {
-              ...msg.lobby,
-              dominationThreshold: msg.lobby.dominationThreshold ?? 75,
-            };
-            this.lobby = normalizedLobby;
-            this.startHeartbeat();
-            this.setStage(
-              'connected',
+            resolve({ ok: true, lobby, playerId: assignedPlayerId });
+          },
+          onRejected: (reason) => finishFailure('fatal', reason),
+          onClosedEarly: () =>
+            finishFailure(
+              'retryable',
               getCurrentLanguage() === 'en'
-                ? `Connected to room ${normalizedCode}.`
-                : `Połączono z pokojem ${normalizedCode}.`
-            );
-            this.callbacks.onLobbyChange?.(normalizedLobby);
-            resolve({ ok: true, lobby: normalizedLobby, playerId: msg.assignedPlayerId });
-            if (normalizedLobby.gameStarted) {
-              this.callbacks.onGameStartSignal?.(normalizedLobby, this.localPlayerId);
-              this.requestFullSync();
-            }
-          } else if (msg.kind === 'join_rejected') {
-            finishFailure('fatal', msg.reason);
-          } else {
-            // Zarejestruj aktywność Hosta → anuluj ewentualny grace timer
-            this.cancelGraceTimer('host');
-            this.handleClientIncoming(msg);
-          }
-        });
-
-        conn.on('close', () => {
-          if (!accepted) {
-            if (!settled && this.joinAttemptSeq === attemptToken) {
-              finishFailure(
-                'retryable',
-                getCurrentLanguage() === 'en'
-                  ? 'Direct P2P connection closed before handshake completed.'
-                  : 'Bezpośrednie połączenie P2P zostało zamknięte przed zakończeniem nawiązywania sesji.'
-              );
-            }
-            return;
-          }
-          if (this.hostConn !== conn) return;
-          // 6-sekundowy grace period: przejście Lobby → Gra może chwilowo wywołać
-          // zdarzenie 'close' gdy przeglądarka przerysowuje DOM. Czekamy zanim
-          // ogłosimy rozłączenie Hosta.
-          if (this.disconnectGraceTimers.has('host')) return;
-          const timerId = globalThis.setTimeout(() => {
-            this.disconnectGraceTimers.delete('host');
-            // Jeśli połączenie wróciło (conn.open jest znowu true), ignorujemy
-            if (this.hostConn?.open) return;
-            this.callbacks.onHostDisconnected?.();
-          }, DISCONNECT_GRACE_MS) as unknown as number;
-          this.disconnectGraceTimers.set('host', timerId);
+                ? 'Direct P2P connection closed before handshake completed.'
+                : 'Bezpośrednie połączenie P2P zostało zamknięte przed zakończeniem nawiązywania sesji.'
+            ),
         });
 
         conn.on('error', (err) => {
@@ -1518,7 +1901,7 @@ export class MultiplayerManager {
               typeof err === 'object' && err !== null && 'type' in err
                 ? String((err as { type?: unknown }).type)
                 : '';
-            const outcome = rawType === 'peer-unavailable' ? 'fatal' : 'retryable';
+            const outcome = rawType === 'peer-unavailable' ? 'no_host' : 'retryable';
             finishFailure(outcome, translatePeerError(err));
           }
         });
@@ -1530,8 +1913,11 @@ export class MultiplayerManager {
             typeof err === 'object' && err !== null && 'type' in err
               ? String((err as { type?: unknown }).type)
               : '';
+          if (rawType === 'peer-unavailable') {
+            finishFailure('no_host', translatePeerError(err));
+            return;
+          }
           const fatalTypes = new Set([
-            'peer-unavailable',
             'browser-incompatible',
             'ssl-unavailable',
             'unavailable-id',
@@ -1545,12 +1931,100 @@ export class MultiplayerManager {
     });
   }
 
+  private async runPeerJsJoinWithRelayFallback(params: {
+    normalizedCode: string;
+    hostPeerId: string;
+    playerName: string;
+    companyName: string;
+    color: string;
+    archetype: ArchetypeId;
+    playerCard?: PlayerCardProfile;
+    manualForceRelay: boolean;
+    attemptToken: number;
+  }): Promise<
+    | { ok: true; lobby: LobbyState; playerId: string }
+    | { ok: false; outcome: 'no_host' | 'retryable' | 'fatal' | 'aborted'; errorMsg: string }
+  > {
+    const {
+      normalizedCode,
+      hostPeerId,
+      playerName,
+      companyName,
+      color,
+      archetype,
+      playerCard,
+      manualForceRelay,
+      attemptToken,
+    } = params;
+    const turnAvailable = getTurnDiagnostics().configured;
+    const firstTimeoutMs =
+      !manualForceRelay && turnAvailable ? AUTO_RELAY_FALLBACK_MS : CONNECTION_TIMEOUT_MS;
+
+    const firstAttempt = await this.runJoinAttempt({
+      normalizedCode,
+      hostPeerId,
+      playerName,
+      companyName,
+      color,
+      archetype,
+      playerCard,
+      forceRelay: manualForceRelay,
+      isFallbackRetry: false,
+      timeoutMs: firstTimeoutMs,
+      attemptToken,
+    });
+
+    if (
+      firstAttempt.ok ||
+      firstAttempt.outcome === 'aborted' ||
+      firstAttempt.outcome === 'fatal' ||
+      firstAttempt.outcome === 'no_host' ||
+      this.joinAttemptSeq !== attemptToken
+    ) {
+      return firstAttempt;
+    }
+
+    if (firstAttempt.outcome === 'retryable' && !manualForceRelay && turnAvailable) {
+      this.setStage(
+        'connecting_peer',
+        getCurrentLanguage() === 'en'
+          ? 'Switching to Hotspot mode (TURN Relay)...'
+          : 'Przełączanie na tryb Hotspot (TURN Relay)...'
+      );
+      await new Promise((res) => window.setTimeout(res, 120));
+      if (this.joinAttemptSeq !== attemptToken) {
+        return { ok: false, outcome: 'aborted', errorMsg: firstAttempt.errorMsg };
+      }
+
+      return this.runJoinAttempt({
+        normalizedCode,
+        hostPeerId,
+        playerName,
+        companyName,
+        color,
+        archetype,
+        playerCard,
+        forceRelay: true,
+        isFallbackRetry: true,
+        timeoutMs: RELAY_CONNECTION_TIMEOUT_MS,
+        attemptToken,
+      });
+    }
+
+    return firstAttempt;
+  }
+
   async joinRoom(
     roomCode: string,
     playerName: string,
     companyName: string,
     color: string,
-    opts?: { archetype?: ArchetypeId; playerCard?: PlayerCardProfile; forceRelay?: boolean }
+    opts?: {
+      archetype?: ArchetypeId;
+      playerCard?: PlayerCardProfile;
+      forceRelay?: boolean;
+      transport?: NetworkTransportMode;
+    }
   ): Promise<{ lobby: LobbyState; playerId: string }> {
     const normalizedCode = normalizeRoomCode(roomCode);
     if (!normalizedCode || normalizedCode.length < 5) {
@@ -1567,47 +2041,18 @@ export class MultiplayerManager {
     const attemptToken = ++this.joinAttemptSeq;
     const hostPeerId = roomCodeToPeerId(normalizedCode);
     const manualForceRelay = opts?.forceRelay ?? getForceTurnRelay();
-    const turnAvailable = getTurnDiagnostics().configured;
     const archetype = opts?.archetype ?? 'standard';
+    const supabaseReady = isSupabaseRealtimeConfigured();
 
-    const firstTimeoutMs =
-      !manualForceRelay && turnAvailable ? AUTO_RELAY_FALLBACK_MS : CONNECTION_TIMEOUT_MS;
+    const urlHint = getRoomTransportFromUrl();
+    const dirHint = getKnownLobbyTransport(normalizedCode);
+    const preferred =
+      opts?.transport ?? urlHint ?? dirHint ?? getPreferredTransportMode();
+    const primaryTransport: NetworkTransportMode =
+      preferred === 'supabase' && supabaseReady ? 'supabase' : 'peerjs';
 
-    const firstAttempt = await this.runJoinAttempt({
-      normalizedCode,
-      hostPeerId,
-      playerName,
-      companyName,
-      color,
-      archetype,
-      playerCard: opts?.playerCard,
-      forceRelay: manualForceRelay,
-      isFallbackRetry: false,
-      timeoutMs: firstTimeoutMs,
-      attemptToken,
-    });
-
-    if (firstAttempt.ok) {
-      return { lobby: firstAttempt.lobby, playerId: firstAttempt.playerId };
-    }
-
-    if (firstAttempt.outcome === 'aborted' || this.joinAttemptSeq !== attemptToken) {
-      throw new Error(firstAttempt.errorMsg);
-    }
-
-    if (firstAttempt.outcome === 'retryable' && !manualForceRelay && turnAvailable) {
-      this.setStage(
-        'connecting_peer',
-        getCurrentLanguage() === 'en'
-          ? 'Switching to Hotspot mode (TURN Relay)...'
-          : 'Przełączanie na tryb Hotspot (TURN Relay)...'
-      );
-      await new Promise((res) => window.setTimeout(res, 120));
-      if (this.joinAttemptSeq !== attemptToken) {
-        throw new Error(firstAttempt.errorMsg);
-      }
-
-      const relayAttempt = await this.runJoinAttempt({
+    if (primaryTransport === 'supabase') {
+      const wsRes = await this.runSupabaseJoinAttempt({
         normalizedCode,
         hostPeerId,
         playerName,
@@ -1615,27 +2060,104 @@ export class MultiplayerManager {
         color,
         archetype,
         playerCard: opts?.playerCard,
-        forceRelay: true,
-        isFallbackRetry: true,
-        timeoutMs: RELAY_CONNECTION_TIMEOUT_MS,
+        timeoutMs: SUPABASE_JOIN_TIMEOUT_MS,
+        probeTimeoutMs: SUPABASE_HOST_PROBE_MS,
         attemptToken,
       });
 
-      if (relayAttempt.ok) {
-        return { lobby: relayAttempt.lobby, playerId: relayAttempt.playerId };
+      if (wsRes.ok) {
+        return { lobby: wsRes.lobby, playerId: wsRes.playerId };
       }
-      if (relayAttempt.outcome === 'aborted' || this.joinAttemptSeq !== attemptToken) {
-        throw new Error(relayAttempt.errorMsg);
+      if (wsRes.outcome === 'aborted' || this.joinAttemptSeq !== attemptToken) {
+        throw new Error(wsRes.errorMsg);
+      }
+      if (wsRes.outcome === 'fatal') {
+        this.setStage('error', wsRes.errorMsg);
+        this.disconnect();
+        throw new Error(wsRes.errorMsg);
       }
 
-      this.setStage('error', relayAttempt.errorMsg);
+      if (wsRes.outcome === 'no_host' && urlHint !== 'supabase') {
+        const peerFallback = await this.runPeerJsJoinWithRelayFallback({
+          normalizedCode,
+          hostPeerId,
+          playerName,
+          companyName,
+          color,
+          archetype,
+          playerCard: opts?.playerCard,
+          manualForceRelay,
+          attemptToken,
+        });
+        if (peerFallback.ok) {
+          return { lobby: peerFallback.lobby, playerId: peerFallback.playerId };
+        }
+        if (peerFallback.outcome === 'aborted' || this.joinAttemptSeq !== attemptToken) {
+          throw new Error(peerFallback.errorMsg);
+        }
+        this.setStage('error', peerFallback.errorMsg);
+        this.disconnect();
+        throw new Error(peerFallback.errorMsg);
+      }
+
+      this.setStage('error', wsRes.errorMsg);
       this.disconnect();
-      throw new Error(relayAttempt.errorMsg);
+      throw new Error(wsRes.errorMsg);
     }
 
-    this.setStage('error', firstAttempt.errorMsg);
+    const peerRes = await this.runPeerJsJoinWithRelayFallback({
+      normalizedCode,
+      hostPeerId,
+      playerName,
+      companyName,
+      color,
+      archetype,
+      playerCard: opts?.playerCard,
+      manualForceRelay,
+      attemptToken,
+    });
+
+    if (peerRes.ok) {
+      return { lobby: peerRes.lobby, playerId: peerRes.playerId };
+    }
+    if (peerRes.outcome === 'aborted' || this.joinAttemptSeq !== attemptToken) {
+      throw new Error(peerRes.errorMsg);
+    }
+
+    if (
+      (peerRes.outcome === 'no_host' || peerRes.outcome === 'retryable') &&
+      supabaseReady &&
+      urlHint !== 'peerjs'
+    ) {
+      const wsFallback = await this.runSupabaseJoinAttempt({
+        normalizedCode,
+        hostPeerId,
+        playerName,
+        companyName,
+        color,
+        archetype,
+        playerCard: opts?.playerCard,
+        timeoutMs: 6_000,
+        probeTimeoutMs: 2_500,
+        attemptToken,
+        isFallbackFromP2P: true,
+      });
+      if (wsFallback.ok) {
+        return { lobby: wsFallback.lobby, playerId: wsFallback.playerId };
+      }
+      if (wsFallback.outcome === 'aborted' || this.joinAttemptSeq !== attemptToken) {
+        throw new Error(wsFallback.errorMsg);
+      }
+      const errToShow =
+        wsFallback.outcome === 'fatal' ? wsFallback.errorMsg : peerRes.errorMsg;
+      this.setStage('error', errToShow);
+      this.disconnect();
+      throw new Error(errToShow);
+    }
+
+    this.setStage('error', peerRes.errorMsg);
     this.disconnect();
-    throw new Error(firstAttempt.errorMsg);
+    throw new Error(peerRes.errorMsg);
   }
 
   private handleClientIncoming(msg: NetworkMessage): void {
@@ -1869,12 +2391,17 @@ export class MultiplayerManager {
     if (this.isHostFlag) {
       this.syncPublicDirectoryNow();
     }
+    const packet: NetworkMessage = {
+      kind: 'lobby_update',
+      lobby: this.lobby,
+    };
+    if (this.activeTransport === 'supabase' && this.supabaseRoom) {
+      this.supabaseRoom.broadcastToAll(packet);
+      return;
+    }
     for (const conn of this.clientConns.values()) {
       if (conn.open) {
-        conn.send({
-          kind: 'lobby_update',
-          lobby: this.lobby,
-        } satisfies NetworkMessage);
+        conn.send(packet);
       }
     }
   }
@@ -1947,10 +2474,27 @@ export class MultiplayerManager {
     this.lastSyncSentAt = Date.now();
 
     const syncMessages = buildStateSyncMessages(state, 'start');
-    for (const [peerId, conn] of this.clientConns.entries()) {
-      if (!conn.open) continue;
-      const pid = this.peerToPlayerId.get(peerId) ?? '';
-      this.sendStartAndSyncToConn(conn, pid, state, syncMessages);
+    const startedAt = this.lastStartTimestamp;
+    if (this.activeTransport === 'supabase' && this.supabaseRoom) {
+      for (const [peerId, conn] of this.clientConns.entries()) {
+        if (!conn.open) continue;
+        const pid = this.peerToPlayerId.get(peerId) ?? '';
+        conn.send({
+          kind: 'GAME_START',
+          lobby: this.lobby,
+          mapSize: state.settings.mapSize,
+          seedTick: state.time.tick,
+          assignedPlayerId: pid,
+          startedAt,
+        } satisfies NetworkMessage);
+      }
+      this.supabaseRoom.broadcastMessagesToAll(syncMessages);
+    } else {
+      for (const [peerId, conn] of this.clientConns.entries()) {
+        if (!conn.open) continue;
+        const pid = this.peerToPlayerId.get(peerId) ?? '';
+        this.sendStartAndSyncToConn(conn, pid, state, syncMessages);
+      }
     }
 
     this.stopStartRetry();
@@ -1963,11 +2507,32 @@ export class MultiplayerManager {
         }
         const latestState = this.callbacks.onRequestFullSync?.() ?? this.lastBroadcastedState ?? state;
         const retryMessages = buildStateSyncMessages(latestState, `retry${this.startRetryAttempts}`);
-        for (const [peerId, conn] of this.clientConns.entries()) {
-          if (!conn.open) continue;
-          const pid = this.peerToPlayerId.get(peerId) ?? peerId;
-          if (pid && this.ackedPlayerIds.has(pid)) continue;
-          this.sendStartAndSyncToConn(conn, pid, latestState, retryMessages);
+        if (this.activeTransport === 'supabase' && this.supabaseRoom && this.lobby) {
+          let sentAny = false;
+          for (const [peerId, conn] of this.clientConns.entries()) {
+            if (!conn.open) continue;
+            const pid = this.peerToPlayerId.get(peerId) ?? peerId;
+            if (pid && this.ackedPlayerIds.has(pid)) continue;
+            sentAny = true;
+            conn.send({
+              kind: 'GAME_START',
+              lobby: this.lobby,
+              mapSize: latestState.settings.mapSize,
+              seedTick: latestState.time.tick,
+              assignedPlayerId: pid,
+              startedAt: this.lastStartTimestamp || Date.now(),
+            } satisfies NetworkMessage);
+          }
+          if (sentAny) {
+            this.supabaseRoom.broadcastMessagesToAll(retryMessages);
+          }
+        } else {
+          for (const [peerId, conn] of this.clientConns.entries()) {
+            if (!conn.open) continue;
+            const pid = this.peerToPlayerId.get(peerId) ?? peerId;
+            if (pid && this.ackedPlayerIds.has(pid)) continue;
+            this.sendStartAndSyncToConn(conn, pid, latestState, retryMessages);
+          }
         }
       }, START_RETRY_INTERVAL_MS) as unknown as number;
     }
@@ -1992,6 +2557,12 @@ export class MultiplayerManager {
       time: state.time,
     });
     const packet: NetworkMessage = { kind: 'GAME_OVER', victoryState };
+
+    if (this.activeTransport === 'supabase' && this.supabaseRoom) {
+      this.supabaseRoom.broadcastToAll(packet);
+      return;
+    }
+
     const packetBytes = getUtf8ByteLength(JSON.stringify(packet));
 
     if (packetBytes <= MAX_WEBRTC_CHUNK_BYTES) {
@@ -2026,6 +2597,14 @@ export class MultiplayerManager {
 
     this.lastDeltaBaseline = state;
     this.deltasSinceFull = sendFull ? 0 : this.deltasSinceFull + 1;
+
+    if (this.activeTransport === 'supabase' && this.supabaseRoom) {
+      if (!force && this.supabaseRoom.pendingOutboundCount > 24) {
+        return;
+      }
+      this.supabaseRoom.broadcastMessagesToAll(syncMessages);
+      return;
+    }
 
     for (const conn of this.clientConns.values()) {
       if (!conn.open) continue;
@@ -2068,6 +2647,12 @@ export class MultiplayerManager {
     this.stopHeartbeat();
     this.heartbeatTimer = globalThis.setInterval(() => {
       if (this.isHostFlag) {
+        if (this.activeTransport === 'supabase' && this.supabaseRoom) {
+          if (this.clientConns.size > 0) {
+            this.supabaseRoom.broadcastToAll({ kind: 'ping', ts: Date.now() } satisfies NetworkMessage);
+          }
+          return;
+        }
         for (const conn of this.clientConns.values()) {
           if (conn.open) {
             conn.send({ kind: 'ping', ts: Date.now() } satisfies NetworkMessage);
@@ -2118,6 +2703,7 @@ export class MultiplayerManager {
       rewardMultiplier: mult.totalMultiplier,
       updatedAt: Date.now(),
       gameStarted: false,
+      transport: this.activeTransport,
     });
   }
 
@@ -2176,6 +2762,11 @@ export class MultiplayerManager {
     this.ackedStartTimestamp = 0;
     this.hasReceivedInitialSync = false;
     this.chunkAssembler.clear();
+    const sbRoom = this.supabaseRoom;
+    this.supabaseRoom = null;
+    if (sbRoom) {
+      void sbRoom.close();
+    }
     this.peer?.destroy();
     this.peer = null;
     this.lobby = null;

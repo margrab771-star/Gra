@@ -65,13 +65,19 @@ import {
 import {
   buildInviteLink,
   getForceTurnRelay,
+  getPreferredTransportMode,
   getTurnDiagnostics,
   multiplayerManager,
   normalizeRoomCode,
   setForceTurnRelay,
+  setPreferredTransportMode,
   testP2PReadiness,
 } from '../../network/multiplayerManager';
-import type { ConnectionStage, P2PReadinessReport } from '../../network/multiplayerManager';
+import type {
+  ConnectionStage,
+  NetworkTransportMode,
+  P2PReadinessReport,
+} from '../../network/multiplayerManager';
 import type { MpModeView } from '../../utils/hashRouter';
 import { DarkToggle } from '../HUD/DarkControls';
 import { InfoTooltip } from '../HUD/InfoTooltip';
@@ -177,7 +183,17 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   const [guestReady, setGuestReady] = useState(false);
   const [p2pTesting, setP2pTesting] = useState(false);
   const [p2pReport, setP2pReport] = useState<P2PReadinessReport | null>(null);
+  const [transportMode, setTransportModeState] = useState<NetworkTransportMode>(() =>
+    getPreferredTransportMode()
+  );
   const [forceTurnRelay, setForceTurnRelayState] = useState<boolean>(() => getForceTurnRelay());
+
+  const handleSelectTransportMode = (nextMode: NetworkTransportMode) => {
+    if (nextMode === 'supabase' && !supabaseReady) return;
+    setTransportModeState(nextMode);
+    setPreferredTransportMode(nextMode);
+    setP2pReport(null);
+  };
 
   const toggleForceTurnRelay = () => {
     const next = !forceTurnRelay;
@@ -313,7 +329,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
 
   const handleCopyInvite = () => {
     if (!lobbyState) return;
-    const link = buildInviteLink(lobbyState.roomCode);
+    const link = buildInviteLink(lobbyState.roomCode, multiplayerManager.currentTransport);
     navigator.clipboard?.writeText(link);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2500);
@@ -367,36 +383,74 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             {p2pReport.message} ({p2pReport.latencyMs} ms)
           </span>
         )}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={forceTurnRelay}
-          disabled={busy}
-          onClick={toggleForceTurnRelay}
-          title={t('lobby.hotspotHint')}
-          className={`flex items-center gap-2 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
-            forceTurnRelay
-              ? 'bg-sky-950/55 border-sky-400/60 text-sky-200'
-              : 'bg-[#131b2b] hover:bg-[#1a253b] border-[#2d3b52] text-slate-300'
-          }`}
-        >
-          <span>{t('lobby.hotspotMode')}</span>
-          <span
-            className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors ${
+        {!lobbyState ? (
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#131b2b] border border-[#2d3b52] p-0.5">
+            <button
+              type="button"
+              disabled={busy || !supabaseReady}
+              onClick={() => handleSelectTransportMode('supabase')}
+              title={t('lobby.transportCloudHint')}
+              className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
+                transportMode === 'supabase'
+                  ? 'bg-sky-600/35 border border-sky-400/60 text-sky-100'
+                  : 'text-slate-300 hover:text-white border border-transparent'
+              }`}
+            >
+              {t('lobby.transportCloud')}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handleSelectTransportMode('peerjs')}
+              title={t('lobby.transportP2PHint')}
+              className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
+                transportMode === 'peerjs'
+                  ? 'bg-emerald-600/30 border border-emerald-400/60 text-emerald-100'
+                  : 'text-slate-300 hover:text-white border border-transparent'
+              }`}
+            >
+              {t('lobby.transportP2P')}
+            </button>
+          </div>
+        ) : (
+          <span className="px-2.5 py-1 rounded-lg border border-[#2d3b52] bg-[#131b2b] text-[11px] font-semibold text-sky-200">
+            {multiplayerManager.currentTransport === 'supabase'
+              ? t('lobby.transportCloudShort')
+              : t('lobby.transportP2P')}
+          </span>
+        )}
+        {transportMode === 'peerjs' && !lobbyState && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={forceTurnRelay}
+            disabled={busy}
+            onClick={toggleForceTurnRelay}
+            title={t('lobby.hotspotHint')}
+            className={`flex items-center gap-2 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
               forceTurnRelay
-                ? 'bg-emerald-500/35 border-emerald-400'
-                : 'bg-[#0b101b] border-[#334155]'
+                ? 'bg-sky-950/55 border-sky-400/60 text-sky-200'
+                : 'bg-[#131b2b] hover:bg-[#1a253b] border-[#2d3b52] text-slate-300'
             }`}
           >
+            <span>{t('lobby.hotspotMode')}</span>
             <span
-              className={`inline-block h-2.5 w-2.5 transform rounded-full transition-transform ${
+              className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors ${
                 forceTurnRelay
-                  ? 'translate-x-3.5 bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.7)]'
-                  : 'translate-x-0.5 bg-slate-500'
+                  ? 'bg-emerald-500/35 border-emerald-400'
+                  : 'bg-[#0b101b] border-[#334155]'
               }`}
-            />
-          </span>
-        </button>
+            >
+              <span
+                className={`inline-block h-2.5 w-2.5 transform rounded-full transition-transform ${
+                  forceTurnRelay
+                    ? 'translate-x-3.5 bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.7)]'
+                    : 'translate-x-0.5 bg-slate-500'
+                }`}
+              />
+            </span>
+          </button>
+        )}
         <button
           type="button"
           disabled={p2pTesting}
@@ -431,7 +485,11 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
           <div className="px-3.5 sm:px-5 py-2.5 border-b border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2 shrink-0 rounded-t-2xl">
             <div>
               <div className="text-[11px] font-mono text-sky-400 flex items-center gap-2 flex-wrap">
-                <span>{t('lobby.roomHeader')}</span>
+                <span>
+                  {multiplayerManager.currentTransport === 'supabase'
+                    ? t('lobby.roomHeaderCloud')
+                    : t('lobby.roomHeader')}
+                </span>
                 <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/45 text-amber-200 font-bold flex items-center gap-1">
                   ✨ ×{lobbyRewardMult.totalMultiplier.toFixed(2)} XP &amp; <MCoinIcon size={12} />M
                 </span>
@@ -1078,10 +1136,18 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               </div>
             </div>
 
-            {/* Krótka informacja o połączeniu P2P / TURN */}
+            {/* Krótka informacja o połączeniu P2P / Supabase WS */}
             <div className="p-3.5 rounded-xl bg-[#0b0f17] border border-[#243044] space-y-1.5 text-xs">
-              <div className="font-semibold text-slate-200">{t('lobby.p2pDiag')}</div>
-              <p className="text-slate-400 leading-relaxed">{t('lobby.subtitle')}</p>
+              <div className="font-semibold text-slate-200">
+                {transportMode === 'supabase'
+                  ? t('lobby.transportCloud')
+                  : t('lobby.p2pDiag')}
+              </div>
+              <p className="text-slate-400 leading-relaxed">
+                {transportMode === 'supabase'
+                  ? t('lobby.transportCloudHint')
+                  : t('lobby.transportP2PHint')}
+              </p>
             </div>
           </div>
 

@@ -15,6 +15,7 @@ export interface PublicLobbyListing {
   rewardMultiplier: number;
   updatedAt: number;
   gameStarted?: boolean;
+  transport?: 'supabase' | 'peerjs';
 }
 
 const LOCAL_LOBBIES_KEY = 'market_dominion_public_lobbies_v1';
@@ -289,11 +290,18 @@ export async function fetchActivePublicLobbies(): Promise<{
       rewardMultiplier: Number(r.reward_multiplier ?? 1.0),
       updatedAt: Number(r.updated_at ?? Date.now()),
       gameStarted: Boolean(r.game_started),
+      transport:
+        r.transport === 'supabase' || r.transport === 'peerjs'
+          ? r.transport
+          : undefined,
     }));
     const merged = [...remote];
     for (const loc of localRooms) {
-      if (!merged.some((r) => r.roomCode === loc.roomCode)) {
+      const existing = merged.find((r) => r.roomCode === loc.roomCode);
+      if (!existing) {
         merged.push(loc);
+      } else if (!existing.transport && loc.transport) {
+        existing.transport = loc.transport;
       }
     }
     setDirectoryError(null);
@@ -313,6 +321,13 @@ export async function fetchActivePublicLobbies(): Promise<{
       error: msg,
     };
   }
+}
+
+export function getKnownLobbyTransport(roomCode: string): 'supabase' | 'peerjs' | null {
+  const clean = roomCode.trim().toUpperCase();
+  if (!clean) return null;
+  const match = loadLocalLobbiesRaw().find((r) => r.roomCode.toUpperCase() === clean);
+  return match?.transport ?? null;
 }
 
 export function subscribePublicLobbySignals(onUpdate: () => void): () => void {
