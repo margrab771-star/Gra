@@ -781,7 +781,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                       )}
                     </div>
                   </div>
-                  {lobbyState.victoryMode === 'billionaire' && (() => {
+                  {lobbyState.victoryMode === 'billionaire' ? (() => {
                     const activeOpt =
                       BILLIONAIRE_TARGET_OPTIONS.find(
                         (opt) => opt.value === (lobbyState.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET)
@@ -796,7 +796,11 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                         </span>
                       </div>
                     );
-                  })()}
+                  })() : lobbyState.players.length <= 1 ? (
+                    <div className="text-[11px] text-sky-200/90 bg-sky-950/35 border border-sky-500/35 rounded px-2 py-1">
+                      {t('setup.soloNoDomNotice')}
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Mutatory */}
@@ -881,6 +885,12 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                     </div>
                   )}
                 </div>
+
+                {!lobbyState.players.some((p) => p.isAI) && lobbyState.players.length <= 1 && (
+                  <div className="text-[11px] text-slate-400 bg-[#0b0f17] border border-[#1e293b] rounded-lg px-2.5 py-1.5">
+                    🤖 {t('lobby.soloBotsHint')}
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
                   {lobbyState.players.map((p) => {

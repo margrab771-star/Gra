@@ -10,6 +10,7 @@ import {
 } from '../../config/gameConfig';
 import { computePlayerUtilityAndResourceBalance } from '../../engine/BalanceSystem';
 import {
+  canWinByMarketDomination,
   getCapitalRaceProgress,
   getCapitalRaceTarget,
   getOverallDominanceScore,
@@ -168,6 +169,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
     const domThreshold =
       gameState.settings.dominationThreshold ?? gameState.monopolyThreshold ?? 75;
     const isBillionaireRace = gameState.settings.victoryMode === 'billionaire';
+    const dominationActive = canWinByMarketDomination(gameState);
     const capitalTarget = getCapitalRaceTarget(gameState);
     const capitalProgress = getCapitalRaceProgress(currentPlayer.netWorth, capitalTarget);
     const capitalProgressShort = formatCapitalRaceShort(currentPlayer.netWorth, lang);
@@ -453,6 +455,22 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                     />
                   </div>
                 </div>
+              ) : !dominationActive ? (
+                <div
+                  className="flex flex-col leading-none shrink-0"
+                  title={
+                    lang === 'en'
+                      ? 'Solo mode (0 rivals): Domination win is off — Billionaire Race / Challenge 1h / Endless active'
+                      : 'Tryb Solo (0 rywali): wygrana przez Dominację wyłączona — aktywny Wyścig po Miliard / Wyzwanie 1h / Tryb Wolny'
+                  }
+                >
+                  <span className="text-[9px] text-slate-400 uppercase">
+                    {lang === 'en' ? 'Mode' : 'Tryb'}
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold text-emerald-300 whitespace-nowrap">
+                    🗺️ Solo
+                  </span>
+                </div>
               ) : (
                 <div className="flex flex-col leading-none shrink-0">
                   <span className="text-[9px] text-slate-400 uppercase">
@@ -574,6 +592,22 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                       style={{ width: `${capitalProgress.pct}%` }}
                     />
                   </div>
+                </div>
+              ) : !dominationActive ? (
+                <div
+                  className="flex flex-col leading-tight shrink-0"
+                  title={
+                    lang === 'en'
+                      ? 'Solo mode (0 rivals): Domination win disabled — Billionaire Race / Challenge 1h / Endless active'
+                      : 'Tryb Solo (0 rywali): wygrana przez Dominację wyłączona — aktywny Wyścig po Miliard / Wyzwanie 1h / Tryb Wolny'
+                  }
+                >
+                  <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase">
+                    {lang === 'en' ? 'Mode' : 'Tryb'}
+                  </span>
+                  <span className="font-mono font-semibold text-emerald-300 whitespace-nowrap">
+                    🗺️ {gameState.settings.mode === 'challenge1h' ? 'Solo 1h' : lang === 'en' ? 'Solo' : 'Gra Solo'}
+                  </span>
                 </div>
               ) : (
                 <div

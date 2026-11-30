@@ -89,7 +89,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
   const [difficultyPreset, setDifficultyPreset] = useState<DifficultyPreset>('standard');
   const [scenarioId, setScenarioId] = useState<ScenarioId>('sandbox');
   const [mutators, setMutators] = useState<MutatorFlags>({ ...DEFAULT_MUTATORS });
-  const [playerCount, setPlayerCount] = useState(4);
+  const [playerCount, setPlayerCount] = useState(1);
   const [aiDifficulty, setAiDifficulty] = useState(2);
   const [mapSize, setMapSize] = useState(24);
   const [disastersEnabled, setDisastersEnabled] = useState(false);
@@ -264,7 +264,8 @@ export const GameSetup: React.FC<GameSetupProps> = ({
           >
             <span className="font-bold text-sm md:text-base">{t('setup.step2')}</span>
             <span className="px-2 py-0.5 rounded bg-[#0b0f17] border border-[#243044] text-xs font-mono text-sky-300 shrink-0">
-              {mapSize}×{mapSize} · {playerCount}P
+              {mapSize}×{mapSize} ·{' '}
+              {playerCount === 1 ? t('setup.soloTabBadge') : `${playerCount - 1} AI`}
             </span>
           </button>
 
@@ -649,7 +650,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                       </select>
                     )}
                   </div>
-                  {victoryMode === 'billionaire' && (() => {
+                  {victoryMode === 'billionaire' ? (() => {
                     const activeOpt =
                       BILLIONAIRE_TARGET_OPTIONS.find((opt) => opt.value === netWorthTarget) ??
                       BILLIONAIRE_TARGET_OPTIONS[BILLIONAIRE_TARGET_OPTIONS.length - 1];
@@ -663,7 +664,11 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                         </span>
                       </div>
                     );
-                  })()}
+                  })() : playerCount === 1 ? (
+                    <div className="text-xs text-sky-200/90 bg-sky-950/35 border border-sky-500/35 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                      {t('setup.soloNoDomNotice')}
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="p-4 rounded-xl bg-[#0b0f17] border border-[#243044] space-y-3 flex flex-col justify-center">

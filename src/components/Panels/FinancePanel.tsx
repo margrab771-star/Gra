@@ -9,6 +9,7 @@ import { RESOURCE_DEFINITIONS, TRADEABLE_RESOURCE_LIST } from '../../data/resour
 import { computePlayerUtilityAndResourceBalance } from '../../engine/BalanceSystem';
 import {
   calculateMonopolyShares,
+  canWinByMarketDomination,
   getCapitalRaceProgress,
   getCapitalRaceTarget,
   getOverallDominanceScore,
@@ -108,6 +109,7 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
   const domThreshold =
     gameState.settings.dominationThreshold ?? gameState.monopolyThreshold ?? 75;
   const isBillionaireRace = gameState.settings.victoryMode === 'billionaire';
+  const dominationActive = canWinByMarketDomination(gameState);
   const capitalTarget = getCapitalRaceTarget(gameState);
   const capitalProgress = getCapitalRaceProgress(currentPlayer.netWorth, capitalTarget);
   const capitalTargetLabel = formatBillionaireTargetLabel(capitalTarget, lang);
@@ -921,6 +923,30 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                         style={{ width: `${capitalProgress.pct}%` }}
                       />
                     </div>
+                  </div>
+                ) : !dominationActive ? (
+                  <div className="p-4 rounded-lg bg-[#0b0f17] border border-sky-500/40 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-100 text-sm">
+                        {lang === 'en'
+                          ? '🗺️ Solo Mode (0 Rivals) — Domination Victory Disabled'
+                          : '🗺️ Tryb Solo (0 rywali) — Dominacja Rynkowa wyłączona'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 font-mono text-xs text-sky-300">
+                        {gameState.settings.mode === 'challenge1h'
+                          ? lang === 'en'
+                            ? '⏱️ 1h Challenge'
+                            : '⏱️ Wyzwanie 1h'
+                          : lang === 'en'
+                            ? '♾️ Free Play'
+                            : '♾️ Tryb Wolny'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                      {lang === 'en'
+                        ? 'Automatic Domination victory requires at least 1 opponent on the map so 100% single-company share does not end the match at second 1. Active win modes: Billionaire Race, 1h Challenge, or Free Play.'
+                        : 'Automatyczna wygrana przez Dominację Rynkową wymaga co najmniej 1 przeciwnika na mapie, aby jedyna firma nie wygrała w 1. sekundzie. W grze Solo aktywny jest Wyścig po Miliard, Wyzwanie 1h lub Tryb Wolny.'}
+                    </p>
                   </div>
                 ) : (
                   <div className="p-4 rounded-lg bg-[#0b0f17] border border-amber-500/40">

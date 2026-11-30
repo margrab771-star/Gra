@@ -675,7 +675,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const gs = initializeSinglePlayerGame(
       {
         mode: 'endless',
-        playerCount: 3,
+        playerCount: 1,
         aiDifficulty: 1,
         mapSize: 20,
         challengeDurationSeconds: 0,

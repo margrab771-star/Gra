@@ -176,6 +176,12 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
                 <span>·</span>
                 <span>{t('vic.victoryBillionaireTag')}</span>
               </>
+            ) : gameState.players.length <= 1 ? (
+              <span>
+                {lang === 'en'
+                  ? '🗺️ Solo Session (0 AI opponents)'
+                  : '🗺️ Sesja Solo (0 rywali AI)'}
+              </span>
             ) : (
               <>
                 <span>

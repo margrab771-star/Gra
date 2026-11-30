@@ -65,6 +65,7 @@ import {
 import {
   calculateCoalitionNetWorthSum,
   calculatePlayerNetWorth,
+  canWinByMarketDomination,
   createInitialMarketCycles,
   getCapitalRaceTarget,
   getCoalitionDominanceScore,
@@ -1063,7 +1064,7 @@ function checkVictoryConditions(state: GameState): void {
 
   const domThreshold = state.settings.dominationThreshold ?? state.monopolyThreshold ?? 75;
 
-  if (state.time.tick >= 40 && state.players.length > 1) {
+  if (state.time.tick >= 40 && canWinByMarketDomination(state)) {
     if (state.settings.victoryMode === 'coalition' && state.coalitions && state.coalitions.length > 0) {
       for (const col of state.coalitions) {
         const activeMembers = col.memberIds.filter((id) => state.players.some((p) => p.id === id && !p.isEliminated));

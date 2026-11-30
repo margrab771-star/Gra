@@ -519,7 +519,7 @@ export function calculateMonopolyShares(state: GameState, currentPlayerId: strin
 }
 
 function computeGroupDominanceScore(state: GameState, activeSet: Set<string>): number {
-  if (activeSet.size === 0) return 0;
+  if (activeSet.size === 0 || state.players.length <= 1) return 0;
 
   const { prodByPlayer, totalByRes, activeRevenueByPlayer } = collectTrackedProduction(state);
 
@@ -871,6 +871,13 @@ export function getCapitalRaceTarget(state: Pick<GameState, 'settings'>): number
   return typeof target === 'number' && Number.isFinite(target) && target > 0
     ? target
     : 1_000_000_000;
+}
+
+export function canWinByMarketDomination(
+  state: Pick<GameState, 'players' | 'settings'>
+): boolean {
+  if (state.settings?.victoryMode === 'billionaire') return false;
+  return state.players.length > 1;
 }
 
 export function getCapitalRaceProgress(
