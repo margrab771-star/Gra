@@ -185,7 +185,9 @@ export const V6_BUILDING_DEFINITIONS: Record<
   | 'monumentObelisk'
   | 'monumentHelipad'
   | 'monumentFountain'
-  | 'season1DominionSpire',
+  | 'season1DominionSpire'
+  | 'waterTreatmentPlant'
+  | 'desalinationPlant',
   BuildingDefinition
 > = {
   // ─── 1. Transport Pasażerski (4 unikalne obiekty) ─────────────────────────
@@ -464,7 +466,7 @@ export const V6_BUILDING_DEFINITIONS: Record<
     maxWorkers: 12,
     minSkillRequired: 35,
     baseMaintenance: 650,
-    baseRevenue: 6_200,
+    baseRevenue: 5_800,
     inputs: {},
     outputs: {},
     electricityUsage: 22,
@@ -527,7 +529,7 @@ export const V6_BUILDING_DEFINITIONS: Record<
     maxWorkers: 16,
     minSkillRequired: 35,
     baseMaintenance: 580,
-    baseRevenue: 4_900,
+    baseRevenue: 4_300,
     inputs: {},
     outputs: {},
     electricityUsage: 14,
@@ -983,7 +985,7 @@ export const V6_BUILDING_DEFINITIONS: Record<
     maxWorkers: 24,
     minSkillRequired: 72,
     baseMaintenance: 2_350,
-    baseRevenue: 11_200,
+    baseRevenue: 15_000,
     inputs: { chemicals: 1.9 },
     outputs: {},
     electricityUsage: 36,
@@ -1112,10 +1114,10 @@ export const V6_BUILDING_DEFINITIONS: Record<
     requiredTerrain: ['coastal'],
     maxWorkers: 30,
     minSkillRequired: 60,
-    baseMaintenance: 2_100,
-    baseRevenue: 8_200,
+    baseMaintenance: 1_850,
+    baseRevenue: 11_200,
     inputs: { steel: 2.0, chemicals: 1.1 },
-    outputs: { prefabs: 1.5, electronics: 0.6 },
+    outputs: { prefabs: 1.8, electronics: 0.8 },
     electricityUsage: 34,
     waterUsage: 18,
     sewageUsage: 12,
@@ -1527,6 +1529,148 @@ export const V6_BUILDING_DEFINITIONS: Record<
         reqs: { requiredCorpLevel: 3, minWorkerSkill: 70, requiredBuildings: ['university'] },
       },
     }, 2),
+  },
+
+  // ─── 5. Zaawansowana Infrastruktura Wodna v1.2 (Tier 2 i Tier 3) ────────────
+  waterTreatmentPlant: {
+    type: 'waterTreatmentPlant',
+    name: 'Stacja Uzdatniania Wody (Wodociągi Miejskie)',
+    shortName: 'Stacja Uzdatniania',
+    category: 'mining',
+    requiredCorpLevel: 2,
+    icon: '🚰',
+    description:
+      'Wydajny miejsko-przemysłowy zakład uzdatniania wody z bliźniaczymi basenami filtracyjnymi i zbiornikiem retencyjnym. Dostarcza 5–6× więcej wody niż mała pompownia i poszerza sieć wodociągową na 16 pól.',
+    strategyHint:
+      'Stawiaj nad rzeką/wybrzeżem lub przy sieci miejskiej zamiast spamować wiele małych Stacji Wody — oszczędza działki i załogę.',
+    baseCost: 480_000,
+    buildConstructionInputs: {},
+    requiredTerrain: ['coastal', 'grass', 'urban'],
+    maxWorkers: 12,
+    minSkillRequired: 48,
+    baseMaintenance: 2_100,
+    baseRevenue: 520,
+    inputs: {},
+    outputs: { water: 280 },
+    electricityUsage: 40,
+    waterUsage: -480,
+    sewageUsage: 6,
+    wasteUsage: 4,
+    pollutionLevel: 0,
+    storageCapacity: 180,
+    requirements: { requiredBuildings: ['highSchool'], requiresWaterAccess: true },
+    specialEffects: [
+      'Dostarcza +480 m³ wody do sieci korporacji (zasięg gruntu: 16 pól)',
+      'Wymaga dostępu do rzeki/wybrzeża lub istniejącego ujęcia wody oraz Szkoły Średniej',
+      'Zero emisji — bezpieczna w pobliżu dzielnic mieszkalnych i hoteli',
+    ],
+    internalTechTree: makeFiveNodeTree('wtp', 480_000, {
+      n1: {
+        name: 'Kaskady Filtracji Piaskowo-Węglowej',
+        desc: 'Zwiększa przepustowość głównych osadników i zbiorników filtracyjnych.',
+        trade: '+14% wydajności ujęcia wody.',
+        eff: { productionBonus: 0.14 },
+      },
+      n2: {
+        name: 'Automatyka Pompowni i Telemetria Ciśnienia',
+        desc: 'Cyfrowe zawory redukują straty przesyłowe i wymaganą obsadę zmianową.',
+        trade: '-30% załogi i -15% zużycia prądu.',
+        eff: { workerReduction: 0.3, electricityDelta: -0.15 },
+      },
+      n3: {
+        name: 'Magistrale Przemysłowe Dużej Średnicy',
+        desc: 'Stabilne kontrakty wodociągowe dla hut, rafinerii i serwerowni.',
+        trade: '+18% produkcji wody i +15% przychodów taryfowych.',
+        eff: { productionBonus: 0.18, tariffBonus: 0.15 },
+      },
+      n4: {
+        name: 'Zbiorniki Retencyjne Wody Głębinowej',
+        desc: 'Chroni dostawy wody nawet w czasie silnych upałów i niżówki rzecznej.',
+        trade: '+22% dostaw wody, -18% kosztów serwisu i odporność na suszę.',
+        eff: { productionBonus: 0.22, costReduction: 0.18, droughtProtection: true },
+      },
+      flagship: {
+        name: 'Metropolitalny Węzeł Wodociągowy (Projekt Flagowy)',
+        desc: 'Najwyższej klasy zakład wodociągowy zasilający cały region przemysłowy.',
+        trade: '+28% dostaw wody, -22% kosztów, tarcza antysuszowa i +25 wpływów.',
+        eff: { productionBonus: 0.28, costReduction: 0.22, droughtProtection: true, influenceBonus: 25 },
+        reqs: { requiredCorpLevel: 3, minWorkerSkill: 68, requiredBuildings: ['university'] },
+      },
+    }, 2),
+  },
+
+  desalinationPlant: {
+    type: 'desalinationPlant',
+    name: 'Zakład Odsalania i Mega-Hydrostacja',
+    shortName: 'Mega-Hydrostacja',
+    category: 'mining',
+    requiredCorpLevel: 4,
+    icon: '🌊',
+    description:
+      'Potężna instalacja odsalania i odwróconej osmozy klasy metropolitalnej. Generuje gigantyczną nadwyżkę +1 150 m³ wody (zasięg 22 pól) dla fabryk półprzewodników, reaktorów atomowych i całych dzielnic.',
+    strategyHint:
+      'Wymaga technologii "Retencja i Zamknięte Obiegi Wody" oraz Uniwersytetu — jeden obiekt zastępuje kilkanaście małych stacji pomp.',
+    baseCost: 1_380_000,
+    buildConstructionInputs: {},
+    requiredTerrain: ['coastal', 'desert', 'grass'],
+    maxWorkers: 18,
+    minSkillRequired: 74,
+    baseMaintenance: 4_850,
+    baseRevenue: 1_150,
+    inputs: {},
+    outputs: { water: 640 },
+    electricityUsage: 82,
+    waterUsage: -1_150,
+    sewageUsage: 10,
+    wasteUsage: 6,
+    pollutionLevel: 0,
+    storageCapacity: 360,
+    unlockTech: 'mod_hydro_shield',
+    requirements: { requiredGlobalTech: 'mod_hydro_shield', requiredBuildings: ['university'] },
+    specialEffects: [
+      'Mega-nadwyżka +1 150 m³ czystej wody procesowej / cykl (zasięg 22 pól)',
+      'Odblokowywana przez technologię "Retencja i Zamknięte Obiegi Wody"',
+      'Zero smogu — idealna baza pod półprzewodniki, biotechnologię i atom',
+    ],
+    internalTechTree: makeFiveNodeTree('desal', 1_380_000, {
+      n1: {
+        name: 'Membrany Odwróconej Osmozy Wysokiego Ciśnienia',
+        desc: 'Zwiększa odzysk słodkiej wody z każdego metra sześciennego solanki.',
+        trade: '+15% wydajności wody.',
+        eff: { productionBonus: 0.15 },
+      },
+      n2: {
+        name: 'Turbiny Rekuperacji Ciśnienia PX',
+        desc: 'Odzyskuje energię strumienia odrzutowego, drastycznie tnąc rachunki za MW.',
+        trade: '-30% poboru prądu i -15% kosztów utrzymania.',
+        eff: { electricityDelta: -0.3, costReduction: 0.15 },
+      },
+      n3: {
+        name: 'Wieloetapowa Destylacja Próżniowa MED',
+        desc: 'Zapewnia ultra-czystą wodę dla fabryk chipów i laboratoriów pharma.',
+        trade: '+20% produkcji wody i +18% taryf przemysłowych.',
+        eff: { productionBonus: 0.2, tariffBonus: 0.18 },
+      },
+      n4: {
+        name: 'Autonomiczne Sterowanie AI & Zero-Brine',
+        desc: 'Cyfrowa optymalizacja ciśnienia obniża obsadę zmianową i chroni przed suszą.',
+        trade: '-28% załogi, +20% mocy i pełna tarcza suszowa.',
+        eff: { workerReduction: 0.28, productionBonus: 0.2, droughtProtection: true },
+      },
+      flagship: {
+        name: 'Krajowy Akwedukt Hydro-Kwantowy (Projekt Flagowy)',
+        desc: 'Monumentalna mega-hydrostacja gwarantująca pełną suwerenność wodną imperium.',
+        trade: '+30% dostaw wody, -24% kosztów, odporność susza/blackout i +40 wpływów.',
+        eff: {
+          productionBonus: 0.3,
+          costReduction: 0.24,
+          droughtProtection: true,
+          blackoutProtection: true,
+          influenceBonus: 40,
+        },
+        reqs: { requiredCorpLevel: 5, minWorkerSkill: 82, requiredBuildings: ['university', 'rdLab'] },
+      },
+    }, 4),
   },
 };
 

@@ -432,11 +432,15 @@ const UTILITY_BUILDING_TYPES = new Set<BuildingType>([
   'geothermalPlant',
   'fusionReactor',
   'waterPlant',
+  'waterTreatmentPlant',
+  'desalinationPlant',
   'sewagePlant',
   'bioSewagePlant',
   'closedLoopSewagePlant',
   'wasteLandfill',
   'wasteIncinerator',
+  'recyclingPlant',
+  'plasmaGasificationPlant',
 ]);
 
 function isUtilityBuilding(bType: BuildingType): boolean {
@@ -1069,13 +1073,19 @@ function findOptimalRoadPathFast(
 
   const isAnchor = (p: Plot | undefined): boolean => {
     if (!p || (p.irradiatedTicks ?? 0) > 0) return false;
-    if (ownRoadsOnly) {
-      return (
-        (p.hasRoad && (!p.ownerId || p.ownerId === aiId)) ||
-        Boolean(p.building && !p.building.destroyedRuins && p.building.type === 'corporateHQ' && p.ownerId === aiId)
-      );
-    }
-    return isRoadPassableFor(p, aiId, state);
+    const isHub = Boolean(
+      p.building &&
+        !p.building.destroyedRuins &&
+        (p.building.type === 'corporateHQ' ||
+          p.building.type === 'cargoPort' ||
+          p.building.type === 'cargoAirport') &&
+        (p.ownerId === aiId || (!ownRoadsOnly && p.ownerId && arePlayersAllied(state, p.ownerId, aiId)))
+    );
+    if (isHub) return true;
+    if (!p.hasRoad) return false;
+    if (ownRoadsOnly && p.ownerId && p.ownerId !== aiId) return false;
+    if (!ownRoadsOnly && !isRoadPassableFor(p, aiId, state)) return false;
+    return hasRoadAccess(state, p, aiId);
   };
 
   let anyAnchor = false;
@@ -1095,22 +1105,7 @@ function findOptimalRoadPathFast(
   }
 
   if (!anyAnchor) {
-    let bestNb: Plot | null = null;
-    for (const [dx, dy] of ROAD_DIRS) {
-      const nb = plotsByCoord.get(`${targetPlot.gridX + dx}_${targetPlot.gridY + dy}`);
-      if (
-        nb &&
-        nb.terrain !== 'water' &&
-        (nb.irradiatedTicks ?? 0) <= 0 &&
-        !nb.building &&
-        (nb.ownerId === aiId || (nb.ownerId === null && nb.purchasable))
-      ) {
-        if (!bestNb || (nb.ownerId === aiId && bestNb.ownerId !== aiId) || (nb.ownerId === bestNb.ownerId && nb.price < bestNb.price)) {
-          bestNb = nb;
-        }
-      }
-    }
-    return bestNb ? [bestNb] : null;
+    return null;
   }
 
   const dist = new Map<string, number>();
@@ -1169,7 +1164,7 @@ function findOptimalRoadPathFast(
           ? 1.0
           : 2.2 + nb.price / 55_000;
       const nextCost = cur.cost + stepCost;
-      if (nextCost > 26) continue;
+      if (nextCost > 40) continue;
       if (nextCost < (dist.get(nb.id) ?? Infinity)) {
         dist.set(nb.id, nextCost);
         parent.set(nb.id, cur.plot.id);
@@ -1195,12 +1190,14 @@ function findOptimalRoadPathFast(
 function getRoadConnectionPlan(
   ctx: AITurnContext,
   targetPlot: Plot,
-  maxNewSegments = 2
+  maxNewSegments = 3
 ): { reachable: boolean; chain: Plot[]; estimatedCost: number } {
   if (hasSelfRoadAccess(ctx, targetPlot)) {
     return { reachable: true, chain: [], estimatedCost: 0 };
   }
-  const chain = findOptimalRoadPathFast(ctx, targetPlot, false, true);
+  const chain =
+    findOptimalRoadPathFast(ctx, targetPlot, false, true) ??
+    findOptimalRoadPathFast(ctx, targetPlot, false, false);
   if (chain === null || chain.length > maxNewSegments) {
     return { reachable: false, chain: [], estimatedCost: Infinity };
   }
@@ -1300,29 +1297,10 @@ function ensureRoadAndBridgeConnectivity(ctx: AITurnContext, isPriorityPass: boo
     const roadReserve = isPriorityPass ? 12_000 : ctx.ownedBuildings.length <= 3 ? 140_000 : ctx.cashReserve * 0.55;
 
     for (const target of disconnected.slice(0, 2)) {
-      if (segmentsBuilt >= 3) break;
+      if (segmentsBuilt >= 5) break;
       let path = findOptimalRoadPathFast(ctx, target, allowWaterBridges, true);
       if (!path || path.length === 0) {
         path = findOptimalRoadPathFast(ctx, target, allowWaterBridges, false);
-      }
-      if (!path || path.length === 0) {
-        let bestStub: Plot | null = null;
-        for (const [dx, dy] of ROAD_DIRS) {
-          const nb = ctx.plotsByCoord.get(`${target.gridX + dx}_${target.gridY + dy}`);
-          if (
-            nb &&
-            !nb.building &&
-            !nb.hasRoad &&
-            nb.terrain !== 'water' &&
-            (nb.irradiatedTicks ?? 0) <= 0 &&
-            (nb.ownerId === ai.id || (nb.ownerId === null && nb.purchasable))
-          ) {
-            if (!bestStub || (nb.ownerId === ai.id && bestStub.ownerId !== ai.id) || (nb.ownerId === bestStub.ownerId && nb.price < bestStub.price)) {
-              bestStub = nb;
-            }
-          }
-        }
-        if (bestStub) path = [bestStub];
       }
       if (!path || path.length === 0) continue;
 
@@ -1339,11 +1317,13 @@ function ensureRoadAndBridgeConnectivity(ctx: AITurnContext, isPriorityPass: boo
           unownedInPath++;
         }
       }
-      if (unownedInPath > 3 || unownedPlotsBought + unownedInPath > 3) continue;
+      if (unownedInPath > 5 || unownedPlotsBought + unownedInPath > 5) continue;
       if (ai.cash - estCost < roadReserve) continue;
 
-      for (const stepPlot of path) {
-        if (segmentsBuilt >= 3) break;
+      // Buduj w kolejności od spójnej kotwicy ku celowi (odwróć ścieżkę), aby nigdy nie zostawić izolowanego kawałka na końcu!
+      const orderedPath = [...path].reverse();
+      for (const stepPlot of orderedPath) {
+        if (segmentsBuilt >= 5) break;
         if (stepPlot.hasRoad) continue;
         const isBridgeStep = stepPlot.terrain === 'water';
         const roadClass: 'local' | 'highway' | 'bridge' = isBridgeStep ? 'bridge' : 'local';
@@ -1366,47 +1346,6 @@ function ensureRoadAndBridgeConnectivity(ctx: AITurnContext, isPriorityPass: boo
     }
   }
 
-  const ownedRoadCount = ctx.ownedPlots.filter((p) => p.hasRoad).length;
-  if (ownedRoadCount === 0 && ctx.ownedBuildings.length >= 1 && ai.cash > 280_000) {
-    const anchor =
-      ctx.ownedBuildings.find((b) => b.building.type === 'corporateHQ')?.plot ?? ctx.ownedBuildings[0]?.plot;
-    if (anchor) {
-      const touchesRoad = ROAD_DIRS.some(([dx, dy]) => {
-        const nb = ctx.plotsByCoord.get(`${anchor.gridX + dx}_${anchor.gridY + dy}`);
-        return Boolean(nb && isRoadPassableFor(nb, ai.id, state));
-      });
-      if (!touchesRoad) {
-        let starter: Plot | undefined;
-        for (const [dx, dy] of ROAD_DIRS) {
-          const nb = ctx.plotsByCoord.get(`${anchor.gridX + dx}_${anchor.gridY + dy}`);
-          if (
-            nb &&
-            nb.terrain !== 'water' &&
-            (nb.irradiatedTicks ?? 0) <= 0 &&
-            !nb.building &&
-            !nb.hasRoad &&
-            (nb.ownerId === ai.id || (nb.ownerId === null && nb.purchasable))
-          ) {
-            if (!starter || (nb.ownerId === ai.id && starter.ownerId !== ai.id) || (nb.terrain !== 'urban' && starter.terrain === 'urban')) {
-              starter = nb;
-            }
-          }
-        }
-        if (starter) {
-          const rCost = getRoadBuildCostForPlot(state, ai, starter, 'local');
-          const pCost = starter.ownerId === null ? getPlotPurchasePrice(starter, ctx.ownedPlots.length) : 0;
-          if (ai.cash >= rCost + pCost + 200_000) {
-            if (starter.ownerId !== ai.id) buyPlotForPlayer(state, ai, starter);
-            if (starter.ownerId === ai.id && buildPlayerRoadOnPlot(state, ai, starter, 'local').ok) {
-              refreshOwnedSlice(ctx, true);
-              return;
-            }
-          }
-        }
-      }
-    }
-  }
-
   if (isPriorityPass) return;
 
   if (tryBridgeSeparatedClusters(ctx, false)) return;
@@ -1414,47 +1353,12 @@ function ensureRoadAndBridgeConnectivity(ctx: AITurnContext, isPriorityPass: boo
   const profitGenCount = ctx.ownedBuildings.filter(
     (e) => !isUtilityBuilding(e.building.type) && e.building.type !== 'corporateHQ' && e.building.type !== 'warehouse'
   ).length;
-  if (ownedRoadCount < 2 && profitGenCount >= 2 && ai.cash > ctx.cashReserve + 320_000) {
-    const anchor =
-      ctx.ownedBuildings.find((b) => b.building.type === 'corporateHQ')?.plot ?? ctx.ownedBuildings[0]?.plot;
-    if (anchor) {
-      let starter = ctx.emptyOwned.find(
-        (ep) => Math.abs(ep.gridX - anchor.gridX) + Math.abs(ep.gridY - anchor.gridY) <= 2
-      );
-      if (!starter) {
-        for (const [dx, dy] of ROAD_DIRS) {
-          const nb = ctx.plotsByCoord.get(`${anchor.gridX + dx}_${anchor.gridY + dy}`);
-          if (
-            nb &&
-            nb.terrain !== 'water' &&
-            (nb.irradiatedTicks ?? 0) <= 0 &&
-            !nb.building &&
-            !nb.hasRoad &&
-            (nb.ownerId === ai.id || (nb.ownerId === null && nb.purchasable))
-          ) {
-            starter = nb;
-            break;
-          }
-        }
-      }
-      if (starter) {
-        const rCost = getRoadBuildCostForPlot(state, ai, starter, 'local');
-        const pCost = starter.ownerId === null ? getPlotPurchasePrice(starter, ctx.ownedPlots.length) : 0;
-        if (ai.cash >= rCost + pCost + ctx.cashReserve) {
-          if (starter.ownerId !== ai.id) buyPlotForPlayer(state, ai, starter);
-          if (starter.ownerId === ai.id && buildPlayerRoadOnPlot(state, ai, starter, 'local').ok) {
-            refreshOwnedSlice(ctx, false);
-          }
-        }
-      }
-    }
-  }
-
-  if (profile.tier >= 3 && ai.cash > ctx.cashReserve + 550_000) {
+  if (profitGenCount >= 2 && profile.tier >= 3 && ai.cash > ctx.cashReserve + 550_000) {
     const upgradeRoad = ctx.ownedPlots.find(
       (p) =>
         p.hasRoad &&
         p.roadType === 'local' &&
+        hasRoadAccess(state, p, ai.id) &&
         ctx.ownedBuildings.some(
           ({ plot: bPlot, building }) =>
             (building.category === 'mining' || building.category === 'processing') &&
@@ -1484,11 +1388,14 @@ function hasActiveUtilityDeficit(util: UtilityBalanceReport): boolean {
 
 function hasSelfRoadAccess(ctx: AITurnContext, p: Plot): boolean {
   if ((p.irradiatedTicks ?? 0) > 0) return false;
+  if (!hasRoadAccess(ctx.state, p, ctx.ai.id)) return false;
   if (p.hasRoad && (!p.ownerId || p.ownerId === ctx.ai.id)) return true;
   for (const [dx, dy] of ROAD_DIRS) {
     const nb = ctx.plotsByCoord.get(`${p.gridX + dx}_${p.gridY + dy}`);
     if (!nb || (nb.irradiatedTicks ?? 0) > 0) continue;
-    if (nb.hasRoad && (!nb.ownerId || nb.ownerId === ctx.ai.id)) return true;
+    if (nb.hasRoad && hasRoadAccess(ctx.state, nb, ctx.ai.id) && (!nb.ownerId || nb.ownerId === ctx.ai.id || arePlayersAllied(ctx.state, nb.ownerId, ctx.ai.id))) {
+      return true;
+    }
     if (nb.building && !nb.building.destroyedRuins && nb.building.type === 'corporateHQ' && nb.ownerId === ctx.ai.id) {
       return true;
     }
@@ -1509,9 +1416,13 @@ function plotTouchesClusterSet(ctx: AITurnContext, p: Plot, set: Set<number>): b
 
 function connectPlotWithRoadPath(ctx: AITurnContext, plot: Plot, maxReserveFloor: number): void {
   if (hasSelfRoadAccess(ctx, plot)) return;
-  const rPath = findOptimalRoadPathFast(ctx, plot, false, true);
+  const rPath =
+    findOptimalRoadPathFast(ctx, plot, false, true) ??
+    findOptimalRoadPathFast(ctx, plot, false, false);
   if (!rPath || rPath.length === 0) return;
-  for (const stepPlot of rPath.slice(0, 3)) {
+  // Buduj od strony istniejącej spójnej sieci ku nowej działce
+  const ordered = [...rPath].reverse().slice(0, 6);
+  for (const stepPlot of ordered) {
     if (stepPlot.hasRoad || stepPlot.terrain === 'water') continue;
     const roadCost = getRoadBuildCostForPlot(ctx.state, ctx.ai, stepPlot, 'local');
     const buyCost = stepPlot.ownerId === null ? getPlotPurchasePrice(stepPlot, ctx.ownedPlots.length) : 0;
@@ -1540,30 +1451,50 @@ function tryBuildSingleUtilityForKind(
 
   const windCount = ctx.ownedBuildings.filter((e) => e.building.type === 'windFarm').length;
   const solarCount = ctx.ownedBuildings.filter((e) => e.building.type === 'solarFarm').length;
+  const renewableCount = ctx.ownedBuildings.filter((e) => e.building.type === 'renewableFarm').length;
+  const smallRenewablesTotal = windCount + solarCount + renewableCount;
+  const waterPlantCount = ctx.ownedBuildings.filter((e) => e.building.type === 'waterPlant').length;
+  const waterTreatCount = ctx.ownedBuildings.filter((e) => e.building.type === 'waterTreatmentPlant').length;
   const profitGenCount = ctx.ownedBuildings.filter(
     (e) => !isUtilityBuilding(e.building.type) && e.building.type !== 'corporateHQ' && e.building.type !== 'warehouse'
   ).length;
 
+  const allowSmallRenewable =
+    smallRenewablesTotal < (ai.corporationLevel >= 2 ? 2 : 3);
+
   const elecCandidates: BuildingType[] = [];
-  if (expectedNeedMW >= 42) {
+  if (expectedNeedMW >= 45 || !allowSmallRenewable) {
+    if (profile.tier >= 4 && hasOwnUranium && util.waterNet > 45) elecCandidates.push('nuclearPowerPlant');
     if (hasOwnCoal && !isEco && !state.greenTransitionEntered) elecCandidates.push('coalPowerPlant');
     if (hasOwnOilFuel) elecCandidates.push('gasPowerPlant');
-    if (profile.tier >= 4 && hasOwnUranium && util.waterNet > 45) elecCandidates.push('nuclearPowerPlant');
-    elecCandidates.push('geothermalPlant');
+    elecCandidates.push('geothermalPlant', 'hydroPowerPlant');
   } else {
     if (hasOwnCoal && !isEco && !state.greenTransitionEntered) elecCandidates.push('coalPowerPlant');
     if (hasOwnOilFuel) elecCandidates.push('gasPowerPlant');
   }
-  elecCandidates.push(...(windCount <= solarCount ? (['windFarm', 'solarFarm'] as BuildingType[]) : (['solarFarm', 'windFarm'] as BuildingType[])));
-  if (expectedNeedMW < 42) elecCandidates.push('geothermalPlant');
+  if (allowSmallRenewable || elecCandidates.length === 0) {
+    elecCandidates.push(...(windCount <= solarCount ? (['windFarm', 'solarFarm'] as BuildingType[]) : (['solarFarm', 'windFarm'] as BuildingType[])));
+  }
+  if (expectedNeedMW < 45) elecCandidates.push('geothermalPlant');
   if (!isEco && !state.greenTransitionEntered && util.wasteNet < -10 && profitGenCount >= 2 && ai.cashFlowPerMin > 160_000) {
     elecCandidates.push('wasteIncinerator');
   }
-  elecCandidates.push('hydroPowerPlant', 'renewableFarm');
+  if (allowSmallRenewable) elecCandidates.push('renewableFarm');
+  elecCandidates.push('hydroPowerPlant');
 
   const waterCandidates: BuildingType[] = [];
+  if (ai.corporationLevel >= 4 && ai.globalTech['mod_hydro_shield']?.status === 'done') {
+    waterCandidates.push('desalinationPlant');
+  }
+  if (ai.corporationLevel >= 2) {
+    waterCandidates.push('waterTreatmentPlant');
+  }
   if (util.sewageNet < -4 && ai.corporationLevel >= 4) waterCandidates.push('closedLoopSewagePlant');
-  waterCandidates.push('waterPlant', 'bioSewagePlant');
+  if (waterPlantCount < (ai.corporationLevel >= 2 ? 2 : 3) || waterTreatCount === 0) {
+    waterCandidates.push('waterPlant');
+  }
+  waterCandidates.push('bioSewagePlant');
+  if (!waterCandidates.includes('waterPlant')) waterCandidates.push('waterPlant');
 
   const sewageCandidates: BuildingType[] = [];
   if (ai.corporationLevel >= 4) sewageCandidates.push('closedLoopSewagePlant');
@@ -1598,10 +1529,15 @@ function tryBuildSingleUtilityForKind(
     else if (p.distanceToRoad <= 1) s += 40;
     else s -= 180;
     // Nigdy nie marnuj drogich miejskich działek (urban) pod elektrownie/oczyszczalnie/wysypiska!
-    if (p.terrain === 'urban') s -= 260;
+    if (p.terrain === 'urban') s -= 280;
     else if (p.terrain === 'grass' || p.terrain === 'desert' || p.terrain === 'forest') s += 45;
-    if (bType === 'waterPlant' && (p.terrain === 'coastal' || p.terrain === 'grass')) s += 35;
-    if ((bType === 'wasteLandfill' || bType === 'wasteIncinerator') && hasNearbySensitiveCoord(ctx.sensitiveCoords, p)) s -= 70;
+    if (
+      (bType === 'waterPlant' || bType === 'waterTreatmentPlant' || bType === 'desalinationPlant') &&
+      (p.terrain === 'coastal' || p.hasWater)
+    ) {
+      s += bType === 'desalinationPlant' ? 85 : 55;
+    }
+    if ((bType === 'wasteLandfill' || bType === 'wasteIncinerator') && hasNearbySensitiveCoord(ctx.sensitiveCoords, p)) s -= 180;
     if (def.requiredTerrain.includes(p.terrain)) s += 10;
     return s;
   };
@@ -1692,9 +1628,8 @@ function tryBuildSingleUtilityForKind(
           }
         }
 
-        // Fallback awaryjny: gdy główna droga bota jest zabudowana dookoła (np. w centrum 8P), postaw parę [droga + stacja] w tym samym klastrze sieci!
+        // Fallback awaryjny: buduj przy drodze spójnej (wyłącznie gdy roadStep bezpośrednio styka się ze spójną siecią drogową lub HQ!)
         if (pass === 2 && ownedClusterIds.size > 0) {
-          const clusterAnchorSet = targetClusters.size > 0 ? targetClusters : ownedClusterIds;
           for (const utilPlot of buyPool.slice(0, 12)) {
             let roadStep: Plot | null = null;
             for (const [dx, dy] of ROAD_DIRS) {
@@ -1703,7 +1638,7 @@ function tryBuildSingleUtilityForKind(
               const isOwnedValid = nb.ownerId === ai.id && !nb.building;
               const isFreeValid = nb.ownerId === null && nb.purchasable;
               if (!isOwnedValid && !isFreeValid) continue;
-              if (plotTouchesClusterSet(ctx, nb, clusterAnchorSet) || plotTouchesClusterSet(ctx, utilPlot, clusterAnchorSet)) {
+              if (hasSelfRoadAccess(ctx, nb)) {
                 roadStep = nb;
                 break;
               }
@@ -1715,6 +1650,7 @@ function tryBuildSingleUtilityForKind(
             if (ai.cash < pUtil + pRoad + rCost + buildCost + reserveCash) continue;
             if (roadStep.ownerId === null && !buyPlotForPlayer(state, ai, roadStep).ok) continue;
             if (!roadStep.hasRoad && !buildPlayerRoadOnPlot(state, ai, roadStep, 'local').ok) continue;
+            if (!hasSelfRoadAccess(ctx, utilPlot)) continue;
             if (buyPlotForPlayer(state, ai, utilPlot).ok) {
               if (
                 checkBuildingRequirements(ai, utilPlot, bType, state).ok &&
@@ -1771,7 +1707,13 @@ function ensureUtilitiesWithoutSpam(ctx: AITurnContext): boolean {
   const sewageTrigger = profitGenCount >= 1 ? -8 : -14;
   const wasteTrigger = profitGenCount >= 1 ? -8 : -14;
 
-  const waterCount = ctx.ownedBuildings.filter((e) => e.building.type === 'waterPlant' || e.building.type === 'closedLoopSewagePlant').length;
+  const waterCount = ctx.ownedBuildings.filter(
+    (e) =>
+      e.building.type === 'waterPlant' ||
+      e.building.type === 'waterTreatmentPlant' ||
+      e.building.type === 'desalinationPlant' ||
+      e.building.type === 'closedLoopSewagePlant'
+  ).length;
   const sewageCount = ctx.ownedBuildings.filter(
     (e) => e.building.type === 'sewagePlant' || e.building.type === 'bioSewagePlant' || e.building.type === 'closedLoopSewagePlant'
   ).length;
@@ -1779,15 +1721,39 @@ function ensureUtilitiesWithoutSpam(ctx: AITurnContext): boolean {
     (e) => e.building.type === 'wasteLandfill' || e.building.type === 'wasteIncinerator' || e.building.type === 'recyclingPlant' || e.building.type === 'plasmaGasificationPlant'
   ).length;
 
-  // Zlicz braki kadr/dróg w elektrowniach (ale NIE traktuj spadków pogodowych farm wiatrowych/PV jako wystarczającej mocy!)
+  // Zlicz realną moc nominalną i braki kadr/dróg w obiektach mediów
   let powerCount = 0;
   let hasUnstaffedPowerPlant = false;
+  let waterNameplate = 0;
+  let hasUnstaffedWaterPlant = false;
+  let sewageNameplate = 0;
+  let hasUnstaffedSewagePlant = false;
+  let wasteNameplate = 0;
+  let hasUnstaffedWastePlant = false;
   for (const { building } of ctx.ownedBuildings) {
-    const eUse = BUILDING_DEFINITIONS[building.type].electricityUsage;
-    if (eUse < 0) {
+    const def = BUILDING_DEFINITIONS[building.type];
+    if (def.electricityUsage < 0) {
       powerCount++;
       if (building.workers < building.maxWorkers || building.status.noRoadLink || building.status.noFuel) {
         hasUnstaffedPowerPlant = true;
+      }
+    }
+    if (def.waterUsage < 0) {
+      waterNameplate += Math.abs(def.waterUsage);
+      if (building.efficiency < 80 || building.workers < building.maxWorkers || building.status.noRoadLink) {
+        hasUnstaffedWaterPlant = true;
+      }
+    }
+    if ((def.sewageUsage ?? 0) < 0) {
+      sewageNameplate += Math.abs(def.sewageUsage ?? 0);
+      if (building.efficiency < 75 || building.workers < building.maxWorkers || building.status.noRoadLink) {
+        hasUnstaffedSewagePlant = true;
+      }
+    }
+    if ((def.wasteUsage ?? 0) < 0) {
+      wasteNameplate += Math.abs(def.wasteUsage ?? 0);
+      if (building.efficiency < 75 || building.workers < building.maxWorkers || building.status.noRoadLink) {
+        hasUnstaffedWastePlant = true;
       }
     }
   }
@@ -1803,26 +1769,15 @@ function ensureUtilitiesWithoutSpam(ctx: AITurnContext): boolean {
   const hasUnderpoweredWater =
     waterCount > 0 &&
     !hasUnwateredCluster &&
-    (waterCount * 75 >= util.waterConsumed + 4 ||
-      ctx.ownedBuildings.some((e) => e.building.type === 'waterPlant' && (e.building.efficiency < 80 || e.building.workers < e.building.maxWorkers || e.building.status.noRoadLink)));
+    (waterNameplate >= util.waterConsumed + 6 || hasUnstaffedWaterPlant);
   const hasUnderpoweredSewage =
     sewageCount > 0 &&
     !hasUnsewagedCluster &&
-    (sewageCount * 120 >= util.sewageProduced + 6 ||
-      ctx.ownedBuildings.some(
-        (e) =>
-          (e.building.type === 'sewagePlant' || e.building.type === 'bioSewagePlant' || e.building.type === 'closedLoopSewagePlant') &&
-          (e.building.efficiency < 75 || e.building.workers < e.building.maxWorkers || e.building.status.noRoadLink)
-      ));
+    (sewageNameplate >= util.sewageProduced + 8 || hasUnstaffedSewagePlant);
   const hasUnderpoweredWaste =
     wasteCount > 0 &&
     !hasUnwastedCluster &&
-    (wasteCount * 75 >= util.wasteProduced + 6 ||
-      ctx.ownedBuildings.some(
-        (e) =>
-          (e.building.type === 'wasteLandfill' || e.building.type === 'wasteIncinerator' || e.building.type === 'recyclingPlant') &&
-          (e.building.efficiency < 75 || e.building.workers < e.building.maxWorkers || e.building.status.noRoadLink)
-      ));
+    (wasteNameplate >= util.wasteProduced + 8 || hasUnstaffedWastePlant);
 
   const needElec = hasCompletelyUnpoweredCluster || (!hasUnderpoweredPower && (elecDeficitClusters.size > 0 || (util.electricityConsumed > 0 && util.electricityNet <= elecBuffer)));
   const needWater = !hasUnderpoweredWater && (waterCount === 0 || util.electricityCoverageRatio >= 0.5) &&
@@ -1846,19 +1801,23 @@ function ensureUtilitiesWithoutSpam(ctx: AITurnContext): boolean {
   if (needSewage) utilityKindsNeeded.push('sewage');
   if (needWaste) utilityKindsNeeded.push('waste');
 
-  // Najpierw sprawdź ulepszenia obecnych stacji mediów gdy firma ma już 2+ źródła przychodu i rezerwę bezpieczeństwa
+  // Najpierw sprawdź ulepszenia obecnych stacji mediów (zamiast spamowania nowych wiatraków/małych pomp!)
   let upgradedUtility = false;
-  if (profitGenCount >= 2) {
-    const utilUpgFloor = Math.max(85_000, Math.min(ctx.cashReserve * 0.55, 160_000));
+  if (profitGenCount >= 1) {
+    const utilUpgFloor = Math.max(65_000, Math.min(ctx.cashReserve * 0.5, 145_000));
     for (const kind of utilityKindsNeeded) {
       if (upgradedUtility) break;
       for (const { building, plot } of ctx.ownedBuildings) {
         if (building.activeResearchId) continue;
         for (const n of building.techTree) {
           if (n.status !== 'available' || ai.cash < n.cost + utilUpgFloor) continue;
+          const isWaterStation =
+            building.type === 'waterPlant' ||
+            building.type === 'waterTreatmentPlant' ||
+            building.type === 'desalinationPlant';
           const matches =
             (kind === 'elec' && BUILDING_DEFINITIONS[building.type].electricityUsage < 0 && (n.effects.productionBonus ?? 0) > 0) ||
-            (kind === 'water' && building.type === 'waterPlant' && (n.effects.productionBonus ?? 0) > 0) ||
+            (kind === 'water' && isWaterStation && (n.effects.productionBonus ?? 0) > 0) ||
             (kind === 'sewage' && (n.effects.sewageTreatmentBonus ?? 0) > 0) ||
             (kind === 'waste' && (n.effects.wasteProcessingBonus ?? 0) > 0);
           if (matches && startBuildingTechResearch(building, ai, n.id, state, plot).ok) {
@@ -1871,7 +1830,7 @@ function ensureUtilitiesWithoutSpam(ctx: AITurnContext): boolean {
     }
   }
   const hasSevereShortage =
-    util.electricityNet < -8 || util.waterNet < -4 || util.sewageNet < -8 || util.wasteNet < -8;
+    util.electricityNet < -18 || util.waterNet < -12 || util.sewageNet < -16 || util.wasteNet < -16;
   if (upgradedUtility && !hasSevereShortage) {
     return hasNegativeDeficit;
   }
@@ -2243,12 +2202,17 @@ function runGeologyAndTerritoryExpansion(ctx: AITurnContext): void {
     ((ai.netWorth >= 5_500_000 && !ctx.ownedBuildings.some((e) => e.building.type === 'highSchool' || e.building.type === 'university')) ||
       (ai.corporationLevel >= 2 && ai.netWorth >= 9_000_000 && !ctx.ownedBuildings.some((e) => e.building.type === 'university')) ||
       (ai.corporationLevel >= 3 && ai.netWorth >= 13_500_000 && !ctx.ownedBuildings.some((e) => e.building.type === 'rdLab')));
+  const isResourceHeavyStrat =
+    ctx.strategy === 'industrialist' ||
+    ctx.strategy === 'energyMagnate' ||
+    ctx.strategy === 'supplyChain' ||
+    ctx.strategy === 'military';
   const wantsDepositSite =
     !hasUnbuiltDeposit &&
-    ctx.emptyOwned.length < 2 &&
+    ctx.emptyOwned.length < (isResourceHeavyStrat ? 4 : 2) &&
     ctx.ownedBuildings.length >= 2 &&
-    ai.cash > ctx.cashReserve + 320_000 &&
-    (ctx.starvedInputs.size > 0 || ctx.strategy === 'industrialist' || ctx.strategy === 'supplyChain' || profile.tier >= 3);
+    ai.cash > ctx.cashReserve + 260_000 &&
+    (ctx.starvedInputs.size > 0 || isResourceHeavyStrat || profile.tier >= 3);
   const needPlot =
     ctx.ownedBuildings.length === 0 ||
     (usableBuildableEmpty === 0 && ctx.emptyOwned.length < 7) ||
@@ -2271,13 +2235,12 @@ function runGeologyAndTerritoryExpansion(ctx: AITurnContext): void {
         surveyPlotForPlayer(state, ai, cand);
       }
     } else if (!cand && ctx.emptyOwned.length === 0 && ai.cash > ctx.cashReserve + 280_000) {
-      // Gdy wszystkie własne drogi zostały zabudowane dokoła (np. S4 w centrum), wyprowadź nowy odcinek drogi na obrzeże klastra!
-      const ownedClusterIds = getOwnedClusterIds(ctx);
-      let bestPair: { anchor: Plot; site: Plot; score: number } | null = null;
+      // Wyprowadź spójny odcinek drogi wyłącznie z istniejącej spójnej sieci (bez izolowanych kikutów 1-kafelkowych!)
       const ownedNow = ctx.ownedPlots.length;
+      let bestPair: { anchor: Plot; site: Plot; score: number } | null = null;
       for (const p of state.plots) {
         if (!p.purchasable || p.ownerId !== null || p.terrain === 'water' || (p.irradiatedTicks ?? 0) > 0) continue;
-        if (!plotTouchesClusterSet(ctx, p, ownedClusterIds) && getMinOwnedDistance(ctx, p) > 2) continue;
+        if (!hasSelfRoadAccess(ctx, p)) continue;
         for (const [dx, dy] of ROAD_DIRS) {
           const site = ctx.plotsByCoord.get(`${p.gridX + dx}_${p.gridY + dy}`);
           if (!site || !site.purchasable || site.ownerId !== null || site.terrain === 'water' || (site.irradiatedTicks ?? 0) > 0) continue;
@@ -2286,7 +2249,7 @@ function runGeologyAndTerritoryExpansion(ctx: AITurnContext): void {
           const roadCost = getRoadBuildCostForPlot(state, ai, p, 'local');
           if (ai.cash < anchorPrice + roadCost + sitePrice + ctx.cashReserve + 120_000) continue;
           const isGoodTer = site.terrain === 'urban' || site.terrain === 'grass' || (hasPlayerDiscoveredPlot(site, ai.id, ai, state) && site.deposits.some((d) => d.amount > 0));
-          const s = (isGoodTer ? 200 : 40) + (site.terrain === 'urban' ? 80 : site.terrain === 'grass' ? 50 : 0) + (plotTouchesClusterSet(ctx, p, ownedClusterIds) ? 140 : 0) - (anchorPrice + sitePrice) / 25_000;
+          const s = (isGoodTer ? 220 : 45) + (site.terrain === 'urban' ? 70 : site.terrain === 'grass' ? 50 : 0) - (anchorPrice + sitePrice) / 25_000;
           if (!bestPair || s > bestPair.score) {
             bestPair = { anchor: p, site, score: s };
           }
@@ -2403,7 +2366,7 @@ function pickBestPlotFast(ctx: AITurnContext, preferUrbanOrGrass = false): Plot 
   shortlist.sort((a, b) => b.score - a.score);
   for (const cand of shortlist.slice(0, 10)) {
     if (hasSelfRoadAccess(ctx, cand.plot)) return cand.plot;
-    if (getRoadConnectionPlan(ctx, cand.plot, cand.hasDep ? 4 : 3).reachable) return cand.plot;
+    if (getRoadConnectionPlan(ctx, cand.plot, cand.hasDep ? 6 : 4).reachable) return cand.plot;
   }
   return null;
 }
@@ -2573,6 +2536,15 @@ function constructStrategicStructures(ctx: AITurnContext): void {
       ) {
         continue;
       }
+      const isRealEstateArch = strategy === 'realEstate' || strategy === 'shadowBroker';
+      const isCommercialTower =
+        bType === 'officeTower' ||
+        bType === 'shoppingMall' ||
+        bType === 'hotel' ||
+        bType === 'apartmentComplex';
+      if (!isRealEstateArch && isCommercialTower && existingSame >= 1) {
+        continue;
+      }
       if (existingSame >= profile.maxSameBuilding) continue;
 
       const econ = estimateBuildingTickEconomics(state, ai, bType, {
@@ -2740,11 +2712,16 @@ function constructStrategicStructures(ctx: AITurnContext): void {
           }
         }
 
-        if (SMOG_EMITTING_TYPES.has(bType) && hasNearbySensitiveCoord(ctx.sensitiveCoords, plot)) {
-          totalScore -= 75;
-        }
-        if (SMOG_EMITTING_TYPES.has(bType) && (plot.terrain === 'forest' || plot.terrain === 'desert')) {
-          totalScore += 12;
+        if (SMOG_EMITTING_TYPES.has(bType)) {
+          let minSensitiveDist = 99;
+          for (const sc of ctx.sensitiveCoords) {
+            const d = Math.abs(sc.x - plot.gridX) + Math.abs(sc.y - plot.gridY);
+            if (d < minSensitiveDist) minSensitiveDist = d;
+          }
+          if (minSensitiveDist <= 2) totalScore -= 320;
+          else if (minSensitiveDist <= 3) totalScore -= 150;
+          if (plot.terrain === 'urban') totalScore -= 240;
+          if (plot.terrain === 'forest' || plot.terrain === 'desert') totalScore += 18;
         }
 
         const plotRoadReady = isRoadExemptBuilding(bType) || hasSelfRoadAccess(ctx, plot);
@@ -2753,7 +2730,7 @@ function constructStrategicStructures(ctx: AITurnContext): void {
         } else {
           let planCost = roadPathLenCache.get(plot.id);
           if (planCost === undefined) {
-            const plan = getRoadConnectionPlan(ctx, plot, plot.deposits.length > 0 ? 4 : 3);
+            const plan = getRoadConnectionPlan(ctx, plot, plot.deposits.length > 0 ? 6 : 4);
             planCost = plan.reachable ? plan.estimatedCost : -1;
             roadPathLenCache.set(plot.id, planCost);
           }

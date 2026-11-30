@@ -148,7 +148,15 @@ export function evaluateNonFinancialRequirements(
   }
 
   if (req.requiresWaterAccess) {
-    const hasPlant = state.plots.some((p) => p.ownerId === player.id && p.building?.type === 'waterPlant');
+    const hasPlant = state.plots.some(
+      (p) =>
+        p.ownerId === player.id &&
+        p.building &&
+        !p.building.destroyedRuins &&
+        (p.building.type === 'waterPlant' ||
+          p.building.type === 'waterTreatmentPlant' ||
+          p.building.type === 'desalinationPlant')
+    );
     const met = Boolean(plot?.hasWater) || hasPlant;
     items.push({
       id: 'water_access',
@@ -159,8 +167,8 @@ export function evaluateNonFinancialRequirements(
           ? 'Water supply secured'
           : 'Dostęp do wody zapewniony'
         : en
-          ? 'Pick a river/city tile or build a Water Pumping Station.'
-          : 'Wybierz działkę nad wodą/w mieście lub postaw Stację Wody.',
+          ? 'Pick a coastal/riverside/city tile or build a Water Station / Treatment Works.'
+          : 'Wybierz działkę nad rzeką/wybrzeżem/w mieście lub postaw Stację Wody / Stację Uzdatniania.',
     });
   }
 

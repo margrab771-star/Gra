@@ -437,27 +437,45 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               </div>
 
               {isBillionaireRace ? (
-                <div
-                  className="flex flex-col leading-none shrink-0 min-w-[96px]"
-                  title={
-                    lang === 'en'
-                      ? `Billionaire Race: ${formatMoney(currentPlayer.netWorth, 'en')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
-                      : `Wyścig po Miliard: ${formatMoney(currentPlayer.netWorth, 'pl')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
-                  }
-                >
-                  <span className="text-[9px] text-amber-300/90 uppercase">
-                    {lang === 'en' ? 'Race' : 'Wyścig'}
-                  </span>
-                  <span className="font-mono text-[10px] font-semibold text-amber-200 whitespace-nowrap">
-                    💰 {capitalProgressShort} / {capitalTargetLabel} ({capitalProgress.pct}%)
-                  </span>
-                  <div className="mt-0.5 h-1 w-full rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-yellow-300 transition-all duration-300"
-                      style={{ width: `${capitalProgress.pct}%` }}
-                    />
+                gameState.challengeCompleted ? (
+                  <div
+                    className="flex flex-col leading-none shrink-0"
+                    title={
+                      lang === 'en'
+                        ? `Target Reached (${capitalTargetLabel}) — Endless Mode Active`
+                        : `Cel osiągnięty (${capitalTargetLabel}) — Tryb Endless aktywny`
+                    }
+                  >
+                    <span className="text-[9px] text-emerald-300 uppercase">
+                      {lang === 'en' ? 'Race' : 'Wyścig'}
+                    </span>
+                    <span className="font-mono text-[10px] font-bold text-emerald-300 whitespace-nowrap">
+                      {lang === 'en' ? '🏆 Target Reached' : '🏆 Cel osiągnięty'}
+                    </span>
                   </div>
-                </div>
+                ) : (
+                  <div
+                    className="flex flex-col leading-none shrink-0 min-w-[112px]"
+                    title={
+                      lang === 'en'
+                        ? `Billionaire Race: ${formatMoney(currentPlayer.netWorth, 'en')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
+                        : `Wyścig po Miliard: ${formatMoney(currentPlayer.netWorth, 'pl')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
+                    }
+                  >
+                    <span className="text-[9px] text-amber-300/90 uppercase">
+                      {lang === 'en' ? 'Race' : 'Wyścig'}
+                    </span>
+                    <span className="font-mono text-[10px] font-semibold text-amber-200 whitespace-nowrap">
+                      💰 {capitalProgressShort} / {capitalTargetLabel} ({capitalProgress.pct}%)
+                    </span>
+                    <div className="mt-0.5 h-1 w-full rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-yellow-300 transition-all duration-300"
+                        style={{ width: `${capitalProgress.pct}%` }}
+                      />
+                    </div>
+                  </div>
+                )
               ) : !dominationActive ? (
                 <div
                   className="flex flex-col leading-none shrink-0"
@@ -575,27 +593,45 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               </div>
 
               {isBillionaireRace ? (
-                <div
-                  className="flex flex-col leading-tight shrink-0 min-w-[136px] max-w-[215px]"
-                  title={
-                    lang === 'en'
-                      ? `Billionaire Race: ${formatMoney(currentPlayer.netWorth, 'en')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
-                      : `Wyścig po Miliard: ${formatMoney(currentPlayer.netWorth, 'pl')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
-                  }
-                >
-                  <span className="text-[9px] 2xl:text-[10px] text-amber-300/90 uppercase font-semibold truncate">
-                    {lang === 'en' ? 'Billionaire Race' : 'Wyścig po Miliard'}
-                  </span>
-                  <span className="font-mono font-semibold text-amber-200 whitespace-nowrap text-[10px] xl:text-[11px] 2xl:text-xs">
-                    💰 {capitalProgressShort} / {capitalTargetLabel} ({capitalProgress.pct}%)
-                  </span>
-                  <div className="mt-0.5 h-1 w-full rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-yellow-300 transition-all duration-300"
-                      style={{ width: `${capitalProgress.pct}%` }}
-                    />
+                gameState.challengeCompleted ? (
+                  <div
+                    className="flex flex-col leading-tight shrink-0"
+                    title={
+                      lang === 'en'
+                        ? `Capital Target Reached (${capitalTargetLabel}) — Endless Mode Active`
+                        : `Cel osiągnięty (${capitalTargetLabel}) — Tryb Endless aktywny`
+                    }
+                  >
+                    <span className="text-[9px] 2xl:text-[10px] text-emerald-300 uppercase font-semibold whitespace-nowrap">
+                      {lang === 'en' ? 'Billionaire Race' : 'Wyścig po Miliard'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/45 font-mono font-bold text-emerald-300 whitespace-nowrap text-[10px] xl:text-[11px]">
+                      {lang === 'en' ? `🏆 Target Reached` : `🏆 Cel osiągnięty`}
+                    </span>
                   </div>
-                </div>
+                ) : (
+                  <div
+                    className="flex flex-col leading-tight shrink-0 min-w-[148px]"
+                    title={
+                      lang === 'en'
+                        ? `Billionaire Race: ${formatMoney(currentPlayer.netWorth, 'en')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
+                        : `Wyścig po Miliard: ${formatMoney(currentPlayer.netWorth, 'pl')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
+                    }
+                  >
+                    <span className="text-[9px] 2xl:text-[10px] text-amber-300/90 uppercase font-semibold whitespace-nowrap">
+                      {lang === 'en' ? 'Billionaire Race' : 'Wyścig po Miliard'}
+                    </span>
+                    <span className="font-mono font-semibold text-amber-200 whitespace-nowrap text-[10px] xl:text-[11px] 2xl:text-xs">
+                      💰 {capitalProgressShort} / {capitalTargetLabel} ({capitalProgress.pct}%)
+                    </span>
+                    <div className="mt-0.5 h-1 w-full rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-yellow-300 transition-all duration-300"
+                        style={{ width: `${capitalProgress.pct}%` }}
+                      />
+                    </div>
+                  </div>
+                )
               ) : !dominationActive ? (
                 <div
                   className="flex flex-col leading-tight shrink-0"

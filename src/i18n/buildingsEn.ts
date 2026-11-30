@@ -610,6 +610,32 @@ export const BUILDINGS_EN: Record<BuildingType, BuildingTextEn> = {
     strategyHint: 'Crown monument beside Corporate HQ with full City Park ecological benefits.',
     specialEffects: ['Identical stats to City Park (Zero P2W)', 'Neutralizes nearby smog & noise'],
   },
+  waterTreatmentPlant: {
+    name: 'Water Treatment & Municipal Works',
+    shortName: 'Water Treatment',
+    description:
+      'High-capacity municipal & industrial treatment plant featuring twin filtration basins and a storage reservoir. Produces 5–6× more water than starter pumps and expands grid reach to 16 tiles.',
+    strategyHint:
+      'Build beside rivers, coasts, or city mains instead of spamming starter Water Stations — saves land and crew.',
+    specialEffects: [
+      'Supplies +480 m³ grid water (16-tile terrain reach)',
+      'Requires coastal/river adjacency or existing water grid + High School',
+      'Zero emissions — safe near residential & hotel zones',
+    ],
+  },
+  desalinationPlant: {
+    name: 'Desalination & Mega-Hydro Station',
+    shortName: 'Desalination',
+    description:
+      'Industrial-scale coastal reverse-osmosis & deep-aquifer mega-station delivering +1,150 m³ pure process water (22-tile reach) to power megacities, chip fabs, and nuclear reactors.',
+    strategyHint:
+      'Unlocked by Retention & Closed Water Loops + University — a single station replaces a dozen small pumps.',
+    specialEffects: [
+      'Massive +1,150 m³ clean water output / tick (22-tile reach)',
+      'Unlocked via Retention & Closed Water Loops global tech',
+      'Zero pollution — ideal backbone for chip fabs, biotech & nuclear power',
+    ],
+  },
   season1DominionSpire: {
     name: 'Season 1 Dominion Spire',
     shortName: 'Dominion Spire S1',
@@ -1839,6 +1865,18 @@ const EXPLICIT_NODES_EN: Record<string, NodeTextEn> = {
   s1spire_t3: { name: 'Suspended Anti-Smog Terraces', description: 'Vertical botanical terraces scrubbing particulates around downtown towers.', tradeoffNote: '+14% revenue, -4 local smog & clean air filter.' },
   s1spire_t4: { name: 'Executive Exchange Club & Penthouses', description: 'Members-only skyline summit venue for institutional investors and chairmen.', tradeoffNote: '+20% revenue and +18 financial influence.' },
   s1spire_flagship: { name: 'Season 1 Luminous Crown (Flagship Project)', description: 'Illuminated golden beacon spire and executive summit hall crowning your skyline.', tradeoffNote: '+26% revenue, +32 influence & strong air scrubbing.' },
+
+  wtp_t1: { name: 'Sand & Activated-Carbon Cascades', description: 'Expands throughput across twin primary filtration basins.', tradeoffNote: '+14% water production.' },
+  wtp_t2: { name: 'Telemetry Pumps & Pressure Valves', description: 'Automated flow control reduces shift headcount and pipe losses.', tradeoffNote: '-30% staffing & -15% power draw.' },
+  wtp_t3: { name: 'Large-Diameter Industrial Mains', description: 'Dedicated municipal & industrial delivery contracts for mills and servers.', tradeoffNote: '+18% water output and +15% tariff revenue.' },
+  wtp_t4: { name: 'Deep Aquifer Retention Tanks', description: 'Maintains full water delivery even during severe river droughts.', tradeoffNote: '+22% water yield, -18% servicing & drought immunity.' },
+  wtp_flagship: { name: 'Metropolitan Water Nexus (Flagship Project)', description: 'Regional clean-water backbone supplying heavy industry and city blocks.', tradeoffNote: '+28% water supply, -22% upkeep, drought shield & +25 influence.' },
+
+  desal_t1: { name: 'High-Pressure Reverse Osmosis Membranes', description: 'Extracts greater freshwater yield from every cubic meter of brine.', tradeoffNote: '+15% water output.' },
+  desal_t2: { name: 'Pressure-Exchanger Energy Recovery', description: 'Reclaims hydraulic brine pressure to cut plant electricity draw.', tradeoffNote: '-30% power usage & -15% servicing.' },
+  desal_t3: { name: 'Multi-Effect Vacuum Distillation', description: 'Delivers ultra-pure process water suited for semiconductor fabs and biotech.', tradeoffNote: '+20% water production and +18% tariff revenue.' },
+  desal_t4: { name: 'AI Flow Control & Zero-Brine Loop', description: 'Automated telemetry shrinks crew size while shielding against droughts.', tradeoffNote: '-28% staffing, +20% water yield & full drought shield.' },
+  desal_flagship: { name: 'National Hydro-Quantum Aqueduct (Flagship Project)', description: 'Monumental mega-hydro complex securing total empire water sovereignty.', tradeoffNote: '+30% water supply, -24% costs, drought/blackout shield & +40 influence.' },
 };
 
 const MONUMENT_SUFFIX_MAP: Record<string, NodeTextEn> = {

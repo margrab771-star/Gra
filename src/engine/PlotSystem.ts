@@ -381,13 +381,18 @@ export function recalculateSpatialNetwork(plots: Plot[]): void {
     }
     if (
       b.type === 'waterPlant' ||
+      b.type === 'waterTreatmentPlant' ||
+      b.type === 'desalinationPlant' ||
       b.type === 'bioSewagePlant' ||
       b.type === 'closedLoopSewagePlant'
     ) {
       waterPlantSources.push(p);
     }
     if (
-      b.category === 'mining' ||
+      (b.category === 'mining' &&
+        b.type !== 'waterPlant' &&
+        b.type !== 'waterTreatmentPlant' &&
+        b.type !== 'desalinationPlant') ||
       b.type === 'oilRefinery' ||
       b.type === 'steelMill' ||
       b.type === 'chemicalPlant' ||
@@ -503,7 +508,15 @@ export function recalculateSpatialNetwork(plots: Plot[]): void {
     if (!hasWater) {
       for (let j = 0; j < waterPlantSources.length; j++) {
         const wp = waterPlantSources[j];
-        const range = wp.building?.type === 'waterPlant' ? 11 : 4;
+        const wType = wp.building?.type;
+        const range =
+          wType === 'desalinationPlant'
+            ? 22
+            : wType === 'waterTreatmentPlant'
+              ? 16
+              : wType === 'waterPlant'
+                ? 11
+                : 4;
         const dx = wp.gridX - px;
         if (dx > range || dx < -range) continue;
         const dy = wp.gridY - py;

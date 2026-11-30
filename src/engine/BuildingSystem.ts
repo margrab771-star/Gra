@@ -1263,6 +1263,8 @@ export function processBuildingTick(
           p.building.isActive &&
           !p.building.destroyedRuins &&
           (p.building.type === 'waterPlant' ||
+            p.building.type === 'waterTreatmentPlant' ||
+            p.building.type === 'desalinationPlant' ||
             p.building.type === 'bioSewagePlant' ||
             p.building.type === 'closedLoopSewagePlant')
       ));

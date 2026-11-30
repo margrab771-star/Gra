@@ -229,7 +229,10 @@ const GLOBAL_TECH_EN: Record<
   mod_hydro_shield: {
     name: 'Retention & Closed Water Loops',
     description: 'Shields plants and reactors against drought shortages.',
-    effects: ['60% drought protection · -20% water usage', 'Unlocks Closed-Loop Sewage Plant'],
+    effects: [
+      '60% drought protection · -20% water usage',
+      'Unlocks Closed-Loop Sewage Plant & Desalination / Mega-Hydro Station',
+    ],
   },
   mod_semiconductors: {
     name: 'Silicon Lithography',

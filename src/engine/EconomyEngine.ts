@@ -142,11 +142,11 @@ export function updateMarketCyclesTick(state: GameState): void {
 }
 
 export function getResourcePrice(state: GameState, resource: ResourceType): number {
-  return (
-    state.resourcePrices.find((r) => r.type === resource)?.price ??
-    RESOURCE_DEFINITIONS[resource]?.basePrice ??
-    100
-  );
+  const raw = state.resourcePrices.find((r) => r.type === resource)?.price;
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    return raw;
+  }
+  return RESOURCE_DEFINITIONS[resource]?.basePrice ?? 100;
 }
 
 export function getPlayerEntrepreneurModifiers(state: GameState, player: Player) {
@@ -883,11 +883,13 @@ export function canWinByMarketDomination(
 export function getCapitalRaceProgress(
   netWorth: number,
   targetNetWorth: number
-): { current: number; target: number; pct: number } {
-  const safeTarget = Math.max(1, targetNetWorth);
-  const current = Math.max(0, netWorth);
-  const pct = Math.max(0, Math.min(100, Math.round((current / safeTarget) * 100)));
-  return { current, target: safeTarget, pct };
+): { current: number; target: number; pct: number; reached: boolean } {
+  const safeTarget = Math.max(1, Number.isFinite(targetNetWorth) ? targetNetWorth : 1_000_000_000);
+  const safeNetWorth = Number.isFinite(netWorth) ? netWorth : 0;
+  const current = Math.max(0, safeNetWorth);
+  const reached = current >= safeTarget;
+  const pct = reached ? 100 : Math.max(0, Math.min(99, Math.floor((current / safeTarget) * 100)));
+  return { current, target: safeTarget, pct, reached };
 }
 
 export function takeBankLoan(

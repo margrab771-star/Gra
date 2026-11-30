@@ -145,10 +145,10 @@ const RAW_GLOBAL_TECH_TREE: TechNode[] = [
     progress: 0,
     status: 'available',
     prerequisites: [],
-    unlocksBuildings: ['closedLoopSewagePlant'],
+    unlocksBuildings: ['closedLoopSewagePlant', 'desalinationPlant'],
     effects: [
       '60% ochrony przed anomaliami suszy · -20% zużycia wody',
-      'Odblokowuje Zaawansowaną Oczyszczalnię Zamkniętego Obiegu',
+      'Odblokowuje Oczyszczalnię Zamkniętą oraz Zakład Odsalania (Mega-Hydrostację)',
     ],
     position: { x: 50, y: 185 },
     modifiers: { droughtShield: 0.6 },

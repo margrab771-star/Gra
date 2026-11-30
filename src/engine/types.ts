@@ -159,6 +159,9 @@ export type BuildingType =
   | 'bioSewagePlant'
   | 'closedLoopSewagePlant'
   | 'plasmaGasificationPlant'
+  // Zaawansowana Infrastruktura Wodna v1.2 (Tier 2 i Tier 3)
+  | 'waterTreatmentPlant'
+  | 'desalinationPlant'
   // Prestiżowe Dekoracje 2.5D v9.0 (identyczne statystyki jak cityPark — zero Pay-to-Win)
   | 'monumentFounder'
   | 'monumentObelisk'

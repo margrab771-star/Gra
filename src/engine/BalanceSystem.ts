@@ -148,7 +148,12 @@ export function computePlayerUtilityAndResourceBalance(
     }
 
     // Woda przemysłowa (m3)
-    if (b.type === 'waterPlant' || def.waterUsage < 0) {
+    if (
+      b.type === 'waterPlant' ||
+      b.type === 'waterTreatmentPlant' ||
+      b.type === 'desalinationPlant' ||
+      def.waterUsage < 0
+    ) {
       const prodW = roadAccessOk
         ? Math.round(Math.max(b.productionPerTick.water ?? 0, Math.abs(def.waterUsage) * (b.efficiency / 100)))
         : 0;

@@ -102,9 +102,10 @@ export const GUIDE_CHAPTERS_PL: GuideChapter[] = [
         ],
       },
       {
-        heading: 'Nieliniowe kary deficytu i Recykling',
+        heading: 'Nieliniowe kary deficytu, Wodociągi T2/T3 i Recykling',
         points: [
           'Kary za deficyt prądu lub wody rosną gwałtownie: przy 50% pokrycia prądu lub wody fabryki pracują ledwie na ~26% mocy, a poniżej 20% stają na 0% przy pełnych wypłatach płac HR!',
+          'Rozbudowa sieci wodnej ma 3 poziomy: tania Stacja Wody (+85 m³, Etap 1) → Stacja Uzdatniania Wody (+480 m³, Etap 2 nad rzeką/w mieście) → Zakład Odsalania / Mega-Hydrostacja (+1 150 m³, Etap 4 po badaniu Retencji) zasilająca całe dzielnice high-tech.',
           'Elektrownie Geotermalne są odporne na pogodę, a Zakład Recyklingu (od Poziomu/Uniwersytetu) zamienia odpady w cenną Stal, Miedź, Lit i Metale Rzadkie wprost do Twojego magazynu.',
         ],
       },
@@ -398,9 +399,10 @@ export const GUIDE_CHAPTERS_EN: GuideChapter[] = [
         ],
       },
       {
-        heading: 'Non-Linear Deficit Curves & Recycling',
+        heading: 'Non-Linear Deficit Curves, Tier 2/3 Water & Recycling',
         points: [
           'Utility deficits compound steeply: 50% power or water coverage throttles factory production down to ~26%, and dropping below 20% halts production (0% revenue) while payroll keeps ticking.',
+          'Water supply scales cleanly across 3 tiers: starter Water Station (+85 m³) → Tier 2 Water Treatment Works (+480 m³ beside rivers/coasts/city mains) → Tier 3 Desalination / Mega-Hydro Station (+1,150 m³ unlocked by Retention & Closed Water Loops) to sustain endgame chip & nuclear hubs.',
           'Geothermal plants shrug off weather events, while University-tier Recycling Plants turn solid waste into Steel, Copper, Lithium, and Rare Earths straight into your warehouse.',
         ],
       },
