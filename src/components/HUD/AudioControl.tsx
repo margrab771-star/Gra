@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useI18n } from '../../i18n/useI18n';
-import { lobbyAudio } from '../../utils/lobbyAudio';
+import { audioManager } from '../../utils/audioManager';
 
 interface AudioControlProps {
   compact?: boolean;
@@ -17,9 +17,9 @@ export const AudioControl: React.FC<AudioControlProps> = ({
 }) => {
   const { t } = useI18n();
   const audio = useSyncExternalStore(
-    lobbyAudio.subscribe,
-    lobbyAudio.getSnapshot,
-    lobbyAudio.getSnapshot
+    audioManager.subscribe,
+    audioManager.getSnapshot,
+    audioManager.getSnapshot
   );
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -27,6 +27,8 @@ export const AudioControl: React.FC<AudioControlProps> = ({
 
   const isAudible = audio.enabled && audio.volume > 0;
   const volumePct = isAudible ? Math.round(audio.volume * 100) : 0;
+  const trackLabel =
+    audio.activeTrack === 'gameplay' ? t('audio.trackGameplay') : t('audio.trackLobby');
 
   const clearCloseTimer = () => {
     if (closeTimerRef.current !== null) {
@@ -83,11 +85,11 @@ export const AudioControl: React.FC<AudioControlProps> = ({
       >
         <button
           type="button"
-          onClick={() => lobbyAudio.toggleEnabled()}
+          onClick={() => audioManager.toggleEnabled()}
           aria-label={isAudible ? t('audio.mute') : t('audio.unmute')}
           title={isAudible ? t('audio.mute') : t('audio.unmute')}
           className={`${
-            compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
+            compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
           } flex items-center justify-center rounded-l-lg transition-colors cursor-pointer ${
             isAudible
               ? 'text-amber-300 hover:text-amber-200 hover:bg-[#151e2e]'
@@ -103,8 +105,8 @@ export const AudioControl: React.FC<AudioControlProps> = ({
           aria-expanded={open}
           title={`${t('audio.volume')}: ${volumePct}%`}
           className={`${
-            compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1 text-[11px]'
-          } flex items-center gap-1 border-l border-[#1e293b] font-mono text-slate-300 hover:text-white hover:bg-[#151e2e] rounded-r-lg transition-colors cursor-pointer`}
+            compact ? 'px-1 py-0.5 text-[10px]' : 'px-2 py-1 text-[11px]'
+          } flex items-center gap-0.5 border-l border-[#1e293b] font-mono text-slate-300 hover:text-white hover:bg-[#151e2e] rounded-r-lg transition-colors cursor-pointer`}
         >
           {showPercent && <span>{volumePct}%</span>}
           <span className="text-[9px] text-slate-400">{open ? '▲' : '▾'}</span>
@@ -120,6 +122,9 @@ export const AudioControl: React.FC<AudioControlProps> = ({
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-slate-200 truncate">
               🎵 {t('audio.soundtrack')}
+              {audio.activeTrack && (
+                <span className="ml-1 text-[10px] font-mono text-sky-300">· {trackLabel}</span>
+              )}
             </span>
             <span
               className={`font-mono font-bold shrink-0 ${
@@ -137,13 +142,13 @@ export const AudioControl: React.FC<AudioControlProps> = ({
             step={1}
             value={volumePct}
             aria-label={t('audio.volume')}
-            onChange={(e) => lobbyAudio.setVolume(Number(e.target.value) / 100)}
+            onChange={(e) => audioManager.setVolume(Number(e.target.value) / 100)}
             className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-400"
           />
 
           <button
             type="button"
-            onClick={() => lobbyAudio.toggleEnabled()}
+            onClick={() => audioManager.toggleEnabled()}
             className={`w-full px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
               isAudible
                 ? 'bg-[#151c28] hover:bg-rose-950/50 border-[#243044] text-slate-200 hover:text-rose-200'

@@ -646,13 +646,15 @@ export const pl = {
   'guide.noResults': 'Brak rozdziałów pasujących do wyszukiwanej frazy.',
   'guide.clearSearch': 'Wyczyść filtr',
 
-  // Lobby Background Music Control
-  'audio.soundtrack': 'Muzyka w lobby',
+  // Background Music Control (Lobby + Gameplay)
+  'audio.soundtrack': 'Muzyka w tle',
   'audio.mute': 'Wyłącz muzykę',
   'audio.unmute': 'Włącz muzykę',
-  'audio.volume': 'Głośność muzyki w lobby',
+  'audio.volume': 'Głośność muzyki',
   'audio.mutedState': 'Wyłączona',
   'audio.adjustVolume': 'Reguluj głośność',
+  'audio.trackLobby': 'Lobby',
+  'audio.trackGameplay': 'Rozgrywka',
 } as const;
 
 export type TranslationKey = keyof typeof pl;

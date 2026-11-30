@@ -648,11 +648,13 @@ export const en: Record<TranslationKey, string> = {
   'guide.noResults': 'No chapters match your search filter.',
   'guide.clearSearch': 'Reset search',
 
-  // Lobby Background Music Control
-  'audio.soundtrack': 'Lobby Music',
+  // Background Music Control (Lobby + Gameplay)
+  'audio.soundtrack': 'Game Music',
   'audio.mute': 'Turn music off',
   'audio.unmute': 'Turn music on',
-  'audio.volume': 'Lobby music volume',
+  'audio.volume': 'Music volume',
   'audio.mutedState': 'Off',
   'audio.adjustVolume': 'Adjust volume',
+  'audio.trackLobby': 'Lobby',
+  'audio.trackGameplay': 'Gameplay',
 };

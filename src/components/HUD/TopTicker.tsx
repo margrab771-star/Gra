@@ -40,6 +40,7 @@ import {
   localizeSecretGoal,
 } from '../../i18n/dataTranslations';
 import { useI18n } from '../../i18n/useI18n';
+import { AudioControl } from './AudioControl';
 import { MiniChart } from './MiniChart';
 
 interface TopTickerProps {
@@ -285,6 +286,8 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             🎓
           </button>
         )}
+
+        <AudioControl compact={compact} showPercent={false} />
 
         <button
           type="button"

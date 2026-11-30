@@ -35,7 +35,7 @@ import { useResponsive } from './hooks/useResponsive';
 import { BUILDINGS_EN } from './i18n/buildingsEn';
 import { useI18n } from './i18n/useI18n';
 import { getLocalPlayer, useGameStore } from './store/gameStore';
-import { lobbyAudio } from './utils/lobbyAudio';
+import { audioManager, type AudioTrackKey } from './utils/audioManager';
 import { normalizeInitialHashIfEmpty, parseHashRoute } from './utils/hashRouter';
 
 export function App() {
@@ -107,18 +107,19 @@ export function App() {
     return () => {
       window.removeEventListener('hashchange', syncFromHash);
       window.removeEventListener('popstate', syncFromHash);
-      lobbyAudio.setScopeActive(false);
+      audioManager.stopAll(0);
     };
   }, []);
 
-  const isLobbyMusicScreen =
+  const isPreGameScreen =
     phase === 'MainMenu' ||
     phase === 'Setup' ||
     (phase === 'Lobby' && !lobbyState?.gameStarted);
+  const desiredTrack: AudioTrackKey = isPreGameScreen ? 'lobby' : 'gameplay';
 
   useEffect(() => {
-    lobbyAudio.setScopeActive(isLobbyMusicScreen);
-  }, [isLobbyMusicScreen]);
+    audioManager.setTrack(desiredTrack);
+  }, [desiredTrack]);
 
   // Niezawodny autozapis co 15 s + beforeunload / visibilitychange (Single Player)
   useEffect(() => {
