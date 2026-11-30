@@ -1,12 +1,17 @@
 import { getArchetypeDefinition } from '../data/archetypes';
-import type { ArchetypeId, DifficultyPreset, ScenarioId } from '../engine/types';
+import type { ArchetypeId, DifficultyPreset, ScenarioId, VictoryMode } from '../engine/types';
 import { getCurrentLanguage } from '../i18n';
 import {
   localizeArchetype,
   localizeDifficultyPreset,
   localizeScenario,
 } from '../i18n/dataTranslations';
-import { DIFFICULTY_PRESETS, SCENARIO_DEFINITIONS } from './gameConfig';
+import {
+  DEFAULT_BILLIONAIRE_TARGET,
+  DIFFICULTY_PRESETS,
+  SCENARIO_DEFINITIONS,
+  formatBillionaireTargetLabel,
+} from './gameConfig';
 
 export interface TooltipSpec {
   title: string;
@@ -240,10 +245,31 @@ export function getDisastersTooltip(enabled: boolean): TooltipSpec {
 }
 
 export function getVictoryTooltip(
-  victoryMode: 'solo' | 'coalition',
-  dominationThreshold = 75
+  victoryMode: VictoryMode,
+  dominationThreshold = 75,
+  netWorthTarget = DEFAULT_BILLIONAIRE_TARGET
 ): TooltipSpec {
   const en = getCurrentLanguage() === 'en';
+  if (victoryMode === 'billionaire') {
+    const targetLabel = formatBillionaireTargetLabel(netWorthTarget, en ? 'en' : 'pl');
+    return en
+      ? {
+          title: '💰 Billionaire Race (Capital Race)',
+          description: `The first corporation whose Net Worth (cash + plots, buildings, stock & shares) reaches ${targetLabel} wins immediately.`,
+          bullets: [
+            `Capital target: ${targetLabel}`,
+            'Pure wealth accumulation race — no 65–95% monopoly threshold needed',
+          ],
+        }
+      : {
+          title: '💰 Wyścig po Miliard (Wyścig Kapitałowy)',
+          description: `Wygrywa firma, której Wycena Netto (gotówka + działki, budynki, zapasy i akcje) jako pierwsza osiągnie ${targetLabel}.`,
+          bullets: [
+            `Cel kapitałowy: ${targetLabel}`,
+            'Czysta rywalizacja o kapitał — bez wymogu progu monopolu 65–95%',
+          ],
+        };
+  }
   return victoryMode === 'coalition'
     ? en
       ? {

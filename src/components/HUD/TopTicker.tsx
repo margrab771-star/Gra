@@ -5,9 +5,15 @@ import {
   GAME_CONFIG,
   GOVERNMENT_CONFIGS,
   SPEED_OPTIONS,
+  formatBillionaireTargetLabel,
+  formatCapitalRaceShort,
 } from '../../config/gameConfig';
 import { computePlayerUtilityAndResourceBalance } from '../../engine/BalanceSystem';
-import { getOverallDominanceScore } from '../../engine/EconomyEngine';
+import {
+  getCapitalRaceProgress,
+  getCapitalRaceTarget,
+  getOverallDominanceScore,
+} from '../../engine/EconomyEngine';
 import type {
   GameSpeed,
   GameState,
@@ -161,6 +167,11 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
 
     const domThreshold =
       gameState.settings.dominationThreshold ?? gameState.monopolyThreshold ?? 75;
+    const isBillionaireRace = gameState.settings.victoryMode === 'billionaire';
+    const capitalTarget = getCapitalRaceTarget(gameState);
+    const capitalProgress = getCapitalRaceProgress(currentPlayer.netWorth, capitalTarget);
+    const capitalProgressShort = formatCapitalRaceShort(currentPlayer.netWorth, lang);
+    const capitalTargetLabel = formatBillionaireTargetLabel(capitalTarget, lang);
     const dominancePct = useMemo(
       () => getOverallDominanceScore(gameState, currentPlayer.id),
       [gameState, currentPlayer.id]
@@ -420,14 +431,38 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 </span>
               </div>
 
-              <div className="flex flex-col leading-none shrink-0">
-                <span className="text-[9px] text-slate-400 uppercase">
-                  {lang === 'en' ? 'Dom.' : 'Dominacja'}
-                </span>
-                <span className="font-mono text-[11px] font-semibold text-sky-300">
-                  👑 {dominancePct}%/{domThreshold}%
-                </span>
-              </div>
+              {isBillionaireRace ? (
+                <div
+                  className="flex flex-col leading-none shrink-0 min-w-[96px]"
+                  title={
+                    lang === 'en'
+                      ? `Billionaire Race: ${formatMoney(currentPlayer.netWorth, 'en')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
+                      : `Wyścig po Miliard: ${formatMoney(currentPlayer.netWorth, 'pl')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
+                  }
+                >
+                  <span className="text-[9px] text-amber-300/90 uppercase">
+                    {lang === 'en' ? 'Race' : 'Wyścig'}
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold text-amber-200 whitespace-nowrap">
+                    💰 {capitalProgressShort} / {capitalTargetLabel} ({capitalProgress.pct}%)
+                  </span>
+                  <div className="mt-0.5 h-1 w-full rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-yellow-300 transition-all duration-300"
+                      style={{ width: `${capitalProgress.pct}%` }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col leading-none shrink-0">
+                  <span className="text-[9px] text-slate-400 uppercase">
+                    {lang === 'en' ? 'Dom.' : 'Dominacja'}
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold text-sky-300">
+                    👑 {dominancePct}%/{domThreshold}%
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
@@ -518,21 +553,45 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 </span>
               </div>
 
-              <div
-                className="flex flex-col leading-tight shrink-0"
-                title={
-                  lang === 'en'
-                    ? `Current market domination vs configured target (${domThreshold}%)`
-                    : `Aktualny wskaźnik Dominacji Rynkowej względem ustawionego celu (${domThreshold}%)`
-                }
-              >
-                <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase">
-                  {lang === 'en' ? 'Domination' : 'Dominacja'}
-                </span>
-                <span className="font-mono font-semibold text-sky-300">
-                  👑 {dominancePct}%/{domThreshold}%
-                </span>
-              </div>
+              {isBillionaireRace ? (
+                <div
+                  className="flex flex-col leading-tight shrink-0 min-w-[136px] max-w-[215px]"
+                  title={
+                    lang === 'en'
+                      ? `Billionaire Race: ${formatMoney(currentPlayer.netWorth, 'en')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
+                      : `Wyścig po Miliard: ${formatMoney(currentPlayer.netWorth, 'pl')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
+                  }
+                >
+                  <span className="text-[9px] 2xl:text-[10px] text-amber-300/90 uppercase font-semibold truncate">
+                    {lang === 'en' ? 'Billionaire Race' : 'Wyścig po Miliard'}
+                  </span>
+                  <span className="font-mono font-semibold text-amber-200 whitespace-nowrap text-[10px] xl:text-[11px] 2xl:text-xs">
+                    💰 {capitalProgressShort} / {capitalTargetLabel} ({capitalProgress.pct}%)
+                  </span>
+                  <div className="mt-0.5 h-1 w-full rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-yellow-300 transition-all duration-300"
+                      style={{ width: `${capitalProgress.pct}%` }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div
+                  className="flex flex-col leading-tight shrink-0"
+                  title={
+                    lang === 'en'
+                      ? `Current market domination vs configured target (${domThreshold}%)`
+                      : `Aktualny wskaźnik Dominacji Rynkowej względem ustawionego celu (${domThreshold}%)`
+                  }
+                >
+                  <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase">
+                    {lang === 'en' ? 'Domination' : 'Dominacja'}
+                  </span>
+                  <span className="font-mono font-semibold text-sky-300">
+                    👑 {dominancePct}%/{domThreshold}%
+                  </span>
+                </div>
+              )}
 
               <div
                 className="hidden 2xl:flex flex-col leading-tight shrink-0"

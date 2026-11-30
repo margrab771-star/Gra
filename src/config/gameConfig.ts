@@ -58,6 +58,78 @@ export const GAME_TITLE = GAME_CONFIG.title;
 export const DOMINATION_THRESHOLD_OPTIONS = [65, 70, 75, 80, 85, 90, 95] as const;
 export const DEFAULT_DOMINATION_THRESHOLD = 75;
 
+export const DEFAULT_BILLIONAIRE_TARGET = 1_000_000_000;
+
+export interface BillionaireTargetOption {
+  value: number;
+  plLabel: string;
+  enLabel: string;
+  timeHintPl: string;
+  timeHintEn: string;
+}
+
+export const BILLIONAIRE_TARGET_OPTIONS: readonly BillionaireTargetOption[] = [
+  {
+    value: 100_000_000,
+    plLabel: '100 mln zł',
+    enLabel: '$100M',
+    timeHintPl: '~20–35 min (szybka partia)',
+    timeHintEn: '~20–35 min (fast match)',
+  },
+  {
+    value: 250_000_000,
+    plLabel: '250 mln zł',
+    enLabel: '$250M',
+    timeHintPl: '~35–55 min (zbalansowana)',
+    timeHintEn: '~35–55 min (balanced)',
+  },
+  {
+    value: 500_000_000,
+    plLabel: '500 mln zł',
+    enLabel: '$500M',
+    timeHintPl: '~50–80 min (rozbudowana)',
+    timeHintEn: '~50–80 min (deep campaign)',
+  },
+  {
+    value: 1_000_000_000,
+    plLabel: '1 mld zł',
+    enLabel: '$1B',
+    timeHintPl: '~75–120+ min (klasyczny wyścig o miliard)',
+    timeHintEn: '~75–120+ min (classic billionaire race)',
+  },
+];
+
+export function formatBillionaireTargetLabel(target: number, lang: 'pl' | 'en'): string {
+  const matched = BILLIONAIRE_TARGET_OPTIONS.find((opt) => opt.value === target);
+  if (matched) return lang === 'en' ? matched.enLabel : matched.plLabel;
+  if (lang === 'en') {
+    if (target >= 1_000_000_000) return `$${Number((target / 1_000_000_000).toFixed(2))}B`;
+    return `$${Math.round(target / 1_000_000)}M`;
+  }
+  if (target >= 1_000_000_000) {
+    return `${String(Number((target / 1_000_000_000).toFixed(2))).replace('.', ',')} mld zł`;
+  }
+  return `${Math.round(target / 1_000_000)} mln zł`;
+}
+
+export function formatCapitalRaceShort(amount: number, lang: 'pl' | 'en'): string {
+  const abs = Math.max(0, amount);
+  if (lang === 'en') {
+    if (abs >= 1_000_000_000) return `$${Number((abs / 1_000_000_000).toFixed(2))}B`;
+    if (abs >= 10_000_000) return `$${Math.round(abs / 1_000_000)}M`;
+    if (abs >= 1_000_000) return `$${Number((abs / 1_000_000).toFixed(1))}M`;
+    if (abs >= 1_000) return `$${Math.round(abs / 1_000)}K`;
+    return `$${Math.round(abs)}`;
+  }
+  if (abs >= 1_000_000_000) {
+    return `${String(Number((abs / 1_000_000_000).toFixed(2))).replace('.', ',')} mld`;
+  }
+  if (abs >= 10_000_000) return `${Math.round(abs / 1_000_000)} mln`;
+  if (abs >= 1_000_000) return `${Number((abs / 1_000_000).toFixed(1)).toString().replace('.', ',')} mln`;
+  if (abs >= 1_000) return `${Math.round(abs / 1_000)} tys.`;
+  return `${Math.round(abs)} zł`;
+}
+
 export const CORPORATION_LEVELS: Record<
   CorporationLevel,
   {

@@ -6,6 +6,7 @@ import type {
   MutatorFlags,
   ScenarioId,
   UiThemeId,
+  VictoryMode,
 } from '../engine/types';
 
 export const STARTER_UNLOCKED_SCENARIOS: ScenarioId[] = ['sandbox', 'gold_rush'];
@@ -43,7 +44,9 @@ export function computeRewardMultiplier(opts: {
   aiDifficulty?: number;
   aiCount?: number;
   mutators?: Partial<MutatorFlags>;
+  victoryMode?: VictoryMode;
   dominationThreshold?: number;
+  netWorthTarget?: number;
 }): RewardMultiplierBreakdown {
   const preset = opts.difficultyPreset ?? 'standard';
   const presetMult = PRESET_MULTIPLIER[preset] ?? 1.0;
@@ -73,13 +76,24 @@ export function computeRewardMultiplier(opts: {
     }
   }
 
-  const domThresh = opts.dominationThreshold ?? 75;
-  const domBonus = domThresh >= 95 ? 0.15 : domThresh >= 90 ? 0.08 : 0;
-  if (domBonus > 0) {
-    breakdown.push(`Próg Dominacji ${domThresh}%: +${Math.round(domBonus * 100)}%`);
+  let victoryBonus = 0;
+  if (opts.victoryMode === 'billionaire') {
+    const capTarget = opts.netWorthTarget ?? 1_000_000_000;
+    victoryBonus = capTarget >= 1_000_000_000 ? 0.15 : capTarget >= 500_000_000 ? 0.08 : 0;
+    if (victoryBonus > 0) {
+      const capLabel =
+        capTarget >= 1_000_000_000 ? '1 mld zł' : `${Math.round(capTarget / 1_000_000)} mln zł`;
+      breakdown.push(`Wyścig Kapitałowy (${capLabel}): +${Math.round(victoryBonus * 100)}%`);
+    }
+  } else {
+    const domThresh = opts.dominationThreshold ?? 75;
+    victoryBonus = domThresh >= 95 ? 0.15 : domThresh >= 90 ? 0.08 : 0;
+    if (victoryBonus > 0) {
+      breakdown.push(`Próg Dominacji ${domThresh}%: +${Math.round(victoryBonus * 100)}%`);
+    }
   }
 
-  const totalMultiplier = Number((presetMult * (1 + aiBonus + mutatorBonus + domBonus)).toFixed(2));
+  const totalMultiplier = Number((presetMult * (1 + aiBonus + mutatorBonus + victoryBonus)).toFixed(2));
   return {
     totalMultiplier,
     presetMult,

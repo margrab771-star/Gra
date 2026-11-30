@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   AI_STRATEGY_LABELS,
+  BILLIONAIRE_TARGET_OPTIONS,
+  DEFAULT_BILLIONAIRE_TARGET,
   DEFAULT_DOMINATION_THRESHOLD,
   DEFAULT_MUTATORS,
   DIFFICULTY_LABELS,
@@ -9,6 +11,7 @@ import {
   MAP_SIZES,
   PLAYER_COLORS,
   SCENARIO_DEFINITIONS,
+  formatBillionaireTargetLabel,
 } from '../../config/gameConfig';
 import {
   getAiDifficultyTooltip,
@@ -53,6 +56,7 @@ import type {
   PlayerCardProfile,
   ScenarioId,
   UserAccountProfile,
+  VictoryMode,
 } from '../../engine/types';
 import {
   fetchActivePublicLobbies,
@@ -477,7 +481,9 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
       aiDifficulty: lobbyState.aiDifficulty,
       aiCount: lobbyState.players.filter((p) => p.isAI).length,
       mutators: lobbyState.mutators,
+      victoryMode: lobbyState.victoryMode,
       dominationThreshold: lobbyState.dominationThreshold,
+      netWorthTarget: lobbyState.netWorthTarget,
     });
 
     return (
@@ -698,59 +704,99 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <div className={!isHost ? 'opacity-70 pointer-events-none flex-1' : 'flex-1'}>
                       <DarkToggle
-                        checked={lobbyState.disastersEnabled ?? true}
+                        checked={lobbyState.disastersEnabled ?? false}
                         onChange={(val) =>
                           multiplayerManager.updateLobbySettings({ disastersEnabled: val })
                         }
                         label={t('lobby.disasters')}
                       />
                     </div>
-                    <InfoTooltip {...getDisastersTooltip(lobbyState.disastersEnabled ?? true)} />
+                    <InfoTooltip {...getDisastersTooltip(lobbyState.disastersEnabled ?? false)} />
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-[#1e293b] flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-slate-400 flex items-center gap-1">
-                    <span>{t('setup.victoryCond')}</span>
-                    <InfoTooltip
-                      {...getVictoryTooltip(
-                        lobbyState.victoryMode ?? 'solo',
-                        lobbyState.dominationThreshold ?? DEFAULT_DOMINATION_THRESHOLD
+                <div className="pt-2 border-t border-[#1e293b] space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-slate-400 flex items-center gap-1">
+                      <span>{t('setup.victoryCond')}</span>
+                      <InfoTooltip
+                        {...getVictoryTooltip(
+                          lobbyState.victoryMode ?? 'solo',
+                          lobbyState.dominationThreshold ?? DEFAULT_DOMINATION_THRESHOLD,
+                          lobbyState.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET
+                        )}
+                      />
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        disabled={!isHost}
+                        value={lobbyState.victoryMode ?? 'solo'}
+                        onChange={(e) =>
+                          multiplayerManager.updateLobbySettings({
+                            victoryMode: e.target.value as VictoryMode,
+                          })
+                        }
+                        className="bg-[#151c28] border border-[#2d3b52] rounded px-2 py-1 text-slate-100 disabled:opacity-70"
+                      >
+                        <option value="solo">{t('setup.victorySolo')}</option>
+                        <option value="coalition">{t('setup.victoryCoalition')}</option>
+                        <option value="billionaire">{t('setup.victoryBillionaire')}</option>
+                      </select>
+                      {lobbyState.victoryMode === 'billionaire' ? (
+                        <select
+                          aria-label={t('lobby.netWorthTarget')}
+                          disabled={!isHost}
+                          value={lobbyState.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET}
+                          onChange={(e) =>
+                            multiplayerManager.updateLobbySettings({
+                              netWorthTarget: Number(e.target.value),
+                            })
+                          }
+                          className="bg-[#151c28] border border-amber-500/45 rounded px-2 py-1 text-amber-300 font-mono font-semibold disabled:opacity-70"
+                        >
+                          {BILLIONAIRE_TARGET_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {lang === 'en' ? opt.enLabel : opt.plLabel}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <select
+                          aria-label={t('lobby.domThreshold')}
+                          disabled={!isHost}
+                          value={lobbyState.dominationThreshold ?? DEFAULT_DOMINATION_THRESHOLD}
+                          onChange={(e) =>
+                            multiplayerManager.updateLobbySettings({
+                              dominationThreshold: Number(e.target.value),
+                            })
+                          }
+                          className="bg-[#151c28] border border-[#2d3b52] rounded px-2 py-1 text-amber-300 font-mono font-semibold disabled:opacity-70"
+                        >
+                          {DOMINATION_THRESHOLD_OPTIONS.map((pct) => (
+                            <option key={pct} value={pct}>
+                              {pct}%
+                            </option>
+                          ))}
+                        </select>
                       )}
-                    />
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      disabled={!isHost}
-                      value={lobbyState.victoryMode ?? 'solo'}
-                      onChange={(e) =>
-                        multiplayerManager.updateLobbySettings({
-                          victoryMode: e.target.value as 'solo' | 'coalition',
-                        })
-                      }
-                      className="bg-[#151c28] border border-[#2d3b52] rounded px-2 py-1 text-slate-100 disabled:opacity-70"
-                    >
-                      <option value="solo">{t('setup.victorySolo')}</option>
-                      <option value="coalition">{t('setup.victoryCoalition')}</option>
-                    </select>
-                    <select
-                      aria-label={t('lobby.domThreshold')}
-                      disabled={!isHost}
-                      value={lobbyState.dominationThreshold ?? DEFAULT_DOMINATION_THRESHOLD}
-                      onChange={(e) =>
-                        multiplayerManager.updateLobbySettings({
-                          dominationThreshold: Number(e.target.value),
-                        })
-                      }
-                      className="bg-[#151c28] border border-[#2d3b52] rounded px-2 py-1 text-amber-300 font-mono font-semibold disabled:opacity-70"
-                    >
-                      {DOMINATION_THRESHOLD_OPTIONS.map((pct) => (
-                        <option key={pct} value={pct}>
-                          {pct}%
-                        </option>
-                      ))}
-                    </select>
+                    </div>
                   </div>
+                  {lobbyState.victoryMode === 'billionaire' && (() => {
+                    const activeOpt =
+                      BILLIONAIRE_TARGET_OPTIONS.find(
+                        (opt) => opt.value === (lobbyState.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET)
+                      ) ?? BILLIONAIRE_TARGET_OPTIONS[BILLIONAIRE_TARGET_OPTIONS.length - 1];
+                    return (
+                      <div className="text-[11px] text-amber-200/85 flex items-center gap-1.5">
+                        <span>⏱️</span>
+                        <span>
+                          {t('setup.billionaireTimeHint', {
+                            time: lang === 'en' ? activeOpt.timeHintEn : activeOpt.timeHintPl,
+                          })}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Mutatory */}
@@ -1055,7 +1101,14 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                   {!hostScenarioOk
                     ? t('lobby.scenarioNeedsShop')
                     : allHumansReady
-                      ? t('lobby.startMatch')
+                      ? lobbyState.victoryMode === 'billionaire'
+                        ? t('lobby.startMatchBillionaire', {
+                            target: formatBillionaireTargetLabel(
+                              lobbyState.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET,
+                              lang
+                            ),
+                          })
+                        : t('lobby.startMatch')
                       : t('lobby.waitReady')}
                 </button>
               )}

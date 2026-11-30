@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { formatBillionaireTargetLabel } from '../../config/gameConfig';
 import { getPvPDivisionById } from '../../data/battlePass';
+import { getCapitalRaceProgress, getCapitalRaceTarget } from '../../engine/EconomyEngine';
 import {
   MIN_TICKS_FOR_MATCH_COINS,
   fetchRegisteredMCoinLeaderboard,
@@ -221,7 +223,24 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
             </div>
           ) : tab === 'match' && gameState ? (
             <div className="space-y-2">
-              {matchStandings.map((p, idx) => (
+              {gameState.settings.victoryMode === 'billionaire' && (() => {
+                const target = getCapitalRaceTarget(gameState);
+                const targetLabel = formatBillionaireTargetLabel(target, lang);
+                return (
+                  <div className="px-3 py-2 rounded-lg bg-amber-950/30 border border-amber-500/40 text-xs text-amber-200 flex items-center justify-between gap-2">
+                    <span className="font-semibold">
+                      💰 {lang === 'en' ? 'Billionaire Race Target:' : 'Cel Wyścigu Kapitałowego:'}
+                    </span>
+                    <span className="font-mono font-bold text-amber-300">{targetLabel}</span>
+                  </div>
+                );
+              })()}
+              {matchStandings.map((p, idx) => {
+                const isRace = gameState.settings.victoryMode === 'billionaire';
+                const racePct = isRace
+                  ? getCapitalRaceProgress(p.netWorth, getCapitalRaceTarget(gameState)).pct
+                  : null;
+                return (
                 <div
                   key={p.id}
                   className={`p-3 rounded-lg border flex items-center justify-between gap-2 text-xs ${
@@ -243,14 +262,20 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                     </div>
                   </div>
                   <div className="text-right font-mono">
-                    <div className="text-sm font-bold text-slate-100">{formatMoney(p.netWorth)}</div>
+                    <div className="text-sm font-bold text-slate-100">
+                      {formatMoney(p.netWorth)}
+                      {racePct !== null && (
+                        <span className="ml-1.5 text-[11px] text-amber-300">({racePct}%)</span>
+                      )}
+                    </div>
                     <div className={p.cashFlowPerMin >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
                       {p.cashFlowPerMin >= 0 ? '+' : ''}
                       {formatMoney(p.cashFlowPerMin)}/min
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : loading ? (
             <div className="py-10 text-center text-slate-400 text-sm">{t('lb.loading')}</div>

@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
+import { formatBillionaireTargetLabel } from '../../config/gameConfig';
 import type { AchievementDefinition } from '../../data/achievements';
 import { getArchetypeDefinition } from '../../data/archetypes';
+import { getCapitalRaceTarget } from '../../engine/EconomyEngine';
 import { computeMatchFunAwards } from '../../engine/MatchStatsTracker';
 import type { GameState, Player, PlayerQuestProgress } from '../../engine/types';
 import {
@@ -69,6 +71,9 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
     winningCoalition && winningCoalition.memberIds.includes(currentPlayer.id)
   );
   const isChallengeDone = gameState.challengeCompleted && !winner;
+  const isBillionaireRace = gameState.settings.victoryMode === 'billionaire';
+  const capitalTarget = getCapitalRaceTarget(gameState);
+  const capitalTargetLabel = formatBillionaireTargetLabel(capitalTarget, lang);
   const domThreshold =
     gameState.settings.dominationThreshold ?? gameState.monopolyThreshold ?? 75;
 
@@ -130,7 +135,9 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 md:p-4 overflow-y-auto">
       <div className="w-full max-w-3xl max-h-[94vh] overflow-y-auto rounded-2xl bg-[#111827] border border-amber-400/60 p-5 md:p-6 shadow-2xl space-y-4">
         <div className="text-center space-y-1.5">
-          <div className="text-3xl">{winningCoalition ? '🤝👑' : winner ? '👑' : '⏱️'}</div>
+          <div className="text-3xl">
+            {winningCoalition ? '🤝👑' : isBillionaireRace && winner ? '💰👑' : winner ? '👑' : '⏱️'}
+          </div>
           <h2 className="text-xl md:text-2xl font-extrabold text-white">
             {winningCoalition
               ? isLocalCoalitionWin
@@ -141,13 +148,17 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
                   ? `Match Over — Winning Coalition: [${winningCoalition.tag}] ${winningCoalition.name}`
                   : `Koniec Partii — Zwycięska Koalicja: [${winningCoalition.tag}] ${winningCoalition.name}`
               : winner
-                ? winner.id === currentPlayer.id
-                  ? lang === 'en'
-                    ? 'MARKET DOMINATION ACHIEVED!'
-                    : 'DOMINACJA RYNKOWA OSIĄGNIĘTA!'
-                  : lang === 'en'
-                    ? `Match Over — Winner: ${winner.companyName}`
-                    : `Koniec Partii — Zwycięzca: ${winner.companyName}`
+                ? isBillionaireRace
+                  ? winner.id === currentPlayer.id
+                    ? t('vic.billionaireWinMe')
+                    : t('vic.billionaireWinOther', { company: winner.companyName })
+                  : winner.id === currentPlayer.id
+                    ? lang === 'en'
+                      ? 'MARKET DOMINATION ACHIEVED!'
+                      : 'DOMINACJA RYNKOWA OSIĄGNIĘTA!'
+                    : lang === 'en'
+                      ? `Match Over — Winner: ${winner.companyName}`
+                      : `Koniec Partii — Zwycięzca: ${winner.companyName}`
                 : lang === 'en'
                   ? 'Challenge Completed!'
                   : 'Wyzwanie Zakończone!'}
@@ -158,20 +169,31 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
                 ? 'Your net worth score and dominant strategy have been recorded in your Profile and Leaderboards!'
                 : 'Twój wynik wyceny netto oraz wypracowana strategia zostały zapisane w Twoim Profilu i Tabeli Wyników!')}
           </p>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0b0f17] border border-amber-500/35 text-[11px] font-mono text-amber-300">
-            <span>
-              🎯 {lang === 'en' ? 'Domination threshold this match:' : 'Próg dominacji w tym meczu:'} {domThreshold}%
-            </span>
-            <span>·</span>
-            <span>
-              {gameState.settings.victoryMode === 'coalition'
-                ? lang === 'en'
-                  ? '🤝 Coalition Domination'
-                  : '🤝 Dominacja Koalicji'
-                : lang === 'en'
-                  ? '👑 Solo Domination'
-                  : '👑 Dominacja Solowa'}
-            </span>
+          <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3 py-1 rounded-full bg-[#0b0f17] border border-amber-500/35 text-[11px] font-mono text-amber-300">
+            {isBillionaireRace ? (
+              <>
+                <span>{t('vic.billionaireBadge', { target: capitalTargetLabel })}</span>
+                <span>·</span>
+                <span>{t('vic.victoryBillionaireTag')}</span>
+              </>
+            ) : (
+              <>
+                <span>
+                  🎯 {lang === 'en' ? 'Domination threshold this match:' : 'Próg dominacji w tym meczu:'}{' '}
+                  {domThreshold}%
+                </span>
+                <span>·</span>
+                <span>
+                  {gameState.settings.victoryMode === 'coalition'
+                    ? lang === 'en'
+                      ? '🤝 Coalition Domination'
+                      : '🤝 Dominacja Koalicji'
+                    : lang === 'en'
+                      ? '👑 Solo Domination'
+                      : '👑 Dominacja Solowa'}
+                </span>
+              </>
+            )}
           </div>
         </div>
 

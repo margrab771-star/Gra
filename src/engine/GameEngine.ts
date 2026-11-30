@@ -1,10 +1,12 @@
 import {
   AI_STRATEGY_LABELS,
   CORPORATION_LEVELS,
+  DEFAULT_BILLIONAIRE_TARGET,
   DEFAULT_MUTATORS,
   DIFFICULTY_PRESETS,
   GAME_CONFIG,
   PLAYER_COLORS,
+  formatBillionaireTargetLabel,
 } from '../config/gameConfig';
 import { getArchetypeDefinition } from '../data/archetypes';
 import { BUILDING_DEFINITIONS } from '../data/buildings';
@@ -64,6 +66,7 @@ import {
   calculateCoalitionNetWorthSum,
   calculatePlayerNetWorth,
   createInitialMarketCycles,
+  getCapitalRaceTarget,
   getCoalitionDominanceScore,
   getOverallDominanceScore,
   getPlayerEntrepreneurModifiers,
@@ -337,9 +340,10 @@ export function initializeMultiplayerGame(lobby: LobbyState, localPlayerId: stri
     mapSize: lobby.mapSize,
     challengeDurationSeconds: isFast ? GAME_CONFIG.mpFastDurationSeconds : 0,
     economyMultiplier: isFast ? 2.4 : 1.0,
-    disastersEnabled: lobby.disastersEnabled ?? true,
+    disastersEnabled: lobby.disastersEnabled ?? false,
     victoryMode: lobby.victoryMode ?? 'solo',
     dominationThreshold: lobby.dominationThreshold ?? 75,
+    netWorthTarget: lobby.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET,
     difficultyPreset: diffPreset,
     scenarioId: lobby.scenarioId ?? 'sandbox',
     mutators: lobby.mutators ? { ...lobby.mutators } : { ...DEFAULT_MUTATORS },
@@ -543,10 +547,13 @@ function createBaseGameState(settings: GameSettings, players: Player[], currentP
   });
   const resourcePrices = createInitialResourcePrices();
   const domThreshold = settings.dominationThreshold ?? 75;
+  const netWorthTarget = settings.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET;
   const normalizedSettings: GameSettings = {
     ...settings,
     economyMultiplier: settings.economyMultiplier ?? 1,
+    disastersEnabled: settings.disastersEnabled ?? false,
     dominationThreshold: domThreshold,
+    netWorthTarget,
   };
 
   const state: GameState = {
@@ -1028,6 +1035,28 @@ function checkVictoryConditions(state: GameState): void {
       : `${survivor.companyName} przetrwała kryzys i została jedyną aktywną korporacją na rynku!`;
     if (state.settings.mode === 'mp_fast' || state.settings.mode === 'mp_long') {
       state.phase = 'GameOver';
+    }
+    return;
+  }
+
+  if (state.settings.victoryMode === 'billionaire') {
+    const targetNetWorth = getCapitalRaceTarget(state);
+    const contenders = activePlayers
+      .filter((p) => p.netWorth >= targetNetWorth)
+      .sort((a, b) => b.netWorth - a.netWorth);
+    if (contenders.length > 0) {
+      const winner = contenders[0];
+      state.winningCoalitionId = null;
+      state.winnerId = winner.id;
+      state.challengeCompleted = true;
+      state.speed = 0;
+      const targetLabel = formatBillionaireTargetLabel(targetNetWorth, en ? 'en' : 'pl');
+      state.victoryReason = en
+        ? `${winner.companyName} was the first corporation to exceed ${targetLabel} net worth (${formatMoney(winner.netWorth, 'en')})!`
+        : `${winner.companyName} jako pierwsza przekroczyła ${targetLabel} wyceny netto (${formatMoney(winner.netWorth, 'pl')})!`;
+      if (state.settings.mode === 'mp_fast' || state.settings.mode === 'mp_long') {
+        state.phase = 'GameOver';
+      }
     }
     return;
   }
@@ -1959,9 +1988,10 @@ export function migrateGameStateInPlace(state: GameState): void {
   state.blastEffects = state.blastEffects ?? [];
   state.chatMessages = state.chatMessages ?? [];
   state.networkRevision = state.networkRevision ?? 1;
-  state.settings.disastersEnabled = state.settings.disastersEnabled ?? true;
+  state.settings.disastersEnabled = state.settings.disastersEnabled ?? false;
   state.settings.victoryMode = state.settings.victoryMode ?? 'solo';
   state.settings.dominationThreshold = state.settings.dominationThreshold ?? 75;
+  state.settings.netWorthTarget = state.settings.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET;
   state.monopolyThreshold = state.settings.dominationThreshold;
   state.settings.difficultyPreset = state.settings.difficultyPreset ?? 'standard';
   state.settings.scenarioId = state.settings.scenarioId ?? 'sandbox';

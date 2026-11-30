@@ -1,9 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { BUILDING_CATEGORIES, GAME_CONFIG, TOLL_RATE_CONFIG } from '../../config/gameConfig';
+import {
+  BUILDING_CATEGORIES,
+  GAME_CONFIG,
+  TOLL_RATE_CONFIG,
+  formatBillionaireTargetLabel,
+} from '../../config/gameConfig';
 import { RESOURCE_DEFINITIONS, TRADEABLE_RESOURCE_LIST } from '../../data/resources';
 import { computePlayerUtilityAndResourceBalance } from '../../engine/BalanceSystem';
 import {
   calculateMonopolyShares,
+  getCapitalRaceProgress,
+  getCapitalRaceTarget,
   getOverallDominanceScore,
   getResourcePrice,
 } from '../../engine/EconomyEngine';
@@ -100,6 +107,10 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
   const dominance = getOverallDominanceScore(gameState, currentPlayer.id);
   const domThreshold =
     gameState.settings.dominationThreshold ?? gameState.monopolyThreshold ?? 75;
+  const isBillionaireRace = gameState.settings.victoryMode === 'billionaire';
+  const capitalTarget = getCapitalRaceTarget(gameState);
+  const capitalProgress = getCapitalRaceProgress(currentPlayer.netWorth, capitalTarget);
+  const capitalTargetLabel = formatBillionaireTargetLabel(capitalTarget, lang);
 
   const revEntries = Object.entries(currentPlayer.lastTickRevenueByCategory);
   const costEntries = Object.entries(currentPlayer.lastTickCostsByCategory);
@@ -887,45 +898,87 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
 
             return (
               <div className="space-y-4">
-                <div className="p-4 rounded-lg bg-[#0b0f17] border border-amber-500/40">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-semibold text-slate-100 text-sm">
+                {isBillionaireRace ? (
+                  <div className="p-4 rounded-lg bg-[#0b0f17] border border-amber-500/45">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                      <span className="font-semibold text-slate-100 text-sm">
+                        {lang === 'en'
+                          ? `Billionaire Race — Net Worth Target (${capitalTargetLabel})`
+                          : `Wyścig po Miliard — Cel Wyceny Netto (${capitalTargetLabel})`}
+                      </span>
+                      <span className="font-mono text-base sm:text-lg font-bold text-amber-300">
+                        {formatCompactMoney(currentPlayer.netWorth)} / {capitalTargetLabel} ({capitalProgress.pct}%)
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mb-2">
                       {lang === 'en'
-                        ? `Global Market Domination Index (Target: ${domThreshold}%)`
-                        : `Globalny Wskaźnik Dominacji Rynkowej (Cel Monopolu: ${domThreshold}%)`}
-                    </span>
-                    <span className="font-mono text-lg font-bold text-amber-300">{dominance}% / {domThreshold}%</span>
+                        ? 'First corporation whose Net Worth (cash + plots, buildings, stockpile & shares) reaches the target wins immediately.'
+                        : 'Pierwsza korporacja, której Wycena Netto (gotówka + działki, budynki, zapasy i akcje) osiągnie cel, wygrywa natychmiast.'}
+                    </p>
+                    <div className="h-3 rounded-full bg-slate-800 overflow-hidden relative">
+                      <div
+                        className="h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-yellow-300 transition-all duration-300"
+                        style={{ width: `${capitalProgress.pct}%` }}
+                      />
+                    </div>
                   </div>
-                  <p className="text-[11px] text-slate-400 mb-2">
-                    {lang === 'en'
-                      ? 'Measures combined global share across all sectors, production value, revenue, net worth, and industry breadth.'
-                      : 'Łączny udział globalny w produkcji wszystkich sektorów, wartości wyjściowej, przychodach, majątku i dywersyfikacji branż.'}
-                  </p>
-                  <div className="h-3 rounded-full bg-slate-800 overflow-hidden relative">
-                    <div
-                      className="h-full bg-gradient-to-r from-sky-500 via-emerald-400 to-amber-400 transition-all duration-300"
-                      style={{ width: `${dominance}%` }}
-                    />
-                    <div
-                      className="absolute top-0 bottom-0 w-0.5 bg-amber-300/80"
-                      style={{ left: `${domThreshold}%` }}
-                    />
+                ) : (
+                  <div className="p-4 rounded-lg bg-[#0b0f17] border border-amber-500/40">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="font-semibold text-slate-100 text-sm">
+                        {lang === 'en'
+                          ? `Global Market Domination Index (Target: ${domThreshold}%)`
+                          : `Globalny Wskaźnik Dominacji Rynkowej (Cel Monopolu: ${domThreshold}%)`}
+                      </span>
+                      <span className="font-mono text-lg font-bold text-amber-300">{dominance}% / {domThreshold}%</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mb-2">
+                      {lang === 'en'
+                        ? 'Measures combined global share across all sectors, production value, revenue, net worth, and industry breadth.'
+                        : 'Łączny udział globalny w produkcji wszystkich sektorów, wartości wyjściowej, przychodach, majątku i dywersyfikacji branż.'}
+                    </p>
+                    <div className="h-3 rounded-full bg-slate-800 overflow-hidden relative">
+                      <div
+                        className="h-full bg-gradient-to-r from-sky-500 via-emerald-400 to-amber-400 transition-all duration-300"
+                        style={{ width: `${dominance}%` }}
+                      />
+                      <div
+                        className="absolute top-0 bottom-0 w-0.5 bg-amber-300/80"
+                        style={{ left: `${domThreshold}%` }}
+                      />
+                    </div>
                   </div>
-                </div>
+                )}
 
-                {/* Ranking Dominacji Graczy */}
+                {/* Ranking Dominacji / Wyścigu Graczy */}
                 <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-2">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
                     <span>
-                      {lang === 'en' ? '🏆 Global Dominance Standings' : '🏆 Ranking Dominacji Graczy'}
+                      {isBillionaireRace
+                        ? lang === 'en'
+                          ? '💰 Billionaire Race Standings'
+                          : '💰 Ranking Wyścigu po Miliard'
+                        : lang === 'en'
+                          ? '🏆 Global Dominance Standings'
+                          : '🏆 Ranking Dominacji Graczy'}
                     </span>
                     <span className="text-[11px] font-normal text-slate-400">
-                      {lang === 'en' ? `Target: ${domThreshold}%` : `Próg wygranej: ${domThreshold}%`}
+                      {isBillionaireRace
+                        ? lang === 'en'
+                          ? `Target: ${capitalTargetLabel}`
+                          : `Cel: ${capitalTargetLabel}`
+                        : lang === 'en'
+                          ? `Target: ${domThreshold}%`
+                          : `Próg wygranej: ${domThreshold}%`}
                     </span>
                   </div>
                   <div className="space-y-1.5">
-                    {globalRanking.map(({ player: rp, score }, idx) => {
+                    {(isBillionaireRace
+                      ? [...globalRanking].sort((a, b) => b.player.netWorth - a.player.netWorth)
+                      : globalRanking
+                    ).map(({ player: rp, score }, idx) => {
                       const isSelf = rp.id === currentPlayer.id;
+                      const rpCapPct = getCapitalRaceProgress(rp.netWorth, capitalTarget).pct;
                       return (
                         <div key={rp.id} className="space-y-1">
                           <div className="flex items-center justify-between text-xs">
@@ -957,12 +1010,19 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                                 </span>
                               )}
                             </div>
-                            <span className="font-mono font-bold text-slate-100 shrink-0">{score}%</span>
+                            <span className="font-mono font-bold text-slate-100 shrink-0">
+                              {isBillionaireRace
+                                ? `${formatCompactMoney(rp.netWorth)} (${rpCapPct}%)`
+                                : `${score}%`}
+                            </span>
                           </div>
                           <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
                             <div
                               className="h-full transition-all duration-300"
-                              style={{ width: `${score}%`, backgroundColor: rp.color }}
+                              style={{
+                                width: `${isBillionaireRace ? rpCapPct : score}%`,
+                                backgroundColor: rp.color,
+                              }}
                             />
                           </div>
                         </div>

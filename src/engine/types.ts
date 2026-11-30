@@ -1409,6 +1409,8 @@ export interface GameTime {
 
 export type DominationThreshold = 65 | 70 | 75 | 80 | 85 | 90 | 95;
 
+export type VictoryMode = 'solo' | 'coalition' | 'billionaire';
+
 export interface GameSettings {
   mode: GameMode;
   playerCount: number;
@@ -1417,8 +1419,9 @@ export interface GameSettings {
   challengeDurationSeconds: number;
   economyMultiplier: number;
   disastersEnabled?: boolean;
-  victoryMode?: 'solo' | 'coalition';
+  victoryMode?: VictoryMode;
   dominationThreshold?: number;
+  netWorthTarget?: number;
   difficultyPreset?: DifficultyPreset;
   scenarioId?: ScenarioId;
   mutators?: MutatorFlags;
@@ -1537,8 +1540,9 @@ export interface LobbyState {
   players: LobbyPlayer[];
   gameStarted: boolean;
   disastersEnabled: boolean;
-  victoryMode: 'solo' | 'coalition';
+  victoryMode: VictoryMode;
   dominationThreshold?: number;
+  netWorthTarget?: number;
   difficultyPreset?: DifficultyPreset;
   scenarioId?: ScenarioId;
   mutators?: MutatorFlags;

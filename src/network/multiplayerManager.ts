@@ -1,6 +1,11 @@
 import Peer from 'peerjs';
 import type { DataConnection, PeerOptions } from 'peerjs';
-import { AI_STRATEGY_LABELS, DEFAULT_MUTATORS, PLAYER_COLORS } from '../config/gameConfig';
+import {
+  AI_STRATEGY_LABELS,
+  DEFAULT_BILLIONAIRE_TARGET,
+  DEFAULT_MUTATORS,
+  PLAYER_COLORS,
+} from '../config/gameConfig';
 import { computeRewardMultiplier } from '../data/shopCatalog';
 import { getCurrentLanguage } from '../i18n';
 import type {
@@ -14,6 +19,7 @@ import type {
   Plot,
   PvPDivisionId,
   ScenarioId,
+  VictoryMode,
 } from '../engine/types';
 import {
   PUBLIC_LOBBY_HEARTBEAT_MS,
@@ -52,6 +58,8 @@ export interface GameOverVictoryPayload {
   winnerId: string | null;
   winningCoalitionId: string | null;
   victoryReason: string | null;
+  victoryMode?: VictoryMode;
+  netWorthTarget?: number;
   challengeCompleted: boolean;
   challengeTimeRemaining: number;
   players: GameState['players'];
@@ -602,12 +610,14 @@ export function sanitizeStateForNetwork(state: GameState): GameState {
 
   const cleanedPlots = state.plots.map(stripLegacySseFromPlot);
   const domThresh = state.settings?.dominationThreshold ?? state.monopolyThreshold ?? 75;
+  const netTarget = state.settings?.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET;
 
   const trimmed: GameState = {
     ...state,
     settings: {
       ...state.settings,
       dominationThreshold: domThresh,
+      netWorthTarget: netTarget,
     },
     monopolyThreshold: domThresh,
     plots: cleanedPlots,
@@ -1120,9 +1130,10 @@ export class MultiplayerManager {
       mapSize: 24,
       aiDifficulty: 2,
       maxPlayers: 8,
-      disastersEnabled: true,
+      disastersEnabled: false,
       victoryMode: 'solo',
       dominationThreshold: 75,
+      netWorthTarget: DEFAULT_BILLIONAIRE_TARGET,
       difficultyPreset: 'standard',
       scenarioId: 'sandbox',
       mutators: { ...DEFAULT_MUTATORS },
@@ -1514,7 +1525,9 @@ export class MultiplayerManager {
         this.localPlayerId = msg.assignedPlayerId;
         const normalizedLobby: LobbyState = {
           ...msg.lobby,
+          disastersEnabled: msg.lobby.disastersEnabled ?? false,
           dominationThreshold: msg.lobby.dominationThreshold ?? 75,
+          netWorthTarget: msg.lobby.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET,
         };
         this.lobby = normalizedLobby;
         this.startHeartbeat();
@@ -2164,7 +2177,9 @@ export class MultiplayerManager {
     if (msg.kind === 'lobby_update') {
       const normalizedLobby: LobbyState = {
         ...msg.lobby,
+        disastersEnabled: msg.lobby.disastersEnabled ?? false,
         dominationThreshold: msg.lobby.dominationThreshold ?? 75,
+        netWorthTarget: msg.lobby.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET,
       };
       this.lobby = normalizedLobby;
       this.callbacks.onLobbyChange?.(normalizedLobby);
@@ -2179,7 +2194,9 @@ export class MultiplayerManager {
       this.lastStartTimestamp = msg.startedAt;
       this.lobby = {
         ...msg.lobby,
+        disastersEnabled: msg.lobby.disastersEnabled ?? false,
         dominationThreshold: msg.lobby.dominationThreshold ?? 75,
+        netWorthTarget: msg.lobby.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET,
         gameStarted: true,
       };
       this.callbacks.onLobbyChange?.(this.lobby);
@@ -2192,6 +2209,11 @@ export class MultiplayerManager {
       if (base) {
         const mergedVictoryState: GameState = {
           ...base,
+          settings: {
+            ...base.settings,
+            victoryMode: msg.victoryState.victoryMode ?? base.settings.victoryMode,
+            netWorthTarget: msg.victoryState.netWorthTarget ?? base.settings.netWorthTarget,
+          },
           phase: msg.victoryState.phase,
           speed: 0,
           winnerId: msg.victoryState.winnerId,
@@ -2288,6 +2310,7 @@ export class MultiplayerManager {
         | 'disastersEnabled'
         | 'victoryMode'
         | 'dominationThreshold'
+        | 'netWorthTarget'
         | 'difficultyPreset'
         | 'scenarioId'
         | 'mutators'
@@ -2546,6 +2569,8 @@ export class MultiplayerManager {
       winnerId: state.winnerId,
       winningCoalitionId: state.winningCoalitionId ?? null,
       victoryReason: state.victoryReason,
+      victoryMode: state.settings.victoryMode,
+      netWorthTarget: state.settings.netWorthTarget,
       challengeCompleted: state.challengeCompleted,
       challengeTimeRemaining: state.challengeTimeRemaining,
       players: state.players.map((pl) => ({
@@ -2683,7 +2708,9 @@ export class MultiplayerManager {
       aiDifficulty: this.lobby.aiDifficulty,
       aiCount: this.lobby.players.filter((p) => p.isAI).length,
       mutators: this.lobby.mutators,
+      victoryMode: this.lobby.victoryMode,
       dominationThreshold: this.lobby.dominationThreshold,
+      netWorthTarget: this.lobby.netWorthTarget,
     });
     this.publishedRoomCode = this.lobby.roomCode;
     void publishOrHeartbeatPublicLobby({

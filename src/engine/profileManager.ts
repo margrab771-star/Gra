@@ -1040,7 +1040,9 @@ export function recordCompletedMatchToProfile(
     aiDifficulty: state.settings.aiDifficulty,
     aiCount: state.players.filter((p) => p.isAI).length,
     mutators: state.settings.mutators,
+    victoryMode: state.settings.victoryMode,
     dominationThreshold: state.settings.dominationThreshold,
+    netWorthTarget: state.settings.netWorthTarget,
   });
 
   const eligibleForMatchRewards =

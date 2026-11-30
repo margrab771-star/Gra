@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  BILLIONAIRE_TARGET_OPTIONS,
+  DEFAULT_BILLIONAIRE_TARGET,
   DEFAULT_DOMINATION_THRESHOLD,
   DEFAULT_MUTATORS,
   DIFFICULTY_LABELS,
@@ -9,6 +11,7 @@ import {
   MAP_SIZES,
   PLAYER_COLORS,
   SCENARIO_DEFINITIONS,
+  formatBillionaireTargetLabel,
 } from '../../config/gameConfig';
 import {
   getAiDifficultyTooltip,
@@ -45,6 +48,7 @@ import type {
   MutatorFlags,
   ScenarioId,
   UserAccountProfile,
+  VictoryMode,
 } from '../../engine/types';
 import { DarkToggle } from '../HUD/DarkControls';
 import { InfoTooltip } from '../HUD/InfoTooltip';
@@ -88,11 +92,12 @@ export const GameSetup: React.FC<GameSetupProps> = ({
   const [playerCount, setPlayerCount] = useState(4);
   const [aiDifficulty, setAiDifficulty] = useState(2);
   const [mapSize, setMapSize] = useState(24);
-  const [disastersEnabled, setDisastersEnabled] = useState(true);
-  const [victoryMode, setVictoryMode] = useState<'solo' | 'coalition'>('solo');
+  const [disastersEnabled, setDisastersEnabled] = useState(false);
+  const [victoryMode, setVictoryMode] = useState<VictoryMode>('solo');
   const [dominationThreshold, setDominationThreshold] = useState<number>(
     DEFAULT_DOMINATION_THRESHOLD
   );
+  const [netWorthTarget, setNetWorthTarget] = useState<number>(DEFAULT_BILLIONAIRE_TARGET);
   const [withTutorial, setWithTutorial] = useState(false);
 
   const MUTATOR_META: { key: keyof MutatorFlags; label: string; desc: string; featured?: boolean }[] =
@@ -181,7 +186,9 @@ export const GameSetup: React.FC<GameSetupProps> = ({
     aiDifficulty,
     aiCount: Math.max(0, playerCount - 1),
     mutators,
+    victoryMode,
     dominationThreshold,
+    netWorthTarget,
   });
   const activeMutatorCount = Object.values(mutators).filter(Boolean).length;
 
@@ -198,6 +205,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
       disastersEnabled,
       victoryMode,
       dominationThreshold,
+      netWorthTarget,
       difficultyPreset,
       scenarioId,
       mutators,
@@ -271,7 +279,9 @@ export const GameSetup: React.FC<GameSetupProps> = ({
           >
             <span className="font-bold text-sm md:text-base">{t('setup.step3')}</span>
             <span className="px-2 py-0.5 rounded bg-[#0b0f17] border border-[#243044] text-xs font-mono text-amber-300 shrink-0">
-              {dominationThreshold}%
+              {victoryMode === 'billionaire'
+                ? `💰 ${formatBillionaireTargetLabel(netWorthTarget, lang)}`
+                : `${dominationThreshold}%`}
               {activeMutatorCount > 0 ? ` · +${activeMutatorCount}` : ''}
             </span>
           </button>
@@ -596,31 +606,64 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm md:text-base font-bold text-slate-200 flex items-center gap-2">
                       <span>{t('setup.victoryCond')}</span>
-                      <InfoTooltip {...getVictoryTooltip(victoryMode, dominationThreshold)} />
+                      <InfoTooltip
+                        {...getVictoryTooltip(victoryMode, dominationThreshold, netWorthTarget)}
+                      />
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">
                     <select
                       value={victoryMode}
-                      onChange={(e) => setVictoryMode(e.target.value as 'solo' | 'coalition')}
+                      onChange={(e) => setVictoryMode(e.target.value as VictoryMode)}
                       className="flex-1 min-w-[190px] bg-[#151c28] border border-[#2d3b52] rounded-xl px-3.5 py-2.5 text-sm md:text-base text-slate-100"
                     >
                       <option value="solo">{t('setup.victorySolo')}</option>
                       <option value="coalition">{t('setup.victoryCoalition')}</option>
+                      <option value="billionaire">{t('setup.victoryBillionaire')}</option>
                     </select>
-                    <select
-                      aria-label={t('setup.threshold')}
-                      value={dominationThreshold}
-                      onChange={(e) => setDominationThreshold(Number(e.target.value))}
-                      className="bg-[#151c28] border border-[#2d3b52] rounded-xl px-3.5 py-2.5 text-amber-300 font-mono font-bold text-sm md:text-base"
-                    >
-                      {DOMINATION_THRESHOLD_OPTIONS.map((pct) => (
-                        <option key={pct} value={pct}>
-                          {pct}%
-                        </option>
-                      ))}
-                    </select>
+                    {victoryMode === 'billionaire' ? (
+                      <select
+                        aria-label={t('setup.netWorthTarget')}
+                        value={netWorthTarget}
+                        onChange={(e) => setNetWorthTarget(Number(e.target.value))}
+                        className="bg-[#151c28] border border-amber-500/45 rounded-xl px-3.5 py-2.5 text-amber-300 font-mono font-bold text-sm md:text-base"
+                      >
+                        {BILLIONAIRE_TARGET_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {lang === 'en' ? opt.enLabel : opt.plLabel}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <select
+                        aria-label={t('setup.threshold')}
+                        value={dominationThreshold}
+                        onChange={(e) => setDominationThreshold(Number(e.target.value))}
+                        className="bg-[#151c28] border border-[#2d3b52] rounded-xl px-3.5 py-2.5 text-amber-300 font-mono font-bold text-sm md:text-base"
+                      >
+                        {DOMINATION_THRESHOLD_OPTIONS.map((pct) => (
+                          <option key={pct} value={pct}>
+                            {pct}%
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
+                  {victoryMode === 'billionaire' && (() => {
+                    const activeOpt =
+                      BILLIONAIRE_TARGET_OPTIONS.find((opt) => opt.value === netWorthTarget) ??
+                      BILLIONAIRE_TARGET_OPTIONS[BILLIONAIRE_TARGET_OPTIONS.length - 1];
+                    return (
+                      <div className="text-xs text-amber-200/85 flex items-center gap-1.5 pt-0.5">
+                        <span>⏱️</span>
+                        <span>
+                          {t('setup.billionaireTimeHint', {
+                            time: lang === 'en' ? activeOpt.timeHintEn : activeOpt.timeHintPl,
+                          })}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="p-4 rounded-xl bg-[#0b0f17] border border-[#243044] space-y-3 flex flex-col justify-center">

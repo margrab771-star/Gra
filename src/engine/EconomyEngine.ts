@@ -866,6 +866,23 @@ export function getCoalitionDominanceScore(state: GameState, memberIds: string[]
   return computeGroupDominanceScore(state, activeSet);
 }
 
+export function getCapitalRaceTarget(state: Pick<GameState, 'settings'>): number {
+  const target = state.settings?.netWorthTarget;
+  return typeof target === 'number' && Number.isFinite(target) && target > 0
+    ? target
+    : 1_000_000_000;
+}
+
+export function getCapitalRaceProgress(
+  netWorth: number,
+  targetNetWorth: number
+): { current: number; target: number; pct: number } {
+  const safeTarget = Math.max(1, targetNetWorth);
+  const current = Math.max(0, netWorth);
+  const pct = Math.max(0, Math.min(100, Math.round((current / safeTarget) * 100)));
+  return { current, target: safeTarget, pct };
+}
+
 export function takeBankLoan(
   state: GameState,
   player: Player,
