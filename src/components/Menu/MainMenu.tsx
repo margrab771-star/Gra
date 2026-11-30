@@ -19,6 +19,7 @@ import type {
   UserAccountProfile,
 } from '../../engine/types';
 import { formatCompactMoney, formatTimeRemaining } from '../../utils/formatters';
+import { AudioControl } from '../HUD/AudioControl';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 import { MCoinIcon } from '../HUD/MCoinIcon';
 
@@ -128,12 +129,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       </svg>
 
       <div className="relative z-10 w-full max-w-[1280px] mx-auto px-0.5 sm:px-2 space-y-2.5 sm:space-y-3.5 2xl:space-y-5 my-auto">
-        {/* Pasek górny z przełącznikiem PL | EN */}
+        {/* Pasek górny z przełącznikiem PL | EN oraz sterowaniem muzyką */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] sm:text-xs 2xl:text-sm font-mono uppercase tracking-wider">
             ● {t('menu.liveBadge')}
           </div>
-          <LanguageSwitcher />
+          <div className="flex items-center gap-2">
+            <AudioControl />
+            <LanguageSwitcher />
+          </div>
         </div>
 
         {/* Szeroki 2-kolumnowy Dashboard Desktopowy (1 kolumna poniżej 1024px) */}

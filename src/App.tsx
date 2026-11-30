@@ -35,6 +35,7 @@ import { useResponsive } from './hooks/useResponsive';
 import { BUILDINGS_EN } from './i18n/buildingsEn';
 import { useI18n } from './i18n/useI18n';
 import { getLocalPlayer, useGameStore } from './store/gameStore';
+import { audioManager } from './utils/audioManager';
 import { normalizeInitialHashIfEmpty, parseHashRoute } from './utils/hashRouter';
 
 export function App() {
@@ -95,6 +96,7 @@ export function App() {
     document.title = GAME_CONFIG.title;
     normalizeInitialHashIfEmpty();
     useGameStore.getState().initNetworkListeners();
+    audioManager.init();
 
     const syncFromHash = () => {
       const route = parseHashRoute(window.location.hash, window.location.search);

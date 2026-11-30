@@ -645,6 +645,14 @@ export const pl = {
   'guide.footerMenu': 'Dostępny w każdej chwili z Menu, Lobby i górnego paska HUD',
   'guide.noResults': 'Brak rozdziałów pasujących do wyszukiwanej frazy.',
   'guide.clearSearch': 'Wyczyść filtr',
+
+  // Background Soundtrack Audio Control
+  'audio.soundtrack': 'Muzyka w tle',
+  'audio.mute': 'Wycisz muzykę',
+  'audio.unmute': 'Włącz muzykę',
+  'audio.volume': 'Głośność muzyki',
+  'audio.mutedState': 'Wyciszona',
+  'audio.adjustVolume': 'Reguluj głośność',
 } as const;
 
 export type TranslationKey = keyof typeof pl;

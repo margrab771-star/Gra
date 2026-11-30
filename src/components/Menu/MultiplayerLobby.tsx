@@ -83,6 +83,7 @@ import type {
   P2PReadinessReport,
 } from '../../network/multiplayerManager';
 import type { MpModeView } from '../../utils/hashRouter';
+import { AudioControl } from '../HUD/AudioControl';
 import { DarkToggle } from '../HUD/DarkControls';
 import { InfoTooltip } from '../HUD/InfoTooltip';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
@@ -512,6 +513,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <AudioControl compact />
               <LanguageSwitcher compact />
               {onOpenShop && (
                 <button
@@ -1142,6 +1144,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             <p className="text-[11px] sm:text-xs 2xl:text-sm text-slate-400">{t('lobby.subtitle')}</p>
           </div>
           <div className="flex items-center gap-2">
+            <AudioControl compact />
             <LanguageSwitcher compact />
             {onOpenTutorial && (
               <button

@@ -647,4 +647,12 @@ export const en: Record<TranslationKey, string> = {
   'guide.footerMenu': 'Available anytime from Main Menu, Lobby, and Top HUD Bar',
   'guide.noResults': 'No chapters match your search filter.',
   'guide.clearSearch': 'Reset search',
+
+  // Background Soundtrack Audio Control
+  'audio.soundtrack': 'Background Music',
+  'audio.mute': 'Mute soundtrack',
+  'audio.unmute': 'Unmute soundtrack',
+  'audio.volume': 'Music volume',
+  'audio.mutedState': 'Muted',
+  'audio.adjustVolume': 'Adjust volume',
 };

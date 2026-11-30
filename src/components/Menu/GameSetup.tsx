@@ -50,6 +50,7 @@ import type {
   UserAccountProfile,
   VictoryMode,
 } from '../../engine/types';
+import { AudioControl } from '../HUD/AudioControl';
 import { DarkToggle } from '../HUD/DarkControls';
 import { InfoTooltip } from '../HUD/InfoTooltip';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
@@ -225,6 +226,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
             <p className="text-[11px] sm:text-xs 2xl:text-sm text-slate-400">{t('setup.subtitle')}</p>
           </div>
           <div className="flex items-center gap-2">
+            <AudioControl compact />
             <LanguageSwitcher compact />
             <button
               type="button"
