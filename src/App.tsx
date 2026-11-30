@@ -35,7 +35,7 @@ import { useResponsive } from './hooks/useResponsive';
 import { BUILDINGS_EN } from './i18n/buildingsEn';
 import { useI18n } from './i18n/useI18n';
 import { getLocalPlayer, useGameStore } from './store/gameStore';
-import { audioManager } from './utils/audioManager';
+import { lobbyAudio } from './utils/lobbyAudio';
 import { normalizeInitialHashIfEmpty, parseHashRoute } from './utils/hashRouter';
 
 export function App() {
@@ -96,7 +96,6 @@ export function App() {
     document.title = GAME_CONFIG.title;
     normalizeInitialHashIfEmpty();
     useGameStore.getState().initNetworkListeners();
-    audioManager.init();
 
     const syncFromHash = () => {
       const route = parseHashRoute(window.location.hash, window.location.search);
@@ -108,8 +107,18 @@ export function App() {
     return () => {
       window.removeEventListener('hashchange', syncFromHash);
       window.removeEventListener('popstate', syncFromHash);
+      lobbyAudio.setScopeActive(false);
     };
   }, []);
+
+  const isLobbyMusicScreen =
+    phase === 'MainMenu' ||
+    phase === 'Setup' ||
+    (phase === 'Lobby' && !lobbyState?.gameStarted);
+
+  useEffect(() => {
+    lobbyAudio.setScopeActive(isLobbyMusicScreen);
+  }, [isLobbyMusicScreen]);
 
   // Niezawodny autozapis co 15 s + beforeunload / visibilitychange (Single Player)
   useEffect(() => {

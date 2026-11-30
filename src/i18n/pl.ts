@@ -646,12 +646,12 @@ export const pl = {
   'guide.noResults': 'Brak rozdziałów pasujących do wyszukiwanej frazy.',
   'guide.clearSearch': 'Wyczyść filtr',
 
-  // Background Soundtrack Audio Control
-  'audio.soundtrack': 'Muzyka w tle',
-  'audio.mute': 'Wycisz muzykę',
+  // Lobby Background Music Control
+  'audio.soundtrack': 'Muzyka w lobby',
+  'audio.mute': 'Wyłącz muzykę',
   'audio.unmute': 'Włącz muzykę',
-  'audio.volume': 'Głośność muzyki',
-  'audio.mutedState': 'Wyciszona',
+  'audio.volume': 'Głośność muzyki w lobby',
+  'audio.mutedState': 'Wyłączona',
   'audio.adjustVolume': 'Reguluj głośność',
 } as const;
 
