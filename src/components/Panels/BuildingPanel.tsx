@@ -18,7 +18,7 @@ import {
   isPlotBuildingVisibleToViewer,
 } from '../../engine/PlotSystem';
 import { evaluateNonFinancialRequirements } from '../../engine/RequirementsSystem';
-import { hasExternalMarketAccess } from '../../engine/TransportSystem';
+import { getPlotRoadAccessDetail, hasExternalMarketAccess, isRoadExemptBuilding } from '../../engine/TransportSystem';
 import type { Building, BuildingTechNode, BuildingType, EmergencyServiceKind, GameState, Player, Plot, ResourceType } from '../../engine/types';
 import { BUILDINGS_EN, translateBuildingTechNode } from '../../i18n/buildingsEn';
 import {
@@ -325,7 +325,11 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
             </div>
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            {isMine && !building.destroyedRuins && (onStartCloneBlueprint || onCloneBuilding) && (
+            {isMine &&
+              !building.destroyedRuins &&
+              (gameState.settings.scenarioId === 'missile_warfare' ||
+                (building.type !== 'missileSilo' && building.type !== 'antiMissileShield')) &&
+              (onStartCloneBlueprint || onCloneBuilding) && (
               <button
                 type="button"
                 onClick={() =>
@@ -349,16 +353,34 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
           </div>
         </div>
 
-        {/* Czerwony baner twardej blokady przy braku drogi */}
+        {/* Czerwony baner twardej blokady przy braku lub izolacji drogi */}
         {!building.destroyedRuins &&
-          building.type !== 'corporateHQ' &&
-          building.type !== 'cityPark' &&
-          (building.status.noRoadLink || building.logisticsMode === 'isolated') && (
-            <div className="p-2.5 rounded-xl bg-rose-950/80 border-2 border-rose-500 text-rose-100 text-xs font-semibold flex items-start gap-2 shadow-[0_0_16px_rgba(244,63,94,0.25)]">
-              <span className="text-base shrink-0 animate-pulse">🚫🛣️</span>
-              <span>{t('bldg.noRoadBanner')}</span>
-            </div>
-          )}
+          !isRoadExemptBuilding(building.type) &&
+          (() => {
+            const roadDetail = getPlotRoadAccessDetail(
+              gameState,
+              plot,
+              building.ownerId || plot.ownerId || currentPlayer.id
+            );
+            const disconnected =
+              roadDetail !== 'connected' ||
+              building.status.noRoadLink ||
+              building.logisticsMode === 'isolated';
+            if (!disconnected) return null;
+            const isIsolated = roadDetail === 'isolated_road';
+            return (
+              <div
+                className={`p-2.5 rounded-xl border-2 text-xs font-semibold flex items-start gap-2 ${
+                  isIsolated
+                    ? 'bg-amber-950/80 border-amber-500 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.22)]'
+                    : 'bg-rose-950/80 border-rose-500 text-rose-100 shadow-[0_0_16px_rgba(244,63,94,0.25)]'
+                }`}
+              >
+                <span className="text-base shrink-0 animate-pulse">{isIsolated ? '⚠️' : '🚫🛣️'}</span>
+                <span>{isIsolated ? t('bldg.isolatedRoadBanner') : t('bldg.noRoadBanner')}</span>
+              </div>
+            );
+          })()}
 
         {/* Widok RUIN po pożarze lub katastrofie */}
         {building.destroyedRuins && (
@@ -621,8 +643,9 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
             </div>
           )}
 
-        {/* Silos Rakietowy Dalekiego Zasięgu — panel salw EMP & Balistycznych */}
-        {isMine &&
+        {/* Silos Rakietowy Dalekiego Zasięgu — panel salw EMP & Balistycznych (tylko Wojna Rakietowa) */}
+        {gameState.settings.scenarioId === 'missile_warfare' &&
+          isMine &&
           building.type === 'missileSilo' &&
           !building.destroyedRuins &&
           (() => {
@@ -734,8 +757,9 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
             );
           })()}
 
-        {/* Tarcza Antyrakietowa — telemetria obrony powietrznej */}
-        {building.type === 'antiMissileShield' &&
+        {/* Tarcza Antyrakietowa — telemetria obrony powietrznej (tylko Wojna Rakietowa) */}
+        {gameState.settings.scenarioId === 'missile_warfare' &&
+          building.type === 'antiMissileShield' &&
           !building.destroyedRuins &&
           (() => {
             const shieldPowered =

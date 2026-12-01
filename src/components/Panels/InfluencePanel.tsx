@@ -701,8 +701,9 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                 )}
               </div>
 
-              {/* Karta Silosów Rakietowych Dalekiego Zasięgu i Obrony Antyrakietowej */}
-              <div className="p-3.5 rounded-xl bg-[#0b0f17] border border-sky-500/35 space-y-2.5 text-xs">
+              {/* Karta Silosów Rakietowych Dalekiego Zasięgu i Obrony Antyrakietowej (wyłącznie Wojna Rakietowa) */}
+              {gameState.settings.scenarioId === 'missile_warfare' && (
+                <div className="p-3.5 rounded-xl bg-[#0b0f17] border border-sky-500/35 space-y-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h4 className="font-bold text-sky-200 text-sm">
@@ -823,7 +824,8 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                     );
                   })}
                 </div>
-              </div>
+                </div>
+              )}
             </div>
           )}
 

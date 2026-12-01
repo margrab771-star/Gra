@@ -34,6 +34,7 @@ import {
   demolishBuildingOnPlot,
   ensureBuildingInputBuffers,
   getPowerPlantFuelSpec,
+  isBuildingAllowedInScenario,
   processBuildingTick,
   processPowerPlantFuelDeliveriesTick,
   repairBuilding,
@@ -777,6 +778,39 @@ function createBaseGameState(settings: GameSettings, players: Player[], currentP
   return state;
 }
 
+const lastWorldSyncSigByMatch = new Map<string, string>();
+
+function syncWorldNetworkOnTick(state: GameState): void {
+  const matchKey = state.matchId ?? 'default';
+  const coalitionSig = state.coalitions?.map((c) => `${c.id}:${c.memberIds.length}`).join(',') ?? '';
+  const embargoSig = state.embargoes?.length ?? 0;
+  let anomalySig = 0;
+  for (let i = 0; i < state.plots.length; i++) {
+    const p = state.plots[i];
+    if ((p.irradiatedTicks ?? 0) > 0) anomalySig += (i + 1) * 3;
+    if (p.building?.destroyedRuins) anomalySig += (i + 1) * 7;
+  }
+  const sig = `${state.networkRevision ?? 0}|${coalitionSig}|${embargoSig}|${anomalySig}`;
+  const isDirty = lastWorldSyncSigByMatch.get(matchKey) !== sig;
+  if (isDirty) {
+    lastWorldSyncSigByMatch.set(matchKey, sig);
+    recalculateSpatialNetwork(state.plots);
+    refreshBuildingsRoadStatus(state);
+    recalculateSynergiesAndPassengerDemand(state);
+    computeEmergencyResponseEtaGrid(state, state.currentPlayerId);
+    syncVehiclesForWorld(state);
+    return;
+  }
+
+  // Okresowe lekkie odświeżenie synergi/popytu/pojazdów bez zbędnego BFS przy braku zmian sieci drogowej
+  if (state.time.tick % 20 === 0) {
+    recalculateSpatialNetwork(state.plots);
+    recalculateSynergiesAndPassengerDemand(state);
+    computeEmergencyResponseEtaGrid(state, state.currentPlayerId);
+    syncVehiclesForWorld(state);
+  }
+}
+
 export function stepGameSimulation(state: GameState): void {
   if (state.phase !== 'Playing' || state.speed === 0) return;
 
@@ -1090,13 +1124,7 @@ export function stepGameSimulation(state: GameState): void {
   evaluateSecretGoalsTick(state);
   updatePlayerMatchStatsAccumTick(state);
 
-  if (state.time.tick % 5 === 0) {
-    recalculateSpatialNetwork(state.plots);
-    refreshBuildingsRoadStatus(state);
-    recalculateSynergiesAndPassengerDemand(state);
-    computeEmergencyResponseEtaGrid(state, state.currentPlayerId);
-    syncVehiclesForWorld(state);
-  }
+  syncWorldNetworkOnTick(state);
   recordMatchStatsSample(state);
 
   checkVictoryConditions(state);
@@ -1291,13 +1319,17 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
     case 'setRoadPolicy': {
       const plot = state.plots.find((p) => p.id === action.plotId);
       if (!plot) return { ok: false, message: en ? 'Plot not found.' : 'Nie znaleziono działki.' };
-      const r = setRoadPolicyForPlayer(player, plot, {
-        tollRate: action.tollRate,
-        roadBlocked: action.roadBlocked,
-        toggleBlockedPlayerId: action.toggleBlockedPlayerId,
-      });
+      const r = setRoadPolicyForPlayer(
+        player,
+        plot,
+        {
+          tollRate: action.tollRate,
+          roadBlocked: action.roadBlocked,
+          toggleBlockedPlayerId: action.toggleBlockedPlayerId,
+        },
+        state
+      );
       if (r.ok) {
-        state.networkRevision = (state.networkRevision ?? 0) + 1;
         computeEmergencyResponseEtaGrid(state, state.currentPlayerId);
         syncVehiclesForWorld(state);
       }
@@ -1382,6 +1414,14 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       };
     }
     case 'buildOnPlot': {
+      if (!isBuildingAllowedInScenario(action.buildingType, state.settings.scenarioId)) {
+        return {
+          ok: false,
+          message: en
+            ? 'Missile Silos and Anti-Missile Shields are restricted to the Missile Warfare scenario.'
+            : 'Silosy Rakietowe i Tarcze Antyrakietowe są dostępne wyłącznie w scenariuszu Wojna Rakietowa.',
+        };
+      }
       const plot = state.plots.find((p) => p.id === action.plotId);
       if (!plot) return { ok: false, message: en ? 'Plot not found.' : 'Nie znaleziono działki.' };
       const r = constructBuildingOnPlot(state, player, plot, action.buildingType);
@@ -1767,6 +1807,14 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       return { ok: r.ok, message: r.message };
     }
     case 'launchSiloMissile': {
+      if (state.settings.scenarioId !== 'missile_warfare') {
+        return {
+          ok: false,
+          message: en
+            ? 'Missile Silo strikes are exclusive to the Missile Warfare scenario.'
+            : 'Salwy z Silosu Rakietowego są dostępne wyłącznie w scenariuszu Wojna Rakietowa.',
+        };
+      }
       const r = executeSiloMissileStrike(
         state,
         player,
@@ -1797,6 +1845,7 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
     }
     case 'inviteCoalition': {
       const r = inviteToCoalitionForPlayer(state, player, action.targetPlayerId);
+      if (r.ok) refreshBuildingsRoadStatus(state);
       return {
         ok: r.ok,
         message: r.error ?? (en ? 'Coalition invite sent.' : 'Wysłano zaproszenie do koalicji.'),
@@ -1804,6 +1853,7 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
     }
     case 'respondCoalitionInvite': {
       const r = respondToCoalitionInvite(state, player, action.coalitionId, action.accept);
+      if (r.ok) refreshBuildingsRoadStatus(state);
       return {
         ok: r.ok,
         message:
@@ -1819,6 +1869,7 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
     }
     case 'leaveCoalition': {
       const r = leaveCoalitionForPlayer(state, player);
+      if (r.ok) refreshBuildingsRoadStatus(state);
       return { ok: r.ok, message: r.error ?? (en ? 'Left coalition.' : 'Opuszczono koalicję.') };
     }
     case 'toggleCoalitionGeology': {
@@ -1846,6 +1897,7 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
     }
     case 'imposeEmbargo': {
       const r = imposeEmbargoForPlayer(state, player, action.targetPlayerId);
+      if (r.ok) refreshBuildingsRoadStatus(state);
       return {
         ok: r.ok,
         message: r.error ?? (en ? 'Trade embargo & roadblocks imposed.' : 'Nałożono embargo handlowe i blokadę dróg.'),
@@ -1985,6 +2037,14 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
         return {
           ok: false,
           message: en ? 'Target plot or source blueprint facility not found.' : 'Nie znaleziono docelowej działki lub wzorca budynku.',
+        };
+      }
+      if (!isBuildingAllowedInScenario(sourceBuilding.type, state.settings.scenarioId)) {
+        return {
+          ok: false,
+          message: en
+            ? 'Missile structures can only be constructed in Missile Warfare.'
+            : 'Obiekty rakietowe można budować wyłącznie w scenariuszu Wojna Rakietowa.',
         };
       }
       const r = cloneBuildingOnPlot(state, player, targetPlot, sourceBuilding, action.includeUpgrades);

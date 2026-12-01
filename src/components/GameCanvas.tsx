@@ -16,7 +16,7 @@ import {
   hasPlayerSurveyedPlot,
   isPlotBuildingVisibleToViewer,
 } from '../engine/PlotSystem';
-import { stepVehiclePositions } from '../engine/TransportSystem';
+import { getPlotRoadAccessDetail, isRoadExemptBuilding, stepVehiclePositions } from '../engine/TransportSystem';
 import type { BuildingType, GameState, MapHeatmapMode, Plot } from '../engine/types';
 import { useIsometricCamera } from '../hooks/useIsometricCamera';
 import { getCurrentLanguage, translate } from '../i18n';
@@ -79,6 +79,7 @@ interface GameCanvasProps {
   hoveredBuildType?: BuildingType | null;
   focusRequest?: { plotId: string; nonce: number } | null;
   rightPanelOpen?: boolean;
+  performanceMode?: boolean;
   onCancelSpecialMode?: () => void;
   onTargetPlot?: (plotId: string) => void;
   onChangeHeatmapMode?: (mode: MapHeatmapMode) => void;
@@ -143,6 +144,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
     hoveredBuildType = null,
     focusRequest = null,
     rightPanelOpen = false,
+    performanceMode = false,
     onCancelSpecialMode,
     onTargetPlot,
     onChangeHeatmapMode,
@@ -172,6 +174,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
     const cloneBlueprintRef = useRef<CloneBlueprintSource | null>(cloneBlueprintSource);
     const hoveredPlotIdRef = useRef<string | null>(null);
     const containerWidthRef = useRef(800);
+    const performanceModeRef = useRef(performanceMode);
 
     // Interaktywny stan przeciągania obszaru i dróg bez re-renderów Reacta podczas ruchu myszą
     const specialDragKindRef = useRef<'none' | 'area' | 'road'>('none');
@@ -198,6 +201,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
       areaSelectedRef.current = areaSelectedPlotIds;
       hoveredBuildTypeRef.current = hoveredBuildType;
       cloneBlueprintRef.current = cloneBlueprintSource;
+      performanceModeRef.current = performanceMode;
+      rendererRef.current?.setPerformanceMode(performanceMode);
     }, [
       gameState,
       selectedPlotId,
@@ -208,6 +213,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
       areaSelectedPlotIds,
       hoveredBuildType,
       cloneBlueprintSource,
+      performanceMode,
     ]);
 
     useEffect(() => {
@@ -238,6 +244,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
       if (!canvas || !container) return;
 
       const renderer = new IsometricRenderer(canvas);
+      renderer.setPerformanceMode(performanceModeRef.current);
       rendererRef.current = renderer;
 
       const updateSize = () => {
@@ -252,12 +259,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
 
       let animId = 0;
       let lastTs = performance.now();
+      let lastRenderTs = 0;
       const loop = (ts: number) => {
+        if (performanceModeRef.current && ts - lastRenderTs < 33) {
+          animId = requestAnimationFrame(loop);
+          return;
+        }
         const dt = Math.min(0.1, (ts - lastTs) / 1000);
         lastTs = ts;
+        lastRenderTs = ts;
         stepCameraAnimation();
         const st = stateRef.current;
-        if (st.speed > 0 && st.phase === 'Playing') {
+        if (!performanceModeRef.current && st.speed > 0 && st.phase === 'Playing') {
           stepVehiclePositions(st.vehicles, dt, st.speed);
         }
         renderer.render(
@@ -332,8 +345,19 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
             curLang === 'en'
               ? BUILDINGS_EN[plot.building.type]?.name ?? plot.building.name
               : plot.building.name;
-          subEl.className = 'text-emerald-400 font-mono mt-0.5';
-          subEl.textContent = `${plot.building.icon} ${bName} (${translate('canvas.damagePct', { pct: Math.round(plot.building.damagePercent) }, curLang)})`;
+          const roadDetail = isRoadExemptBuilding(plot.building.type)
+            ? 'connected'
+            : getPlotRoadAccessDetail(stateRef.current, plot, plot.building.ownerId);
+          const roadWarn =
+            roadDetail === 'isolated_road'
+              ? ` · ⚠️ ${translate('canvas.isolatedRoadShort', undefined, curLang)}`
+              : roadDetail === 'no_adjacent_road' ||
+                  plot.building.status.noRoadLink ||
+                  plot.building.logisticsMode === 'isolated'
+                ? ` · 🚫 ${translate('canvas.noRoadShort', undefined, curLang)}`
+                : '';
+          subEl.className = roadWarn ? 'text-amber-300 font-mono mt-0.5' : 'text-emerald-400 font-mono mt-0.5';
+          subEl.textContent = `${plot.building.icon} ${bName} (${translate('canvas.damagePct', { pct: Math.round(plot.building.damagePercent) }, curLang)})${roadWarn}`;
         }
       } else if (plot.hasRoad) {
         const owner = plot.ownerId
@@ -352,8 +376,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
               TOLL_RATE_CONFIG[plot.tollRate ?? 'free'].label,
               curLang
             );
-        subEl.className = plot.roadType === 'bridge' ? 'text-sky-300 mt-0.5' : 'text-amber-300 mt-0.5';
-        subEl.textContent = `${plot.roadType === 'bridge' ? '🌉' : '🛣️'} ${roadName} (${owner ?? ''}) · ${tollTxt}`;
+        const segRoadDetail = getPlotRoadAccessDetail(stateRef.current, plot, plot.ownerId ?? curPid);
+        const isoHint =
+          segRoadDetail === 'isolated_road'
+            ? ` · ⚠️ ${translate('canvas.isolatedRoadShort', undefined, curLang)}`
+            : '';
+        subEl.className =
+          segRoadDetail === 'isolated_road'
+            ? 'text-amber-300 mt-0.5'
+            : plot.roadType === 'bridge'
+              ? 'text-sky-300 mt-0.5'
+              : 'text-amber-300 mt-0.5';
+        subEl.textContent = `${plot.roadType === 'bridge' ? '🌉' : '🛣️'} ${roadName} (${owner ?? ''}) · ${tollTxt}${isoHint}`;
       } else if (plot.terrain === 'water') {
         subEl.className = 'text-sky-300 mt-0.5';
         subEl.textContent = translate(

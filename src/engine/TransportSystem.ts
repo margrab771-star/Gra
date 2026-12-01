@@ -33,6 +33,8 @@ export function isRoadExemptBuilding(type: BuildingType): boolean {
  * znajduje się przejezdna droga lub autostrada (albo pole graniczy z aktywną Siedzibą Główną HQ właściciela).
  * Wyjątki: corporateHQ i cityPark.
  */
+export type PlotRoadAccessDetail = 'connected' | 'no_adjacent_road' | 'isolated_road';
+
 const COHERENT_ROAD_ANCHOR_TYPES = new Set<BuildingType>([
   'corporateHQ',
   'cargoPort',
@@ -41,29 +43,59 @@ const COHERENT_ROAD_ANCHOR_TYPES = new Set<BuildingType>([
   'passengerTerminal',
 ]);
 
+const MINING_LOGISTICS_ANCHOR_TYPES = new Set<BuildingType>([
+  'warehouse',
+  'coldStorage',
+]);
+
+function resolvePlotActorId(plot: Plot, fallbackPlayerId?: string): string {
+  if (plot.building && !plot.building.destroyedRuins && plot.building.ownerId) {
+    return plot.building.ownerId;
+  }
+  return fallbackPlayerId ?? plot.ownerId ?? '';
+}
+
 let coherentRoadCacheKey = '';
 const coherentRoadCacheByOwner = new Map<string, Set<string>>();
 
 function getCoherentRoadPlotIds(
   state: GameState,
   ownerId: string,
-  plotsByCoord: Map<string, Plot>
+  plotsByCoord: Map<string, Plot>,
+  includeMiningLogistics = false
 ): Set<string> {
   let roadCount = 0;
+  let policySig = 0;
   let anchorSig = 0;
   for (let i = 0; i < state.plots.length; i++) {
     const p = state.plots[i];
-    if (p.hasRoad) roadCount++;
-    if (p.building && !p.building.destroyedRuins && COHERENT_ROAD_ANCHOR_TYPES.has(p.building.type)) {
-      anchorSig += i + 1;
+    if (p.hasRoad) {
+      roadCount++;
+      if (p.roadBlocked) policySig += (i + 1) * 3;
+      if (p.roadType === 'highway') policySig += (i + 1) * 7;
+      if (p.roadType === 'bridge') policySig += (i + 1) * 11;
+      if (p.blockedPlayers && p.blockedPlayers.length > 0) {
+        policySig += (i + 1) * (p.blockedPlayers.length + 13);
+      }
+      if (p.ownerId) policySig += (i + 1) * 5;
+    }
+    if ((p.irradiatedTicks ?? 0) > 0) policySig += (i + 1) * 17;
+    if (p.building && !p.building.destroyedRuins) {
+      if (COHERENT_ROAD_ANCHOR_TYPES.has(p.building.type)) {
+        anchorSig += (i + 1) * 19;
+      } else if (MINING_LOGISTICS_ANCHOR_TYPES.has(p.building.type)) {
+        anchorSig += (i + 1) * 23;
+      }
     }
   }
-  const revKey = `${state.networkRevision ?? 0}|${state.plots.length}|${state.coalitions?.length ?? 0}|${roadCount}|${anchorSig}`;
+  const coalitionMemberSig = state.coalitions?.reduce((sum, c) => sum + c.memberIds.length, 0) ?? 0;
+  const revKey = `${state.networkRevision ?? 0}|${state.plots.length}|${state.coalitions?.length ?? 0}|${coalitionMemberSig}|${state.embargoes?.length ?? 0}|${roadCount}|${policySig}|${anchorSig}`;
   if (revKey !== coherentRoadCacheKey) {
     coherentRoadCacheKey = revKey;
     coherentRoadCacheByOwner.clear();
   }
-  const cached = coherentRoadCacheByOwner.get(ownerId);
+  const cacheSubKey = `${ownerId}|${includeMiningLogistics ? 1 : 0}`;
+  const cached = coherentRoadCacheByOwner.get(cacheSubKey);
   if (cached) return cached;
 
   const coherent = new Set<string>();
@@ -85,19 +117,41 @@ function getCoherentRoadPlotIds(
       if (cur.terrain === 'urban') {
         touchesCoherentAnchor = true;
       }
+      if (cur.building && !cur.building.destroyedRuins) {
+        const curBuildingOwner = cur.building.ownerId || cur.ownerId || '';
+        const sameOrAlliedCur =
+          !ownerId || curBuildingOwner === ownerId || arePlayersAllied(state, curBuildingOwner, ownerId);
+        if (COHERENT_ROAD_ANCHOR_TYPES.has(cur.building.type) && sameOrAlliedCur) {
+          touchesCoherentAnchor = true;
+        }
+        if (
+          includeMiningLogistics &&
+          MINING_LOGISTICS_ANCHOR_TYPES.has(cur.building.type) &&
+          (!ownerId || curBuildingOwner === ownerId)
+        ) {
+          touchesCoherentAnchor = true;
+        }
+      }
       for (const [dx, dy] of DIRS) {
         const nb = plotsByCoord.get(`${cur.gridX + dx}_${cur.gridY + dy}`);
         if (!nb || (nb.irradiatedTicks ?? 0) > 0) continue;
         if (nb.terrain === 'urban') {
           touchesCoherentAnchor = true;
         }
-        if (
-          nb.building &&
-          !nb.building.destroyedRuins &&
-          COHERENT_ROAD_ANCHOR_TYPES.has(nb.building.type) &&
-          (!ownerId || nb.ownerId === ownerId || arePlayersAllied(state, nb.ownerId ?? '', ownerId))
-        ) {
-          touchesCoherentAnchor = true;
+        if (nb.building && !nb.building.destroyedRuins) {
+          const nbBuildingOwner = nb.building.ownerId || nb.ownerId || '';
+          const sameOrAlliedNb =
+            !ownerId || nbBuildingOwner === ownerId || arePlayersAllied(state, nbBuildingOwner, ownerId);
+          if (COHERENT_ROAD_ANCHOR_TYPES.has(nb.building.type) && sameOrAlliedNb) {
+            touchesCoherentAnchor = true;
+          }
+          if (
+            includeMiningLogistics &&
+            MINING_LOGISTICS_ANCHOR_TYPES.has(nb.building.type) &&
+            (!ownerId || nbBuildingOwner === ownerId)
+          ) {
+            touchesCoherentAnchor = true;
+          }
         }
         if (!visited.has(nb.id) && nb.hasRoad && isRoadPassableFor(nb, ownerId, state)) {
           visited.add(nb.id);
@@ -113,8 +167,61 @@ function getCoherentRoadPlotIds(
     }
   }
 
-  coherentRoadCacheByOwner.set(ownerId, coherent);
+  coherentRoadCacheByOwner.set(cacheSubKey, coherent);
   return coherent;
+}
+
+export function getPlotRoadAccessDetail(
+  state: GameState,
+  plot: Plot,
+  playerId?: string
+): PlotRoadAccessDetail {
+  if (plot.building && ROAD_EXEMPT_BUILDINGS.has(plot.building.type)) {
+    return 'connected';
+  }
+  if ((plot.irradiatedTicks ?? 0) > 0) return 'no_adjacent_road';
+
+  const ownerId = resolvePlotActorId(plot, playerId);
+  const includeMiningLogistics = Boolean(
+    plot.building && !plot.building.destroyedRuins && plot.building.category === 'mining'
+  );
+  const plotsByCoord = getPlotsByCoordCached(state);
+  const coherentRoads = getCoherentRoadPlotIds(state, ownerId, plotsByCoord, includeMiningLogistics);
+
+  let hasPassableAdjacentRoad = false;
+  if (plot.hasRoad && isRoadPassableFor(plot, ownerId, state)) {
+    hasPassableAdjacentRoad = true;
+    if (coherentRoads.has(plot.id)) {
+      return 'connected';
+    }
+  }
+
+  for (const [dx, dy] of DIRS) {
+    const nb = plotsByCoord.get(`${plot.gridX + dx}_${plot.gridY + dy}`);
+    if (!nb || (nb.irradiatedTicks ?? 0) > 0) continue;
+    if (nb.hasRoad && isRoadPassableFor(nb, ownerId, state)) {
+      hasPassableAdjacentRoad = true;
+      if (coherentRoads.has(nb.id)) {
+        return 'connected';
+      }
+    }
+    if (nb.building && !nb.building.destroyedRuins) {
+      const nbOwner = nb.building.ownerId || nb.ownerId || '';
+      const sameOrAllied = !ownerId || nbOwner === ownerId || arePlayersAllied(state, nbOwner, ownerId);
+      if (nb.building.type === 'corporateHQ' && sameOrAllied) {
+        return 'connected';
+      }
+      if (
+        includeMiningLogistics &&
+        MINING_LOGISTICS_ANCHOR_TYPES.has(nb.building.type) &&
+        (!ownerId || nbOwner === ownerId)
+      ) {
+        return 'connected';
+      }
+    }
+  }
+
+  return hasPassableAdjacentRoad ? 'isolated_road' : 'no_adjacent_road';
 }
 
 export function hasRoadAccess(
@@ -122,42 +229,14 @@ export function hasRoadAccess(
   plot: Plot,
   playerId?: string
 ): boolean {
-  if (plot.building && ROAD_EXEMPT_BUILDINGS.has(plot.building.type)) {
-    return true;
-  }
-  if ((plot.irradiatedTicks ?? 0) > 0) return false;
-
-  const ownerId = playerId ?? plot.ownerId ?? plot.building?.ownerId ?? '';
-  const plotsByCoord = getPlotsByCoordCached(state);
-  const coherentRoads = getCoherentRoadPlotIds(state, ownerId, plotsByCoord);
-
-  if (plot.hasRoad && coherentRoads.has(plot.id)) {
-    return true;
-  }
-
-  for (const [dx, dy] of DIRS) {
-    const nb = plotsByCoord.get(`${plot.gridX + dx}_${plot.gridY + dy}`);
-    if (!nb || (nb.irradiatedTicks ?? 0) > 0) continue;
-    if (nb.hasRoad && coherentRoads.has(nb.id)) {
-      return true;
-    }
-    if (
-      nb.building &&
-      !nb.building.destroyedRuins &&
-      nb.building.type === 'corporateHQ' &&
-      (!ownerId || nb.ownerId === ownerId || arePlayersAllied(state, nb.ownerId ?? '', ownerId))
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return getPlotRoadAccessDetail(state, plot, playerId) === 'connected';
 }
 
 export function refreshBuildingsRoadStatus(state: GameState): void {
   for (const plot of state.plots) {
     const b = plot.building;
     if (!b || b.destroyedRuins) continue;
-    const ownerId = plot.ownerId ?? b.ownerId;
+    const ownerId = b.ownerId || plot.ownerId || '';
     const roadOk = isRoadExemptBuilding(b.type) || hasRoadAccess(state, plot, ownerId);
     const logiMode = evaluatePlotLogisticsMode(state, ownerId, plot);
     b.hasRoadConnection = roadOk;
@@ -453,23 +532,21 @@ export function evaluatePlotLogisticsMode(
     return 'road';
   }
 
+  const actorId = resolvePlotActorId(plot, playerId);
   const plotsByCoord = getPlotsByCoordCached(state);
 
-  // Twarde sprawdzenie przyległości do drogi/autostrady lub HQ na 4 sąsiednich polach
-  const directAccess = hasRoadAccess(state, plot, playerId);
-  if (!directAccess) {
+  // Twarde sprawdzenie spójności połączenia drogowego (z uwzględnieniem wyjątku wydobycia + magazynu)
+  if (!hasRoadAccess(state, plot, actorId)) {
     return 'isolated';
   }
 
   const clusters = computeNetworkClusters(state);
   const plotCluster = clusters.clusterByPlotId.get(plot.id) ?? 0;
 
-  // Połączenie drogowe z siecią (preferencja dla połączeń do strefy miejskiej / HQ / Portu / Lotniska / Magazynu)
-  const startRoads = isRoadPassableFor(plot, playerId, state)
+  const startRoads = isRoadPassableFor(plot, actorId, state)
     ? [plot]
-    : getAdjacentPassableRoads(plot, plotsByCoord, playerId, state);
+    : getAdjacentPassableRoads(plot, plotsByCoord, actorId, state);
 
-  // Jeśli sąsiaduje bezpośrednio z HQ, od razu uznajemy połączenie drogowe
   if (startRoads.length === 0) {
     return 'road';
   }
@@ -477,12 +554,12 @@ export function evaluatePlotLogisticsMode(
   const { airByPlayer, portsByPlayer } = getLogisticsHubIndex(state, clusters);
 
   // Lotnisko Cargo dodaje tryb lotniczy TYLKO w obrębie tego samego klastra lądowo-mostowego
-  if (plotCluster !== 0 && airByPlayer.get(playerId)?.has(plotCluster)) {
+  if (plotCluster !== 0 && airByPlayer.get(actorId)?.has(plotCluster)) {
     return 'air';
   }
 
   // Port Towarowy obsługuje ładunki w tym samym klastrze sieciowym (bez teleportacji przez wodę)
-  const clusterPorts = plotCluster !== 0 ? portsByPlayer.get(playerId)?.get(plotCluster) : undefined;
+  const clusterPorts = plotCluster !== 0 ? portsByPlayer.get(actorId)?.get(plotCluster) : undefined;
   if (
     clusterPorts &&
     clusterPorts.some(
@@ -490,44 +567,13 @@ export function evaluatePlotLogisticsMode(
         plot.terrain === 'coastal' ||
         plot.hasWater ||
         Math.hypot(p.gridX - plot.gridX, p.gridY - plot.gridY) <= 4 ||
-        computeWeightedRoadRouteWithIndex(plot, p, playerId, plotsByCoord, true, state) !== null
+        computeWeightedRoadRouteWithIndex(plot, p, actorId, plotsByCoord, true, state) !== null
     )
   ) {
     return 'sea';
   }
 
-  if (startRoads.length > 0) {
-    const coherentRoads = getCoherentRoadPlotIds(state, playerId, plotsByCoord);
-    for (const r of startRoads) {
-      if (coherentRoads.has(r.id)) return 'road';
-    }
-    const visited = new Set<string>();
-    const q: Plot[] = [...startRoads];
-    for (const r of startRoads) visited.add(r.id);
-
-    while (q.length > 0) {
-      const cur = q.shift()!;
-      if (cur.terrain === 'urban') return 'road';
-      for (const [dx, dy] of DIRS) {
-        const nb = plotsByCoord.get(`${cur.gridX + dx}_${cur.gridY + dy}`);
-        if (!nb || (nb.irradiatedTicks ?? 0) > 0) continue;
-        if (
-          nb.terrain === 'urban' ||
-          (nb.building &&
-            !nb.building.destroyedRuins &&
-            COHERENT_ROAD_ANCHOR_TYPES.has(nb.building.type) &&
-            (nb.ownerId === playerId || arePlayersAllied(state, nb.ownerId ?? '', playerId)))
-        ) {
-          return 'road';
-        }
-        if (visited.has(nb.id) || !isRoadPassableFor(nb, playerId, state)) continue;
-        visited.add(nb.id);
-        q.push(nb);
-      }
-    }
-  }
-
-  return 'isolated';
+  return 'road';
 }
 
 // ─── Network Connectivity Clusters (Zero Teleportation Over Water) ────────────

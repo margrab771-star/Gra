@@ -30,12 +30,15 @@ export class VehicleRenderer {
     ctx: CanvasRenderingContext2D,
     vehicles: Vehicle[],
     camera: Camera,
-    plotMap: Map<string, MapPlot>
+    plotMap: Map<string, MapPlot>,
+    viewportWidth = 1920,
+    viewportHeight = 1080
   ): void {
     this.tickCount++;
     const tw = TILE_WIDTH * camera.zoom;
     const th = TILE_HEIGHT * camera.zoom;
     if (camera.zoom < 0.36) return;
+    const cullMargin = 72 * Math.max(0.6, camera.zoom);
 
     for (const vehicle of vehicles) {
       const route = vehicle.routePlotIds;
@@ -50,6 +53,14 @@ export class VehicleRenderer {
       const wy = src.gridY + (dst.gridY - src.gridY) * t;
 
       const { screenX, screenY } = worldToScreen(wx, wy, tw, th, camera.x, camera.y);
+      if (
+        screenX < -cullMargin ||
+        screenX > viewportWidth + cullMargin ||
+        screenY < -cullMargin ||
+        screenY > viewportHeight + cullMargin
+      ) {
+        continue;
+      }
       const isGround =
         vehicle.type !== 'ship' &&
         vehicle.type !== 'plane' &&

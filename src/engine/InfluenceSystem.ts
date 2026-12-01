@@ -343,6 +343,14 @@ export function executeSiloMissileStrike(
   sourcePlotId?: string
 ): { ok: boolean; message: string; intercepted?: boolean } {
   const en = getCurrentLanguage() === 'en';
+  if (state.settings.scenarioId !== 'missile_warfare') {
+    return {
+      ok: false,
+      message: en
+        ? 'Missile Silos and missile strikes are exclusive to the Missile Warfare scenario.'
+        : 'Silosy Rakietowe i ataki rakietowe są dostępne wyłącznie w scenariuszu Wojna Rakietowa.',
+    };
+  }
   const spec = SILO_MISSILE_SPECS[missileKind];
   if (!spec) {
     return { ok: false, message: en ? 'Unknown missile type.' : 'Nieznany typ pocisku.' };

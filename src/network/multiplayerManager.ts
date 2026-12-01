@@ -36,13 +36,20 @@ import {
   type SupabasePeerConnection,
 } from './supabaseTransport';
 
+export type SyncHealthStatus = 'stable' | 'slow_host';
+
 export interface GameStateDelta {
   __delta: true;
+  seq?: number;
+  hostSyncHealth?: SyncHealthStatus;
   changedPlots: Plot[];
   snapshotMeta: Omit<
     GameState,
-    'plots' | 'globalTechDefs' | 'entrepreneurSkillDefs'
-  >;
+    'plots' | 'globalTechDefs' | 'entrepreneurSkillDefs' | 'vehicles' | 'transportLines'
+  > & {
+    vehicles?: GameState['vehicles'];
+    transportLines?: GameState['transportLines'];
+  };
 }
 
 export type ConnectionStage =
@@ -129,6 +136,10 @@ const TRANSPORT_MODE_STORAGE_KEY = 'market_dominion_transport_mode_v1';
 export type NetworkTransportMode = 'supabase' | 'peerjs';
 // 1000 ms między tickami STATE_SYNC – nie zatykamy wolnych łączy TURN/komórkowych
 const MIN_SYNC_INTERVAL_MS = 1_000;
+const ADAPTIVE_SLOW_SYNC_INTERVAL_MS = 2_000;
+const ADAPTIVE_CONGESTED_SYNC_INTERVAL_MS = 2_500;
+const FULL_SYNC_EVERY_DELTAS = 45;
+const FULL_SYNC_MAX_AGE_MS = 50_000;
 const START_RETRY_INTERVAL_MS = 1_500;
 const MAX_START_RETRIES = 5;
 // 16 KB to bezpieczny próg SCTP WebRTC DataChannel (szczególnie przez TURN i relay)
@@ -590,11 +601,29 @@ function stripLegacySseFromPlot(pl: Plot): Plot {
   return rest as unknown as Plot;
 }
 
-/**
- * Tworzy lekki, w pełni serializowalny JSON snapshot stanu gry bez zbędnej historii wykresów
- * ani struktur nienatywnych dla WebRTC DataConnection (Set/Map/funkcje/cykle).
- */
-export function sanitizeStateForNetwork(state: GameState): GameState {
+function buildCompactSnapshotMeta(
+  state: GameState,
+  includePlots: false,
+  prev?: GameState
+): Omit<
+  GameState,
+  'plots' | 'globalTechDefs' | 'entrepreneurSkillDefs' | 'vehicles' | 'transportLines'
+> & {
+  vehicles?: GameState['vehicles'];
+  transportLines?: GameState['transportLines'];
+};
+function buildCompactSnapshotMeta(state: GameState, includePlots: true): GameState;
+function buildCompactSnapshotMeta(
+  state: GameState,
+  includePlots: boolean,
+  prev?: GameState
+): GameState | (Omit<
+  GameState,
+  'plots' | 'globalTechDefs' | 'entrepreneurSkillDefs' | 'vehicles' | 'transportLines'
+> & {
+  vehicles?: GameState['vehicles'];
+  transportLines?: GameState['transportLines'];
+}) {
   const compactResourcePrices = state.resourcePrices.map((rp) => ({
     ...rp,
     history: rp.history.slice(-24),
@@ -611,11 +640,10 @@ export function sanitizeStateForNetwork(state: GameState): GameState {
     priceHistory: s.priceHistory.slice(-24),
   }));
 
-  const cleanedPlots = state.plots.map(stripLegacySseFromPlot);
   const domThresh = state.settings?.dominationThreshold ?? state.monopolyThreshold ?? 75;
   const netTarget = state.settings?.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET;
 
-  const trimmed: GameState = {
+  const baseMeta = {
     ...state,
     settings: {
       ...state.settings,
@@ -623,86 +651,139 @@ export function sanitizeStateForNetwork(state: GameState): GameState {
       netWorthTarget: netTarget,
     },
     monopolyThreshold: domThresh,
-    plots: cleanedPlots,
     players: compactPlayers,
     resourcePrices: compactResourcePrices,
     news: state.news.slice(-16),
     notifications: state.notifications.slice(-12),
     activeEvents: state.activeEvents.slice(0, 6),
     pendingForecasts: state.pendingForecasts.slice(0, 4),
-    vehicles: state.vehicles.slice(0, 28),
     dispatches: (state.dispatches ?? []).slice(-20),
     fuelDeliveries: (state.fuelDeliveries ?? []).slice(0, 20),
     b2bRoutes: (state.b2bRoutes ?? []).slice(0, 12),
     stocks: compactStocks,
     cashTransfers: (state.cashTransfers ?? []).slice(-40),
     plotOffers: state.plotOffers.slice(-30),
-    transportLines: state.transportLines.slice(0, 40),
     matchStatsHistory: (state.matchStatsHistory ?? []).slice(-48),
     lastSyncTimestamp: Date.now(),
   };
 
-  return toJsonSafe(trimmed);
-}
-
-export function buildStateDelta(prev: GameState, next: GameState): GameStateDelta {
-  const safeNext = sanitizeStateForNetwork(next);
-  const changedPlots: Plot[] = [];
-  const prevPlots = prev.plots;
-  const nextPlots = safeNext.plots;
-
-  for (let i = 0; i < nextPlots.length; i++) {
-    const np = nextPlots[i];
-    const pp = prevPlots[i];
-    if (!pp || pp.id !== np.id) {
-      changedPlots.push(np);
-      continue;
-    }
-    if (
-      pp.ownerId === np.ownerId &&
-      pp.price === np.price &&
-      pp.hasRoad === np.hasRoad &&
-      pp.roadType === np.roadType &&
-      pp.tollRate === np.tollRate &&
-      pp.roadBlocked === np.roadBlocked &&
-      pp.attractiveness === np.attractiveness &&
-      pp.crimeScore === np.crimeScore &&
-      pp.responseEta === np.responseEta &&
-      pp.hasElectricity === np.hasElectricity &&
-      pp.hasWater === np.hasWater &&
-      (pp.irradiatedTicks ?? 0) === (np.irradiatedTicks ?? 0) &&
-      (pp.disasterDamagedTicks ?? 0) === (np.disasterDamagedTicks ?? 0) &&
-      (pp.synergyPercent ?? 0) === (np.synergyPercent ?? 0) &&
-      (pp.passengerDemandPercent ?? 100) === (np.passengerDemandPercent ?? 100) &&
-      pp.building === null &&
-      np.building === null &&
-      Object.keys(pp.surveyedBy ?? {}).length === Object.keys(np.surveyedBy ?? {}).length &&
-      (pp.blockedPlayers?.length ?? 0) === (np.blockedPlayers?.length ?? 0)
-    ) {
-      continue;
-    }
-    if (JSON.stringify(pp) !== JSON.stringify(np)) {
-      changedPlots.push(np);
-    }
+  if (includePlots) {
+    return toJsonSafe({
+      ...baseMeta,
+      plots: state.plots.map(stripLegacySseFromPlot),
+      vehicles: state.vehicles.slice(0, 28),
+      transportLines: state.transportLines.slice(0, 40),
+    } as GameState);
   }
 
   const {
     plots: _omitPlots,
     globalTechDefs: _omitTech,
     entrepreneurSkillDefs: _omitEnt,
-    ...snapshotMeta
-  } = safeNext;
+    vehicles: _omitVehicles,
+    transportLines: _omitLines,
+    ...restMeta
+  } = baseMeta;
+
+  const includeDynamicTraffic =
+    !prev ||
+    (prev.networkRevision ?? 0) !== (state.networkRevision ?? 0) ||
+    prev.vehicles.length !== state.vehicles.length ||
+    state.time.tick % 5 === 0;
+
+  const includeTransportLines =
+    !prev ||
+    (prev.networkRevision ?? 0) !== (state.networkRevision ?? 0) ||
+    prev.transportLines.length !== state.transportLines.length;
+
+  return toJsonSafe({
+    ...restMeta,
+    ...(includeDynamicTraffic ? { vehicles: state.vehicles.slice(0, 28) } : {}),
+    ...(includeTransportLines ? { transportLines: state.transportLines.slice(0, 40) } : {}),
+  });
+}
+
+function isPlotUnchangedForDelta(pp: Plot | undefined, np: Plot): boolean {
+  if (!pp) return false;
+  if (pp === np) return true;
+  if (pp.id !== np.id) return false;
+
+  if (
+    pp.ownerId !== np.ownerId ||
+    pp.price !== np.price ||
+    pp.hasRoad !== np.hasRoad ||
+    pp.roadType !== np.roadType ||
+    pp.tollRate !== np.tollRate ||
+    pp.roadBlocked !== np.roadBlocked ||
+    pp.attractiveness !== np.attractiveness ||
+    pp.crimeScore !== np.crimeScore ||
+    pp.responseEta !== np.responseEta ||
+    pp.hasElectricity !== np.hasElectricity ||
+    pp.hasWater !== np.hasWater ||
+    (pp.irradiatedTicks ?? 0) !== (np.irradiatedTicks ?? 0) ||
+    (pp.disasterDamagedTicks ?? 0) !== (np.disasterDamagedTicks ?? 0) ||
+    (pp.synergyPercent ?? 0) !== (np.synergyPercent ?? 0) ||
+    (pp.passengerDemandPercent ?? 100) !== (np.passengerDemandPercent ?? 100) ||
+    Object.keys(pp.surveyedBy ?? {}).length !== Object.keys(np.surveyedBy ?? {}).length ||
+    (pp.blockedPlayers?.length ?? 0) !== (np.blockedPlayers?.length ?? 0)
+  ) {
+    return false;
+  }
+
+  if (pp.building === null && np.building === null) {
+    return true;
+  }
+  if (!pp.building || !np.building) {
+    return false;
+  }
+  if (pp.building === np.building) {
+    return true;
+  }
+  return JSON.stringify(pp) === JSON.stringify(np);
+}
+
+/**
+ * Tworzy lekki, w pełni serializowalny JSON snapshot stanu gry bez zbędnej historii wykresów
+ * ani struktur nienatywnych dla WebRTC DataConnection (Set/Map/funkcje/cykle).
+ */
+export function sanitizeStateForNetwork(state: GameState): GameState {
+  return buildCompactSnapshotMeta(state, true);
+}
+
+export function buildStateDelta(
+  prev: GameState,
+  next: GameState,
+  seq?: number,
+  hostSyncHealth?: SyncHealthStatus
+): GameStateDelta {
+  const prevPlots = prev.plots;
+  const nextPlots = next.plots;
+  const changedPlots: Plot[] = [];
+
+  for (let i = 0; i < nextPlots.length; i++) {
+    const np = nextPlots[i];
+    const pp = prevPlots[i];
+    if (isPlotUnchangedForDelta(pp, np)) {
+      continue;
+    }
+    changedPlots.push(toJsonSafe(stripLegacySseFromPlot(np)));
+  }
+
+  const snapshotMeta = buildCompactSnapshotMeta(next, false as const, prev);
 
   return {
     __delta: true,
+    ...(seq !== undefined ? { seq } : {}),
+    ...(hostSyncHealth !== undefined ? { hostSyncHealth } : {}),
     changedPlots,
     snapshotMeta,
   };
 }
 
 export function applyStateDelta(current: GameState, delta: GameStateDelta): GameState {
-  const updatedPlots = [...current.plots];
+  let updatedPlots = current.plots;
   if (delta.changedPlots.length > 0) {
+    updatedPlots = [...current.plots];
     const idxById = new Map<string, number>();
     for (let i = 0; i < updatedPlots.length; i++) {
       idxById.set(updatedPlots[i].id, i);
@@ -718,6 +799,8 @@ export function applyStateDelta(current: GameState, delta: GameStateDelta): Game
   return {
     ...current,
     ...delta.snapshotMeta,
+    vehicles: delta.snapshotMeta.vehicles ?? current.vehicles,
+    transportLines: delta.snapshotMeta.transportLines ?? current.transportLines,
     plots: updatedPlots,
     globalTechDefs: current.globalTechDefs,
     entrepreneurSkillDefs: current.entrepreneurSkillDefs,
@@ -770,9 +853,11 @@ function chunkSerializedPayload(
 export function buildStateDeltaMessages(
   prev: GameState,
   next: GameState,
-  transferIdPrefix = 'delta'
+  transferIdPrefix = 'delta',
+  seq?: number,
+  hostSyncHealth?: SyncHealthStatus
 ): NetworkMessage[] {
-  const delta = buildStateDelta(prev, next);
+  const delta = buildStateDelta(prev, next, seq, hostSyncHealth);
   const directMsg: NetworkMessage = { kind: 'STATE_DELTA', delta };
   const directJson = JSON.stringify(directMsg);
   if (getUtf8ByteLength(directJson) <= MAX_WEBRTC_CHUNK_BYTES) {
@@ -977,6 +1062,7 @@ export interface MultiplayerCallbacks {
   onHostDisconnected: () => void;
   onKicked?: (reason: string) => void;
   onConnectionStage: (stage: ConnectionStage, label: string) => void;
+  onSyncHealthChange?: (health: SyncHealthStatus) => void;
   onError: (msg: string) => void;
 }
 
@@ -1024,6 +1110,13 @@ export class MultiplayerManager {
   private hasReceivedInitialSync = false;
   private chunkAssembler = new StateChunkAssembler();
   private lastSyncSentAt = 0;
+  private lastFullSyncAt = 0;
+  private outboundDeltaSeq = 0;
+  private lastClientDeltaSeq = 0;
+  private lastGapSyncRequestAt = 0;
+  private lastTickDurationMs = 0;
+  private adaptiveSyncIntervalMs = MIN_SYNC_INTERVAL_MS;
+  private syncHealthState: SyncHealthStatus = 'stable';
   // Mapa timerów opóźnionego rozłączenia (grace period 6s) – klucz: peerId klienta lub 'host'
   private disconnectGraceTimers: Map<string, number> = new Map();
   // Znacznik czasu ostatniej aktywności (heartbeat/data) per peerId
@@ -1523,7 +1616,24 @@ export class MultiplayerManager {
         this.broadcastLobby();
       }
     } else if (msg.kind === 'player_action') {
-      this.callbacks.onClientAction?.(msg.action);
+      const scenarioId = this.lastBroadcastedState?.settings?.scenarioId ?? this.lobby?.scenarioId;
+      const act = msg.action;
+      const isMissileOnlyAction =
+        act.type === 'launchSiloMissile' ||
+        (act.type === 'buildOnPlot' &&
+          (act.buildingType === 'missileSilo' || act.buildingType === 'antiMissileShield'));
+      if (isMissileOnlyAction && scenarioId !== 'missile_warfare') {
+        const en = getCurrentLanguage() === 'en';
+        this.sendActionFeedbackToClient(
+          act.playerId,
+          false,
+          en
+            ? 'Missile Silos and Anti-Missile Shields are restricted to Missile Warfare.'
+            : 'Silosy Rakietowe i Tarcze Antyrakietowe są dostępne wyłącznie w Wojnie Rakietowej.'
+        );
+        return;
+      }
+      this.callbacks.onClientAction?.(act);
     } else if (msg.kind === 'GAME_STARTED_ACK') {
       const pid = msg.playerId || this.peerToPlayerId.get(conn.peer);
       if (pid) {
@@ -2341,7 +2451,7 @@ export class MultiplayerManager {
         this.requestFullSync();
       }
     } else if (msg.kind === 'STATE_SYNC') {
-      this.handleClientStateReceived(msg.state);
+      this.handleClientStateReceived(msg.state, true);
     } else if (msg.kind === 'STATE_DELTA') {
       this.handleClientDeltaReceived(msg.delta);
     } else if (msg.kind === 'STATE_SYNC_CHUNK') {
@@ -2356,7 +2466,7 @@ export class MultiplayerManager {
           if ('__delta' in assembled.state && assembled.state.__delta) {
             this.handleClientDeltaReceived(assembled.state as GameStateDelta);
           } else {
-            this.handleClientStateReceived(assembled.state as GameState);
+            this.handleClientStateReceived(assembled.state as GameState, true);
           }
         } else {
           this.requestFullSync();
@@ -2378,11 +2488,33 @@ export class MultiplayerManager {
       this.requestFullSync();
       return;
     }
+    if (typeof delta.seq === 'number') {
+      if (this.lastClientDeltaSeq > 0 && delta.seq > this.lastClientDeltaSeq + 1) {
+        const now = Date.now();
+        if (now - this.lastGapSyncRequestAt > 2_000) {
+          this.lastGapSyncRequestAt = now;
+          this.setSyncHealth('slow_host');
+          this.requestFullSync();
+        }
+        return;
+      }
+      if (delta.seq <= this.lastClientDeltaSeq && this.lastClientDeltaSeq > 0) {
+        return;
+      }
+      this.lastClientDeltaSeq = delta.seq;
+    }
+    if (delta.hostSyncHealth) {
+      this.setSyncHealth(delta.hostSyncHealth);
+    }
     const merged = applyStateDelta(this.lastClientState, delta);
     this.handleClientStateReceived(merged);
   }
 
-  private handleClientStateReceived(state: GameState): void {
+  private handleClientStateReceived(state: GameState, isFullSnapshot = false): void {
+    if (isFullSnapshot) {
+      this.lastClientDeltaSeq = 0;
+      this.setSyncHealth('stable');
+    }
     this.lastClientState = state;
     this.hasReceivedInitialSync = true;
     this.callbacks.onStateSync?.(state, this.localPlayerId);
@@ -2784,27 +2916,96 @@ export class MultiplayerManager {
     }
   }
 
+  private setSyncHealth(health: SyncHealthStatus): void {
+    if (this.syncHealthState === health) return;
+    this.syncHealthState = health;
+    this.callbacks.onSyncHealthChange?.(health);
+  }
+
+  getSyncHealth(): SyncHealthStatus {
+    return this.syncHealthState;
+  }
+
+  reportHostTickDuration(durationMs: number): void {
+    this.lastTickDurationMs = durationMs;
+    if (durationMs > 85) {
+      this.adaptiveSyncIntervalMs = ADAPTIVE_CONGESTED_SYNC_INTERVAL_MS;
+      this.setSyncHealth('slow_host');
+    } else if (durationMs > 60) {
+      this.adaptiveSyncIntervalMs = ADAPTIVE_SLOW_SYNC_INTERVAL_MS;
+      this.setSyncHealth('slow_host');
+    } else if (this.syncHealthState === 'slow_host' && durationMs < 38) {
+      this.adaptiveSyncIntervalMs = MIN_SYNC_INTERVAL_MS;
+      this.setSyncHealth('stable');
+    } else if (this.syncHealthState === 'stable') {
+      this.adaptiveSyncIntervalMs = MIN_SYNC_INTERVAL_MS;
+    }
+  }
+
   broadcastStateSync(state: GameState, force = false): void {
     if (!this.isHostFlag) return;
     this.lastBroadcastedState = state;
     const now = Date.now();
-    if (!force && now - this.lastSyncSentAt < MIN_SYNC_INTERVAL_MS) {
+
+    if (this.activeTransport === 'supabase' && this.supabaseRoom) {
+      if (!force && this.supabaseRoom.pendingOutboundCount > 12) {
+        this.adaptiveSyncIntervalMs = ADAPTIVE_CONGESTED_SYNC_INTERVAL_MS;
+        this.setSyncHealth('slow_host');
+        return;
+      }
+    } else {
+      let openCount = 0;
+      let congestedCount = 0;
+      for (const conn of this.clientConns.values()) {
+        if (!conn.open) continue;
+        openCount++;
+        const buffered = (conn as unknown as { dataChannel?: { bufferedAmount?: number } }).dataChannel
+          ?.bufferedAmount ?? 0;
+        if (buffered > MAX_BUFFERED_AMOUNT_BYTES) {
+          congestedCount++;
+        }
+      }
+      if (!force && openCount > 0 && congestedCount === openCount) {
+        this.adaptiveSyncIntervalMs = ADAPTIVE_CONGESTED_SYNC_INTERVAL_MS;
+        this.setSyncHealth('slow_host');
+        return;
+      }
+      if (congestedCount === 0 && this.lastTickDurationMs <= 55) {
+        this.adaptiveSyncIntervalMs = MIN_SYNC_INTERVAL_MS;
+        this.setSyncHealth('stable');
+      }
+    }
+
+    if (!force && now - this.lastSyncSentAt < this.adaptiveSyncIntervalMs) {
       return;
     }
     this.lastSyncSentAt = now;
 
-    const sendFull = !this.lastDeltaBaseline || this.deltasSinceFull >= 18;
+    const sendFull =
+      !this.lastDeltaBaseline ||
+      this.deltasSinceFull >= FULL_SYNC_EVERY_DELTAS ||
+      now - this.lastFullSyncAt >= FULL_SYNC_MAX_AGE_MS;
+
+    const nextSeq = sendFull ? this.outboundDeltaSeq : ++this.outboundDeltaSeq;
     const syncMessages = sendFull
       ? buildStateSyncMessages(state, 'tick')
-      : buildStateDeltaMessages(this.lastDeltaBaseline!, state, 'delta');
+      : buildStateDeltaMessages(
+          this.lastDeltaBaseline!,
+          state,
+          'delta',
+          nextSeq,
+          this.syncHealthState
+        );
 
     this.lastDeltaBaseline = state;
-    this.deltasSinceFull = sendFull ? 0 : this.deltasSinceFull + 1;
+    if (sendFull) {
+      this.deltasSinceFull = 0;
+      this.lastFullSyncAt = now;
+    } else {
+      this.deltasSinceFull += 1;
+    }
 
     if (this.activeTransport === 'supabase' && this.supabaseRoom) {
-      if (!force && this.supabaseRoom.pendingOutboundCount > 24) {
-        return;
-      }
       this.supabaseRoom.broadcastMessagesToAll(syncMessages);
       return;
     }
@@ -2964,6 +3165,13 @@ export class MultiplayerManager {
     this.lastBroadcastedState = null;
     this.lastDeltaBaseline = null;
     this.deltasSinceFull = 0;
+    this.lastFullSyncAt = 0;
+    this.outboundDeltaSeq = 0;
+    this.lastClientDeltaSeq = 0;
+    this.lastGapSyncRequestAt = 0;
+    this.lastTickDurationMs = 0;
+    this.adaptiveSyncIntervalMs = MIN_SYNC_INTERVAL_MS;
+    this.setSyncHealth('stable');
     this.lastClientState = null;
     this.lastStartTimestamp = 0;
     this.ackedStartTimestamp = 0;

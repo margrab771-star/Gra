@@ -1022,7 +1022,8 @@ export function buildPlayerRoadOnPlot(
 export function setRoadPolicyForPlayer(
   player: Player,
   plot: Plot,
-  opts: { tollRate?: TollRate; roadBlocked?: boolean; toggleBlockedPlayerId?: string }
+  opts: { tollRate?: TollRate; roadBlocked?: boolean; toggleBlockedPlayerId?: string },
+  state?: GameState
 ): { ok: boolean; message: string } {
   const lang = getCurrentLanguage();
   const en = lang === 'en';
@@ -1047,6 +1048,10 @@ export function setRoadPolicyForPlayer(
     } else {
       plot.blockedPlayers = [...cur, opts.toggleBlockedPlayerId];
     }
+  }
+  if (state) {
+    state.networkRevision = (state.networkRevision ?? 0) + 1;
+    refreshBuildingsRoadStatus(state);
   }
   const tollLabel = localizeTollRate(plot.tollRate, TOLL_RATE_CONFIG[plot.tollRate].label, lang);
   return {
@@ -1419,7 +1424,9 @@ function executePlotOwnershipTransfer(
       plot.building = null;
     }
   }
+  state.networkRevision = (state.networkRevision ?? 0) + 1;
   recalculateSpatialNetwork(state.plots);
+  refreshBuildingsRoadStatus(state);
 }
 
 // ─── Zbiorcze akcje QoL (v6.0 · Atomowe pakiety pod PeerJS/TURN) ──────────────
@@ -1649,6 +1656,7 @@ export function applyHighwayPolicyToAllForPlayer(
     };
   }
   state.networkRevision = (state.networkRevision ?? 0) + 1;
+  refreshBuildingsRoadStatus(state);
   const tollLabel = localizeTollRate(tollRate, TOLL_RATE_CONFIG[tollRate].label, lang);
   return {
     ok: true,

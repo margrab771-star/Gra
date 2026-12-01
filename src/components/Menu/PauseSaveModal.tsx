@@ -7,6 +7,8 @@ import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 interface PauseSaveModalProps {
   saveSlots: SaveSlotMeta[];
   isMultiplayer: boolean;
+  performanceMode: boolean;
+  onTogglePerformanceMode: () => void;
   onSaveToSlot: (slotId: SaveSlotId) => void;
   onLoadFromSlot: (slotId: SaveSlotId) => void;
   onExitToMenu: () => void;
@@ -16,6 +18,8 @@ interface PauseSaveModalProps {
 export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
   saveSlots,
   isMultiplayer,
+  performanceMode,
+  onTogglePerformanceMode,
   onSaveToSlot,
   onLoadFromSlot,
   onExitToMenu,
@@ -68,6 +72,28 @@ export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
           <div className="p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044] flex items-center justify-between gap-2">
             <span className="text-slate-200 font-semibold">{t('pause.langLabel')}</span>
             <LanguageSwitcher />
+          </div>
+
+          {/* Tryb Wydajności (niskie zużycie CPU/GPU) */}
+          <div className="p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044] flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-slate-200 font-semibold flex items-center gap-1.5">
+                <span>⚡</span>
+                <span>{t('perf.label')}</span>
+              </div>
+              <div className="text-[11px] text-slate-400 leading-snug mt-0.5">{t('perf.desc')}</div>
+            </div>
+            <button
+              type="button"
+              onClick={onTogglePerformanceMode}
+              className={`px-3 py-1.5 rounded-lg font-mono text-[11px] font-bold border shrink-0 transition-colors ${
+                performanceMode
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                  : 'bg-[#111827] border-[#243044] text-slate-300 hover:border-slate-500'
+              }`}
+            >
+              {performanceMode ? t('perf.on') : t('perf.off')}
+            </button>
           </div>
 
           {isMultiplayer ? (

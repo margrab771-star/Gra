@@ -281,7 +281,23 @@ import type {
   Player,
   Plot,
   ResourceType,
+  ScenarioId,
 } from './types';
+
+export const MISSILE_WARFARE_ONLY_BUILDINGS = new Set<BuildingType>([
+  'missileSilo',
+  'antiMissileShield',
+]);
+
+export function isBuildingAllowedInScenario(
+  buildingType: BuildingType,
+  scenarioId?: ScenarioId
+): boolean {
+  if (MISSILE_WARFARE_ONLY_BUILDINGS.has(buildingType)) {
+    return scenarioId === 'missile_warfare';
+  }
+  return true;
+}
 
 export function computeCorporationLevel(state: GameState, player: Player): CorporationLevel {
   const ownedBlds = state.plots.filter((p) => p.ownerId === player.id && p.building).map((p) => p.building!);
@@ -436,6 +452,14 @@ export function checkBuildingRequirements(
   const def = BUILDING_DEFINITIONS[buildingType];
   if (!def) return { ok: false, reason: en ? 'Unknown structure type.' : 'Nieznany typ struktury.' };
   const bName = en ? BUILDINGS_EN[buildingType]?.name ?? def.name : def.name;
+  if (!isBuildingAllowedInScenario(buildingType, state.settings.scenarioId)) {
+    return {
+      ok: false,
+      reason: en
+        ? `"${bName}" is exclusive to the Missile Warfare scenario.`
+        : `Obiekt "${bName}" jest dostępny wyłącznie w scenariuszu Wojna Rakietowa.`,
+    };
+  }
   if (state.settings.weeklyBannedBuildings?.includes(buildingType)) {
     return {
       ok: false,
@@ -798,6 +822,7 @@ export function demolishBuildingOnPlot(
   plot.building = null;
   state.networkRevision = (state.networkRevision ?? 0) + 1;
   recalculateSpatialNetwork(state.plots);
+  refreshBuildingsRoadStatus(state);
   recalculateSynergiesAndPassengerDemand(state);
   return { ok: true };
 }

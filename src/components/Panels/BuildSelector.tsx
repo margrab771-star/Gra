@@ -6,11 +6,15 @@ import {
 } from '../../config/gameConfig';
 import { BUILDING_DEFINITION_LIST } from '../../data/buildings';
 import { RESOURCE_DEFINITIONS } from '../../data/resources';
-import { checkBuildingRequirements, getBuildingConstructionCost } from '../../engine/BuildingSystem';
+import {
+  checkBuildingRequirements,
+  getBuildingConstructionCost,
+  isBuildingAllowedInScenario,
+} from '../../engine/BuildingSystem';
 import { hasPlayerDiscoveredPlot } from '../../engine/PlotSystem';
 import { evaluateNonFinancialRequirements } from '../../engine/RequirementsSystem';
 import { previewBuildingSynergyAtPlot } from '../../engine/SynergySystem';
-import { hasRoadAccess, isRoadExemptBuilding } from '../../engine/TransportSystem';
+import { getPlotRoadAccessDetail, isRoadExemptBuilding } from '../../engine/TransportSystem';
 import type {
   BuildingCategory,
   BuildingType,
@@ -93,6 +97,7 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
     ).length;
 
     const categoryFiltered = BUILDING_DEFINITION_LIST.filter((def) => {
+      if (!isBuildingAllowedInScenario(def.type, gameState.settings.scenarioId)) return false;
       if (selectedCategory !== 'all' && def.category !== selectedCategory) return false;
       if (def.requiredCosmeticUnlockId) {
         if (def.type === 'season1DominionSpire') return true;
@@ -120,7 +125,9 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
       : categoryFiltered.filter(
           (def) => buildableNowSet.has(def.type) || def.type === 'season1DominionSpire'
         );
-    const plotHasRoadAccess = hasRoadAccess(gameState, plot, currentPlayer.id);
+    const roadAccessDetail = getPlotRoadAccessDetail(gameState, plot, currentPlayer.id);
+    const plotHasRoadAccess = roadAccessDetail === 'connected';
+    const isIsolatedRoadWarning = roadAccessDetail === 'isolated_road';
     const terrainLabel = localizeTerrain(plot.terrain, TERRAIN_NAMES[plot.terrain], lang);
 
     return (
@@ -146,18 +153,34 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
           </button>
         </div>
 
-        {/* Ostrzeżenie o braku drogi przy działce */}
+        {/* Ostrzeżenie o braku lub izolacji drogi przy działce */}
         {!plotHasRoadAccess && (
-          <div className="p-2.5 rounded-lg bg-rose-950/60 border border-rose-500/60 text-rose-200 text-[11px] leading-snug flex items-start gap-2">
-            <span className="shrink-0">🚫🛣️</span>
+          <div
+            className={`p-2.5 rounded-lg border text-[11px] leading-snug flex items-start gap-2 ${
+              isIsolatedRoadWarning
+                ? 'bg-amber-950/60 border-amber-500/60 text-amber-200'
+                : 'bg-rose-950/60 border-rose-500/60 text-rose-200'
+            }`}
+          >
+            <span className="shrink-0">{isIsolatedRoadWarning ? '⚠️' : '🚫🛣️'}</span>
             <span>
-              {lang === 'en' ? (
+              {isIsolatedRoadWarning ? (
+                lang === 'en' ? (
+                  <>
+                    Isolated road — connect it to the City Center or road network (or a same-company Warehouse for mining). New buildings (other than Corporate HQ and City Park) produce <strong>{formatMoney(0)}</strong> and <strong>0</strong> output until linked!
+                  </>
+                ) : (
+                  <>
+                    Droga odizolowana — połącz ją z Centrum Miasta lub siecią dróg (dla kopalń także z Magazynem firmy). Nowe budynki (poza HQ i Parkiem Miejskim) wygenerują <strong>0 zł</strong> i <strong>0</strong> produkcji do czasu połączenia!
+                  </>
+                )
+              ) : lang === 'en' ? (
                 <>
-                  No road or HQ on adjacent tiles (N/S/E/W). New buildings (other than Corporate HQ and City Park) produce <strong>{formatMoney(0)}</strong> and <strong>0</strong> output until connected by road!
+                  No adjacent road or HQ on neighboring tiles (N/S/E/W). New buildings (other than Corporate HQ and City Park) produce <strong>{formatMoney(0)}</strong> and <strong>0</strong> output until connected by road!
                 </>
               ) : (
                 <>
-                  Na sąsiednich polach (N/S/E/W) brakuje drogi lub HQ. Nowe budynki (poza Siedzibą Główną HQ i Parkiem Miejskim) wygenerują <strong>0 zł</strong> i <strong>0</strong> produkcji, dopóki nie doprowadzisz drogi!
+                  Brak przyległej drogi (N/S/E/W). Nowe budynki (poza Siedzibą Główną HQ i Parkiem Miejskim) wygenerują <strong>0 zł</strong> i <strong>0</strong> produkcji, dopóki nie doprowadzisz drogi!
                 </>
               )}
             </span>

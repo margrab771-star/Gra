@@ -15,6 +15,7 @@ import {
   hasPlayerSurveyedPlot,
   isPlotBuildingVisibleToViewer,
 } from '../../engine/PlotSystem';
+import { getPlotRoadAccessDetail } from '../../engine/TransportSystem';
 import type { GameState, Player, Plot, TollRate } from '../../engine/types';
 import { formatMoney } from '../../utils/formatters';
 import {
@@ -93,6 +94,11 @@ export const PlotPanel: React.FC<PlotPanelProps> = React.memo(
 
     const suggestedOffer = getSuggestedPlotBuyoutValuation(plot, false);
     const [offerPrice, setOfferPrice] = useState<number>(suggestedOffer);
+    const roadDetail = getPlotRoadAccessDetail(
+      gameState,
+      plot,
+      plot.building && !plot.building.destroyedRuins ? plot.building.ownerId : currentPlayer.id
+    );
 
     const rivals = gameState.players.filter(
       (p) => p.id !== currentPlayer.id && !p.isEliminated
@@ -200,28 +206,54 @@ export const PlotPanel: React.FC<PlotPanelProps> = React.memo(
           </div>
           <div className="flex justify-between gap-2">
             <span className="text-slate-400">{lang === 'en' ? 'Road Access' : 'Dostęp drogowy'}</span>
-            <span className={plot.hasRoad ? 'text-emerald-400 font-medium' : plot.distanceToRoad <= 2 ? 'text-sky-300' : 'text-amber-400'}>
+            <span
+              className={
+                plot.hasRoad
+                  ? roadDetail === 'isolated_road'
+                    ? 'text-amber-400 font-medium'
+                    : 'text-emerald-400 font-medium'
+                  : roadDetail === 'connected'
+                    ? 'text-emerald-400 font-medium'
+                    : roadDetail === 'isolated_road'
+                      ? 'text-amber-400 font-medium'
+                      : 'text-rose-400'
+              }
+            >
               {plot.hasRoad
-                ? plot.roadType === 'bridge'
+                ? `${
+                    plot.roadType === 'bridge'
+                      ? lang === 'en'
+                        ? 'Road Bridge'
+                        : 'Most Drogowy'
+                      : plot.roadType === 'highway'
+                        ? lang === 'en'
+                          ? 'Toll Highway'
+                          : 'Autostrada Płatna'
+                        : lang === 'en'
+                          ? 'Standard Road'
+                          : 'Droga Zwykła'
+                  }${roadDetail === 'isolated_road' ? (lang === 'en' ? ' (Isolated)' : ' (Odizolowana)') : ''}`
+                : roadDetail === 'connected'
                   ? lang === 'en'
-                    ? 'Road Bridge'
-                    : 'Most Drogowy'
-                  : plot.roadType === 'highway'
+                    ? '✓ Connected to network'
+                    : '✓ Połączona z siecią'
+                  : roadDetail === 'isolated_road'
                     ? lang === 'en'
-                      ? 'Toll Highway'
-                      : 'Autostrada Płatna'
+                      ? '⚠️ Isolated road nearby'
+                      : '⚠️ Odizolowana droga obok'
                     : lang === 'en'
-                      ? 'Standard Road'
-                      : 'Droga Zwykła'
-                : plot.terrain === 'urban'
-                  ? lang === 'en'
-                    ? 'Urban Zone (OK)'
-                    : 'Strefa Miejska (OK)'
-                  : lang === 'en'
-                    ? `${plot.distanceToRoad} tiles to road`
-                    : `${plot.distanceToRoad} pól od drogi`}
+                      ? `No adjacent road (${plot.distanceToRoad} tiles)`
+                      : `Brak przyległej drogi (${plot.distanceToRoad} pól)`}
             </span>
           </div>
+          {roadDetail === 'isolated_road' && (
+            <div className="pt-1 text-amber-300 text-[11px] border-t border-[#1c2434]">
+              ⚠️{' '}
+              {lang === 'en'
+                ? 'Isolated road — connect it to the City Center or road network.'
+                : 'Droga odizolowana — połącz ją z Centrum Miasta lub siecią dróg.'}
+            </div>
+          )}
           <div className="flex justify-between gap-2">
             <span className="text-slate-400">{lang === 'en' ? 'Utility Grid' : 'Media sieciowe'}</span>
             <span className="font-mono">

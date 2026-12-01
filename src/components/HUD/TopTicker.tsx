@@ -40,6 +40,7 @@ import {
   localizeSecretGoal,
 } from '../../i18n/dataTranslations';
 import { useI18n } from '../../i18n/useI18n';
+import type { SyncHealthStatus } from '../../network/multiplayerManager';
 import { AudioControl } from './AudioControl';
 import { MiniChart } from './MiniChart';
 
@@ -48,6 +49,9 @@ interface TopTickerProps {
   currentPlayer: Player;
   isMultiplayer: boolean;
   isHost: boolean;
+  mpSyncHealth?: SyncHealthStatus;
+  performanceMode?: boolean;
+  onTogglePerformanceMode?: () => void;
   showUtilityPopover: boolean;
   showTransportRoutes: boolean;
   pinnedResources: ResourceType[];
@@ -82,6 +86,9 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
     currentPlayer,
     isMultiplayer,
     isHost,
+    mpSyncHealth = 'stable',
+    performanceMode = false,
+    onTogglePerformanceMode,
     showUtilityPopover,
     showTransportRoutes,
     pinnedResources,
@@ -102,7 +109,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
     onSaveGame,
     onOpenMenu,
   }) => {
-    const { lang } = useI18n();
+    const { t, lang } = useI18n();
     const [showMarketModal, setShowMarketModal] = useState(false);
     const [showGoalsPopover, setShowGoalsPopover] = useState(false);
     const [showAuctionPopover, setShowAuctionPopover] = useState(false);
@@ -284,6 +291,21 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             title={lang === 'en' ? 'Strategy Guide & Handbook' : 'Kompendium Zasad i Samouczek'}
           >
             🎓
+          </button>
+        )}
+
+        {onTogglePerformanceMode && (
+          <button
+            type="button"
+            onClick={onTogglePerformanceMode}
+            className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-xs'} rounded border transition-colors ${
+              performanceMode
+                ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                : 'bg-[#111827] border-[#243044] text-slate-400 hover:border-amber-400/60 hover:text-amber-200'
+            }`}
+            title={t('perf.toggleTitle')}
+          >
+            ⚡
           </button>
         )}
 
@@ -689,15 +711,25 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             {isMultiplayer && (
               <>
                 <div
-                  className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/35 text-[10px] font-mono text-emerald-300"
+                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono ${
+                    mpSyncHealth === 'slow_host'
+                      ? 'bg-amber-500/15 border-amber-400/50 text-amber-200'
+                      : 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
+                  }`}
                   title={
-                    lang === 'en'
-                      ? `Clock synchronized with Host · Tick #${gameState.time.tick}`
-                      : `Zegar zsynchronizowany z Hostem · Tura #${gameState.time.tick}`
+                    mpSyncHealth === 'slow_host'
+                      ? t('mp.syncSlowHost', { tick: gameState.time.tick })
+                      : t('mp.syncStable', { tick: gameState.time.tick })
                   }
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                  <span>SYNC</span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      mpSyncHealth === 'slow_host'
+                        ? 'bg-amber-400 animate-pulse'
+                        : 'bg-emerald-400 animate-ping'
+                    }`}
+                  />
+                  <span>{mpSyncHealth === 'slow_host' ? 'SYNC~' : 'SYNC'}</span>
                   <span className="hidden lg:inline text-slate-400">#{gameState.time.tick}</span>
                 </div>
 

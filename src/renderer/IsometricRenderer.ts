@@ -18,6 +18,7 @@ export class IsometricRenderer {
   private height = 600;
   private dpr = 1;
   private frameCount = 0;
+  private performanceMode = false;
 
   // Offscreen static terrain buffer
   private offscreenCanvas: HTMLCanvasElement;
@@ -51,8 +52,14 @@ export class IsometricRenderer {
     this.offscreenCtx = octx;
   }
 
+  setPerformanceMode(enabled: boolean): void {
+    if (this.performanceMode === enabled) return;
+    this.performanceMode = enabled;
+    this.resize(this.width, this.height);
+  }
+
   resize(width: number, height: number): void {
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = this.performanceMode ? 1 : Math.min(2, window.devicePixelRatio || 1);
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
     this.canvas.width = Math.floor(this.width * this.dpr);
@@ -261,7 +268,8 @@ export class IsometricRenderer {
           tw,
           th,
           ownerColor,
-          plot.id === selectedPlotId
+          plot.id === selectedPlotId,
+          this.performanceMode
         );
       }
     }
@@ -274,8 +282,10 @@ export class IsometricRenderer {
       this.renderSynergyPreviewBadges(ctx, state, camera, tw, th, hoveredPlot, overlayOpts.previewBuildingType);
     }
 
-    // 4. Animowane pojazdy jadące po sieci dróg, morzu i w powietrzu
-    this.vehicleRenderer.renderVehicles(ctx, vehicles, camera, this.plotById);
+    // 4. Animowane pojazdy jadące po sieci dróg, morzu i w powietrzu (wyłączane w Trybie Wydajności)
+    if (!this.performanceMode) {
+      this.vehicleRenderer.renderVehicles(ctx, vehicles, camera, this.plotById, this.width, this.height);
+    }
 
     // 5. Efekty fal uderzeniowych, wybuchów rakiet/nuke, tarcz antyrakietowych i lotów balistycznych
     this.renderAntiMissileShieldPerimeters(ctx, camera, tw, th, selectedPlot, hoveredPlot, overlayOpts?.previewBuildingType ?? null);

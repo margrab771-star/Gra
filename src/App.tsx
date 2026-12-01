@@ -81,6 +81,8 @@ export function App() {
   const areaSelectedPlotIds = useGameStore((s) => s.areaSelectedPlotIds);
   const hoveredBuildType = useGameStore((s) => s.hoveredBuildType);
   const cloneBlueprintSource = useGameStore((s) => s.cloneBlueprintSource);
+  const performanceMode = useGameStore((s) => s.performanceMode);
+  const mpSyncHealth = useGameStore((s) => s.mpSyncHealth);
 
   const [financeInitialTab, setFinanceInitialTab] = useState<
     'pnl' | 'balance' | 'stocks' | 'grey'
@@ -468,8 +470,11 @@ export function App() {
   const handleCanvasTargetPlot = (plotId: string) => {
     if (targetMode === 'missile') actions.launchTacticalMissile(plotId);
     else if (targetMode === 'nuke') actions.launchNuclearStrike(plotId);
-    else if (targetMode === 'silo_tactical') actions.launchSiloMissile('tactical_emp', plotId);
-    else if (targetMode === 'silo_strategic') actions.launchSiloMissile('strategic_ballistic', plotId);
+    else if (targetMode === 'silo_tactical' && gameState.settings.scenarioId === 'missile_warfare') {
+      actions.launchSiloMissile('tactical_emp', plotId);
+    } else if (targetMode === 'silo_strategic' && gameState.settings.scenarioId === 'missile_warfare') {
+      actions.launchSiloMissile('strategic_ballistic', plotId);
+    }
   };
 
   const sidePanelContent = selectedPlot ? (
@@ -508,11 +513,14 @@ export function App() {
         onOpenB2BMarket={() => actions.setActiveModal('contracts')}
         onProposePlotOffer={actions.proposePlotOffer}
         onProposeContract={actions.proposeContract}
-        onStartSiloMissileTarget={(missileKind, sourcePlotId) =>
-          actions.setTargetMode(
-            missileKind === 'strategic_ballistic' ? 'silo_strategic' : 'silo_tactical',
-            sourcePlotId
-          )
+        onStartSiloMissileTarget={
+          gameState.settings.scenarioId === 'missile_warfare'
+            ? (missileKind, sourcePlotId) =>
+                actions.setTargetMode(
+                  missileKind === 'strategic_ballistic' ? 'silo_strategic' : 'silo_tactical',
+                  sourcePlotId
+                )
+            : undefined
         }
         onClose={() => actions.selectPlot(null)}
       />
@@ -579,6 +587,9 @@ export function App() {
         currentPlayer={currentPlayer}
         isMultiplayer={isMultiplayer}
         isHost={isHost}
+        mpSyncHealth={mpSyncHealth}
+        performanceMode={performanceMode}
+        onTogglePerformanceMode={actions.togglePerformanceMode}
         showUtilityPopover={showUtilityPopover}
         showTransportRoutes={showTransportRoutes}
         pinnedResources={pinnedResources}
@@ -625,6 +636,7 @@ export function App() {
             hoveredBuildType={hoveredBuildType}
             focusRequest={focusRequest}
             rightPanelOpen={rightPanelOpen}
+            performanceMode={performanceMode}
             onCancelSpecialMode={() => {
               actions.setTargetMode(null);
               actions.setCloneBlueprintSource(null);
@@ -650,8 +662,8 @@ export function App() {
             onSelectPlot={handleCanvasSelectPlot}
           />
 
-          {/* Pilny alert rakietowy HUD (Wojna Rakietowa PvP / Tarcza Anti-Missile) */}
-          {gameState.activeMissileAlert && (
+          {/* Pilny alert rakietowy HUD (tylko Wojna Rakietowa PvP) */}
+          {gameState.settings.scenarioId === 'missile_warfare' && gameState.activeMissileAlert && (
             <button
               type="button"
               onClick={() => {
@@ -850,12 +862,16 @@ export function App() {
           onStartMissileTarget={() => actions.setTargetMode('missile')}
           onStartNuclearProject={actions.startNuclearProject}
           onStartNuclearStrikeTarget={() => actions.setTargetMode('nuke')}
-          onStartSiloMissileTarget={(missileKind) => {
-            actions.setActiveModal('none');
-            actions.setTargetMode(
-              missileKind === 'strategic_ballistic' ? 'silo_strategic' : 'silo_tactical'
-            );
-          }}
+          onStartSiloMissileTarget={
+            gameState.settings.scenarioId === 'missile_warfare'
+              ? (missileKind) => {
+                  actions.setActiveModal('none');
+                  actions.setTargetMode(
+                    missileKind === 'strategic_ballistic' ? 'silo_strategic' : 'silo_tactical'
+                  );
+                }
+              : undefined
+          }
           onCreateCoalition={actions.createCoalition}
           onInviteCoalition={actions.inviteCoalition}
           onRespondCoalitionInvite={actions.respondCoalitionInvite}
@@ -936,6 +952,8 @@ export function App() {
         <PauseSaveModal
           saveSlots={saveSlotsMeta}
           isMultiplayer={isMultiplayer}
+          performanceMode={performanceMode}
+          onTogglePerformanceMode={actions.togglePerformanceMode}
           onSaveToSlot={actions.saveToSlot}
           onLoadFromSlot={actions.loadFromSlot}
           onExitToMenu={() => {

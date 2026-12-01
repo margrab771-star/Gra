@@ -52,7 +52,8 @@ import type {
 } from '../engine/types';
 import { submitLeaderboardResult } from '../network/leaderboardService';
 import { syncMatchRewardToCloud, type CloudAuthModalMode } from '../network/authManager';
-import { multiplayerManager } from '../network/multiplayerManager';
+import { multiplayerManager, type SyncHealthStatus } from '../network/multiplayerManager';
+import { refreshBuildingsRoadStatus } from '../engine/TransportSystem';
 import {
   buildHashForModal,
   buildHashForMultiplayer,
@@ -97,6 +98,8 @@ interface GameStoreState {
   lobbyState: LobbyState | null;
   initialRoomCode: string | null;
   mpLobbyTab: MpModeView;
+  mpSyncHealth: SyncHealthStatus;
+  performanceMode: boolean;
 
   toast: ToastMessage | null;
   savedAvailable: boolean;
@@ -163,6 +166,8 @@ interface GameStoreState {
   focusPlot: (plotId: string) => void;
   setShowTutorialModal: (show: boolean) => void;
   togglePinResource: (res: ResourceType) => void;
+  setPerformanceMode: (enabled: boolean) => void;
+  togglePerformanceMode: () => void;
 
   goToMenu: () => void;
   goToSetup: () => void;
@@ -332,6 +337,181 @@ interface GameStoreState {
   revealFogPlot: (plotId: string) => void;
 }
 
+const PERFORMANCE_MODE_STORAGE_KEY = 'market_dominion_performance_mode_v1';
+
+function loadInitialPerformanceMode(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(PERFORMANCE_MODE_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function savePerformanceMode(enabled: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PERFORMANCE_MODE_STORAGE_KEY, enabled ? 'true' : 'false');
+    }
+  } catch {
+    // Ignoruj błąd zapisu w środowiskach bez localStorage
+  }
+}
+
+function cloneNestedResourceRecord(
+  rec: Record<string, Partial<Record<GameState['resourcePrices'][number]['type'], number>>>
+): Record<string, Partial<Record<GameState['resourcePrices'][number]['type'], number>>> {
+  const out: Record<string, Partial<Record<GameState['resourcePrices'][number]['type'], number>>> = {};
+  for (const k of Object.keys(rec)) {
+    out[k] = { ...rec[k] };
+  }
+  return out;
+}
+
+/**
+ * Szybkie płytko-strukturalne klonowanie stanu gry dla mutacji tickowych i akcji gracza.
+ * Unika głębokiego `structuredClone` na tysiącach niezmiennych węzłów definicji technologii i pustych działek,
+ * zachowując pełną izolację wszystkich mutowalnych struktur rozgrywki oraz referencyjną spójność dla delt MP.
+ */
+function cloneGameStateFast(state: GameState): GameState {
+  const clonedPlots = state.plots.map((p) => {
+    const b = p.building;
+    const clonedBuilding = b
+      ? {
+          ...b,
+          storage: { ...b.storage },
+          status: { ...b.status },
+          costs: { ...b.costs },
+          productionPerTick: { ...b.productionPerTick },
+          consumptionPerTick: { ...b.consumptionPerTick },
+          activeHazard: b.activeHazard ? { ...b.activeHazard } : null,
+          inputBuffers: b.inputBuffers
+            ? Object.fromEntries(
+                Object.entries(b.inputBuffers).map(([rk, buf]) => [rk, buf ? { ...buf } : buf])
+              )
+            : undefined,
+          techTree: b.techTree.map((n) => ({ ...n })),
+        }
+      : null;
+
+    return {
+      ...p,
+      deposits: p.deposits.length > 0 ? p.deposits.map((d) => ({ ...d })) : p.deposits,
+      surveyedBy: p.surveyedBy ? { ...p.surveyedBy } : {},
+      blockedPlayers:
+        p.blockedPlayers && p.blockedPlayers.length > 0 ? [...p.blockedPlayers] : p.blockedPlayers,
+      activeSynergies:
+        p.activeSynergies && p.activeSynergies.length > 0
+          ? [...p.activeSynergies]
+          : p.activeSynergies,
+      building: clonedBuilding,
+    };
+  });
+
+  const clonedPlayers = state.players.map((pl) => {
+    const clonedGlobalTech: Player['globalTech'] = {};
+    for (const tk of Object.keys(pl.globalTech)) {
+      clonedGlobalTech[tk] = { ...pl.globalTech[tk] };
+    }
+    return {
+      ...pl,
+      influence: { ...pl.influence },
+      globalTech: clonedGlobalTech,
+      entrepreneurSkills: { ...pl.entrepreneurSkills },
+      loans: pl.loans.map((l) => ({ ...l })),
+      bonds: (pl.bonds ?? []).map((b) => ({ ...b })),
+      warehouseStockpile: { ...pl.warehouseStockpile },
+      stockLocations: pl.stockLocations ? cloneNestedResourceRecord(pl.stockLocations) : undefined,
+      stockpileAllocation: pl.stockpileAllocation
+        ? {
+            globalPercent: pl.stockpileAllocation.globalPercent,
+            byResource: { ...pl.stockpileAllocation.byResource },
+          }
+        : undefined,
+      defaultAutoRepair: { ...pl.defaultAutoRepair },
+      spiedPlayers: { ...pl.spiedPlayers },
+      actionCooldowns: { ...pl.actionCooldowns },
+      financialHistory: [...pl.financialHistory],
+      lastTickRevenueByCategory: { ...pl.lastTickRevenueByCategory },
+      lastTickCostsByCategory: { ...pl.lastTickCostsByCategory },
+      lastTickTaxes: { ...pl.lastTickTaxes },
+      pinnedResources: pl.pinnedResources ? [...pl.pinnedResources] : undefined,
+      secretGoals: pl.secretGoals ? pl.secretGoals.map((g) => ({ ...g })) : undefined,
+      revealedFogPlots: pl.revealedFogPlots ? { ...pl.revealedFogPlots } : undefined,
+      skillMilestonesEarned: pl.skillMilestonesEarned ? [...pl.skillMilestonesEarned] : undefined,
+      statsAccum: pl.statsAccum ? { ...pl.statsAccum } : undefined,
+    };
+  });
+
+  return {
+    ...state,
+    time: { ...state.time },
+    settings: {
+      ...state.settings,
+      mutators: state.settings.mutators ? { ...state.settings.mutators } : undefined,
+      weeklyBannedBuildings: state.settings.weeklyBannedBuildings
+        ? [...state.settings.weeklyBannedBuildings]
+        : undefined,
+    },
+    players: clonedPlayers,
+    plots: clonedPlots,
+    resourcePrices: state.resourcePrices.map((rp) => ({
+      ...rp,
+      history: [...rp.history],
+      candles:
+        rp.candles.length > 0
+          ? rp.candles.slice(0, -1).concat({ ...rp.candles[rp.candles.length - 1] })
+          : [],
+    })),
+    activeEvents: state.activeEvents.map((ev) => ({ ...ev })),
+    pendingForecasts: state.pendingForecasts.map((f) => ({ ...f })),
+    news: [...state.news],
+    contracts: state.contracts.map((c) => ({ ...c })),
+    cashTransfers: state.cashTransfers ? [...state.cashTransfers] : undefined,
+    plotOffers: state.plotOffers.map((o) => ({ ...o })),
+    vehicles: state.vehicles.map((v) => ({ ...v })),
+    transportLines: [...state.transportLines],
+    dispatches: (state.dispatches ?? []).map((d) => ({ ...d })),
+    fuelDeliveries: state.fuelDeliveries ? [...state.fuelDeliveries] : undefined,
+    b2bRoutes: state.b2bRoutes ? [...state.b2bRoutes] : undefined,
+    stocks: (state.stocks ?? []).map((s) => ({
+      ...s,
+      priceHistory: [...s.priceHistory],
+      holdings: { ...s.holdings },
+    })),
+    coalitions: (state.coalitions ?? []).map((c) => ({
+      ...c,
+      memberIds: [...c.memberIds],
+      invitedPlayerIds: [...c.invitedPlayerIds],
+    })),
+    naps: (state.naps ?? []).map((n) => ({ ...n })),
+    embargoes: (state.embargoes ?? []).map((e) => ({ ...e })),
+    patents: (state.patents ?? []).map((p) => ({ ...p })),
+    tenders: (state.tenders ?? []).map((t) => ({
+      ...t,
+      deliveredByPlayer: Object.fromEntries(
+        Object.entries(t.deliveredByPlayer).map(([pid, rec]) => [pid, { ...rec }])
+      ),
+    })),
+    marketCycles: state.marketCycles
+      ? state.marketCycles.map((mc) => ({ ...mc, history: [...mc.history] }))
+      : undefined,
+    blastEffects: state.blastEffects ? state.blastEffects.map((b) => ({ ...b })) : undefined,
+    chatMessages: state.chatMessages ? [...state.chatMessages] : undefined,
+    activeLaws: [...state.activeLaws],
+    notifications: [...state.notifications],
+    government: state.government
+      ? { ...state.government, lobbyVotes: { ...state.government.lobbyVotes } }
+      : undefined,
+    liveAuction: state.liveAuction ? { ...state.liveAuction } : null,
+    matchStatsHistory: state.matchStatsHistory ? [...state.matchStatsHistory] : undefined,
+    activeBreakthrough: state.activeBreakthrough ? { ...state.activeBreakthrough } : null,
+    missileFlights: state.missileFlights ? state.missileFlights.map((m) => ({ ...m })) : undefined,
+    activeMissileAlert: state.activeMissileAlert ? { ...state.activeMissileAlert } : null,
+    disconnectAlert: state.disconnectAlert ? { ...state.disconnectAlert } : null,
+    speedRequest: state.speedRequest ? { ...state.speedRequest } : null,
+  };
+}
+
 const initialRoute: ParsedHashRoute =
   typeof window !== 'undefined'
     ? parseHashRoute(window.location.hash, window.location.search)
@@ -419,6 +599,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   lobbyState: null,
   initialRoomCode: initialRoute.screen === 'multiplayer' ? initialRoute.roomCode : null,
   mpLobbyTab: initialRoute.screen === 'multiplayer' ? initialRoute.mpTab : 'choose',
+  mpSyncHealth: 'stable',
+  performanceMode: loadInitialPerformanceMode(),
 
   toast: null,
   savedAvailable: hasSavedGame(),
@@ -908,12 +1090,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   setShowUtilityPopover: (show) => set({ showUtilityPopover: show }),
   setHeatmapMode: (mode) => set({ heatmapMode: mode }),
-  setTargetMode: (mode, sourcePlotId = null) =>
+  setTargetMode: (mode, sourcePlotId = null) => {
+    if (
+      (mode === 'silo_tactical' || mode === 'silo_strategic') &&
+      get().gameState?.settings.scenarioId !== 'missile_warfare'
+    ) {
+      return;
+    }
     set({
       targetMode: mode,
       siloSourcePlotId: mode ? sourcePlotId : null,
       cloneBuildingType: null,
-    }),
+    });
+  },
   setCloneBuildingType: (bType) =>
     set({ cloneBuildingType: bType, targetMode: null, siloSourcePlotId: null }),
   focusPlot: (plotId) =>
@@ -931,6 +1120,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         : [...s.pinnedResources, res].slice(0, 8);
       return { pinnedResources: next };
     }),
+
+  setPerformanceMode: (enabled) => {
+    savePerformanceMode(enabled);
+    set({ performanceMode: enabled });
+  },
+  togglePerformanceMode: () => {
+    const next = !get().performanceMode;
+    savePerformanceMode(next);
+    set({ performanceMode: next });
+  },
 
   initNetworkListeners: () => {
     multiplayerManager.setCallbacks({
@@ -952,9 +1151,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       },
       onGameOver: (victoryFullState, assignedId) => {
         const localId = assignedId || get().localPlayerId;
-        const nextVictory = structuredClone(victoryFullState);
-        nextVictory.currentPlayerId = localId;
-        nextVictory.speed = 0;
+        const nextVictory: GameState = {
+          ...victoryFullState,
+          currentPlayerId: localId,
+          speed: 0,
+        };
 
         if (!get().recordedMatchEnded) {
           const me = nextVictory.players.find((p) => p.id === localId);
@@ -972,8 +1173,26 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       onStateSync: (remoteState, assignedId) => {
         const localId = assignedId || get().localPlayerId;
         const prevGs = get().gameState;
-        const synced = structuredClone(remoteState);
-        synced.currentPlayerId = localId;
+        const needRoadRefresh =
+          !prevGs ||
+          (prevGs.networkRevision ?? -1) !== (remoteState.networkRevision ?? 0) ||
+          (prevGs.coalitions?.length ?? 0) !== (remoteState.coalitions?.length ?? 0) ||
+          (prevGs.embargoes?.length ?? 0) !== (remoteState.embargoes?.length ?? 0);
+
+        const synced: GameState = {
+          ...remoteState,
+          currentPlayerId: localId,
+          plots: needRoadRefresh
+            ? remoteState.plots.map((p) =>
+                p.building
+                  ? { ...p, building: { ...p.building, status: { ...p.building.status } } }
+                  : p
+              )
+            : remoteState.plots,
+        };
+        if (needRoadRefresh) {
+          refreshBuildingsRoadStatus(synced);
+        }
 
         if (prevGs) {
           const prevTransferIds = new Set((prevGs.cashTransfers ?? []).map((t) => t.id));
@@ -1052,14 +1271,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       onClientReconnected: (playerId) => {
         const gs = get().gameState;
         if (!gs || !get().isHost) return;
-        const next = structuredClone(gs);
+        const next: GameState = {
+          ...gs,
+          players: gs.players.map((p) =>
+            p.id === playerId && !p.isAI ? { ...p, connectionStatus: 'connected' } : p
+          ),
+          disconnectAlert: gs.disconnectAlert?.playerId === playerId ? null : gs.disconnectAlert,
+        };
         const target = next.players.find((p) => p.id === playerId);
-        if (target && !target.isAI) {
-          target.connectionStatus = 'connected';
-        }
-        if (next.disconnectAlert?.playerId === playerId) {
-          next.disconnectAlert = null;
-        }
         set({ gameState: next });
         get().showToast(
           true,
@@ -1073,7 +1292,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         if (!gs || !get().isHost) return;
         const hostId = get().localPlayerId;
         const en = getCurrentLanguage() === 'en';
-        const next = structuredClone(gs);
+        const next = cloneGameStateFast(gs);
         const res = applyPlayerAction(next, action);
         if (res.ok && action.type === 'transferCashB2B' && action.recipientId === hostId) {
           const sender = next.players.find((p) => p.id === action.playerId);
@@ -1106,21 +1325,26 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       onPeerDisconnected: (playerId) => {
         const gs = get().gameState;
         if (!gs) return;
-        const next = structuredClone(gs);
-        const target = next.players.find((p) => p.id === playerId);
-        if (target && !target.isAI) {
-          target.connectionStatus = 'disconnected';
-          next.disconnectAlert = {
-            playerId: target.id,
-            playerName: target.name,
-            companyName: target.companyName,
-            timestamp: Date.now(),
-            reconnectDeadlineMs: Date.now() + 60_000,
+        const targetOld = gs.players.find((p) => p.id === playerId);
+        if (targetOld && !targetOld.isAI) {
+          const next: GameState = {
+            ...gs,
+            players: gs.players.map((p) =>
+              p.id === playerId && !p.isAI ? { ...p, connectionStatus: 'disconnected' } : p
+            ),
+            disconnectAlert: {
+              playerId: targetOld.id,
+              playerName: targetOld.name,
+              companyName: targetOld.companyName,
+              timestamp: Date.now(),
+              reconnectDeadlineMs: Date.now() + 60_000,
+            },
           };
           set({ gameState: next });
           multiplayerManager.broadcastStateSync(next, true);
         }
       },
+      onSyncHealthChange: (health) => set({ mpSyncHealth: health }),
       onHostDisconnected: () => {
         get().showToast(
           false,
@@ -1244,15 +1468,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   takeoverDisconnectedPlayer: (playerId) => {
     const gs = get().gameState;
     if (!gs || !get().isHost) return;
-    const next = structuredClone(gs);
+    const next: GameState = {
+      ...gs,
+      players: gs.players.map((pl) =>
+        pl.id === playerId
+          ? {
+              ...pl,
+              isAI: true,
+              aiStrategy: pl.aiStrategy ?? 'industrialist',
+              aiDifficulty: gs.settings.aiDifficulty,
+              connectionStatus: 'ai_takeover',
+            }
+          : pl
+      ),
+      disconnectAlert: null,
+    };
     const p = next.players.find((pl) => pl.id === playerId);
-    if (p) {
-      p.isAI = true;
-      p.aiStrategy = p.aiStrategy ?? 'industrialist';
-      p.aiDifficulty = next.settings.aiDifficulty;
-      p.connectionStatus = 'ai_takeover';
-    }
-    next.disconnectAlert = null;
     set({ gameState: next });
     multiplayerManager.broadcastStateSync(next, true);
     get().showToast(
@@ -1266,9 +1497,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   pauseOnDisconnect: () => {
     const gs = get().gameState;
     if (!gs || !get().isHost) return;
-    const next = structuredClone(gs);
-    next.speed = 0;
-    next.disconnectAlert = null;
+    const next: GameState = {
+      ...gs,
+      speed: 0,
+      disconnectAlert: null,
+    };
     set({ gameState: next });
     multiplayerManager.broadcastStateSync(next, true);
   },
@@ -1284,9 +1517,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (!gameState || gameState.phase !== 'Playing' || gameState.speed === 0) return;
     if (isMultiplayer && !isHost) return;
 
-    const next = structuredClone(gameState);
+    const tickStart = typeof performance !== 'undefined' ? performance.now() : 0;
+    const next = cloneGameStateFast(gameState);
     stepGameSimulation(next);
     next.currentPlayerId = localPlayerId;
+    if (isMultiplayer && isHost && typeof performance !== 'undefined') {
+      multiplayerManager.reportHostTickDuration(performance.now() - tickStart);
+    }
 
     const wonNow = Boolean(
       (next.winnerId && !gameState.winnerId) ||
@@ -1351,9 +1588,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       !gameState.challengeCompleted &&
       gameState.challengeTimeRemaining > 0;
 
-    const next = structuredClone(gameState);
-    next.elapsedSeconds += 1;
-    next.lastSyncTimestamp = Date.now();
+    const next: GameState = {
+      ...gameState,
+      elapsedSeconds: gameState.elapsedSeconds + 1,
+      lastSyncTimestamp: Date.now(),
+      liveAuction: gameState.liveAuction ? { ...gameState.liveAuction } : null,
+    };
     let justCompleted = false;
 
     if (next.liveAuction && next.liveAuction.status === 'active') {
@@ -1406,13 +1646,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   continueEndlessAfterVictory: () => {
     const gs = get().gameState;
     if (!gs) return;
-    const next = structuredClone(gs);
-    next.phase = 'Playing';
-    next.speed = 1;
-    next.settings.mode = 'endless';
-    next.challengeCompleted = true;
-    next.winnerId = null;
-    next.victoryReason = null;
+    const next: GameState = {
+      ...gs,
+      phase: 'Playing',
+      speed: 1,
+      settings: { ...gs.settings, mode: 'endless' },
+      challengeCompleted: true,
+      winnerId: null,
+      victoryReason: null,
+    };
     set({ gameState: next, showVictoryModal: false });
     if (get().isMultiplayer && get().isHost) {
       multiplayerManager.broadcastStateSync(next, true);
@@ -1441,12 +1683,27 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const { gameState, isMultiplayer, isHost } = get();
     if (!gameState) return;
 
+    const isMissileOnly =
+      action.type === 'launchSiloMissile' ||
+      (action.type === 'buildOnPlot' &&
+        (action.buildingType === 'missileSilo' || action.buildingType === 'antiMissileShield'));
+    if (isMissileOnly && gameState.settings.scenarioId !== 'missile_warfare') {
+      const en = getCurrentLanguage() === 'en';
+      get().showToast(
+        false,
+        en
+          ? 'Missile Silos and Anti-Missile Shields are restricted to Missile Warfare.'
+          : 'Silosy Rakietowe i Tarcze Antyrakietowe są dostępne wyłącznie w Wojnie Rakietowej.'
+      );
+      return;
+    }
+
     if (isMultiplayer && !isHost) {
       multiplayerManager.sendActionToHost(action);
       return;
     }
 
-    const next = structuredClone(gameState);
+    const next = cloneGameStateFast(gameState);
     const res = applyPlayerAction(next, action);
     if (res.message) {
       get().showToast(res.ok, res.message);

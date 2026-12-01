@@ -48,14 +48,29 @@ export class BuildingRenderer {
     tileW: number,
     tileH: number,
     ownerColor: string,
-    isSelected: boolean
+    isSelected: boolean,
+    lowDetail = false
   ): void {
     const scale = tileW / 64;
     ctx.save();
     ctx.translate(screenX, screenY);
 
     if (isSelected) {
-      this.drawSelectionGlow(ctx, tileW, tileH);
+      if (lowDetail) {
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.6;
+        const hw = tileW * 0.44;
+        const hh = tileH * 0.44;
+        ctx.beginPath();
+        ctx.moveTo(0, -hh);
+        ctx.lineTo(hw, 0);
+        ctx.lineTo(0, hh);
+        ctx.lineTo(-hw, 0);
+        ctx.closePath();
+        ctx.stroke();
+      } else {
+        this.drawSelectionGlow(ctx, tileW, tileH);
+      }
     }
 
     const visualTier = this.computeVisualTier(building);
@@ -77,21 +92,25 @@ export class BuildingRenderer {
     }
 
     if (building.destroyedRuins) {
-      this.drawDamageSmoke(ctx, scale);
+      if (!lowDetail) {
+        this.drawDamageSmoke(ctx, scale);
+      }
       this.drawOwnerAndLevelBadge(ctx, scale, 0, ownerColor);
       ctx.restore();
       return;
     }
 
-    // 2. Lekkie nakładki animowane (turbiny, kiwon, dym, para, diabelski młyn, rdzeń)
-    this.drawDynamicOverlays(ctx, scale, building, levelBucket, visualTier, ownerColor);
+    // 2. Lekkie nakładki animowane (wyłączone w Trybie Wydajności dla maksymalnej płynności)
+    if (!lowDetail) {
+      this.drawDynamicOverlays(ctx, scale, building, levelBucket, visualTier, ownerColor);
 
-    if (building.status.upgradeActive) {
-      this.drawUpgradeScaffolding(ctx, scale);
-    }
+      if (building.status.upgradeActive) {
+        this.drawUpgradeScaffolding(ctx, scale);
+      }
 
-    if (building.damagePercent >= 55) {
-      this.drawDamageSmoke(ctx, scale);
+      if (building.damagePercent >= 55) {
+        this.drawDamageSmoke(ctx, scale);
+      }
     }
 
     if (building.activeHazard?.kind === 'fire' || building.status.onFire) {
