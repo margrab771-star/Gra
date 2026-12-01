@@ -1,75 +1,13 @@
-import type { GameMode, LeaderboardEntry } from '../engine/types';
+import type { GameMode, LeaderboardEntry, ScenarioId } from '../engine/types';
+import { getSupabaseRealtimeClient } from './supabaseTransport';
 
-const LEADERBOARD_KEY = 'market_dominion_global_leaderboard_v1';
-
-const SEED_ENTRIES: LeaderboardEntry[] = [
-  {
-    id: 'seed_1',
-    rank: 1,
-    playerName: 'Aleksander Sterling',
-    companyName: 'Sterling Atom & Grid',
-    netWorth: 28_450_000,
-    strategy: 'Monopolista Energetyczno-Tech',
-    score: 28450,
-    mode: 'challenge1h',
-    date: '2026-11-12',
-    source: 'local',
-  },
-  {
-    id: 'seed_2',
-    rank: 2,
-    playerName: 'Katarzyna Nowicka',
-    companyName: 'Vistula Heavy Metals',
-    netWorth: 21_900_000,
-    strategy: 'Baron Surowcowo-Przemysłowy',
-    score: 21900,
-    mode: 'challenge1h',
-    date: '2026-11-15',
-    source: 'local',
-  },
-  {
-    id: 'seed_3',
-    rank: 3,
-    playerName: 'Mikołaj Brandt',
-    companyName: 'Brandt Estates S.A.',
-    netWorth: 17_600_000,
-    strategy: 'Magnat Nieruchomości',
-    score: 17600,
-    mode: 'challenge1h',
-    date: '2026-11-18',
-    source: 'local',
-  },
-  {
-    id: 'seed_4',
-    rank: 4,
-    playerName: 'Weronika Szara',
-    companyName: 'Vox Media Holdings',
-    netWorth: 14_320_000,
-    strategy: 'Szara Eminencja',
-    score: 14320,
-    mode: 'mp_fast',
-    date: '2026-11-20',
-    source: 'local',
-  },
-  {
-    id: 'seed_5',
-    rank: 5,
-    playerName: 'Janusz Kowalczyk',
-    companyName: 'Pol-Chain Logistics',
-    netWorth: 11_800_000,
-    strategy: 'Architekt Łańcuchów B2B',
-    score: 11800,
-    mode: 'challenge1h',
-    date: '2026-11-22',
-    source: 'local',
-  },
-];
+export const LEADERBOARD_KEY = 'market_dominion_global_leaderboard_v3';
 
 function getSupabaseConfig(): { url: string; anonKey: string } | null {
-  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
-  if (url && anonKey && url.startsWith('http')) {
-    return { url: url.replace(/\/$/, ''), anonKey };
+  const url = import.meta.env?.VITE_SUPABASE_URL as string | undefined;
+  const anonKey = import.meta.env?.VITE_SUPABASE_ANON_KEY as string | undefined;
+  if (url && anonKey && url.trim().startsWith('http')) {
+    return { url: url.trim().replace(/\/$/, ''), anonKey: anonKey.trim() };
   }
   return null;
 }
@@ -79,16 +17,14 @@ export function isCloudLeaderboardConfigured(): boolean {
 }
 
 export function loadLocalLeaderboard(): LeaderboardEntry[] {
+  if (typeof localStorage === 'undefined') return [];
   try {
     const raw = localStorage.getItem(LEADERBOARD_KEY);
-    if (!raw) {
-      localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(SEED_ENTRIES));
-      return [...SEED_ENTRIES];
-    }
+    if (!raw) return [];
     const parsed = JSON.parse(raw) as LeaderboardEntry[];
-    return rankEntries(Array.isArray(parsed) && parsed.length > 0 ? parsed : SEED_ENTRIES);
+    return Array.isArray(parsed) ? rankEntries(parsed) : [];
   } catch {
-    return [...SEED_ENTRIES];
+    return [];
   }
 }
 
@@ -99,7 +35,7 @@ export async function fetchGlobalLeaderboard(): Promise<LeaderboardEntry[]> {
 
   try {
     const res = await fetch(
-      `${cfg.url}/rest/v1/leaderboard?select=*&order=net_worth.desc&limit=30`,
+      `${cfg.url}/rest/v1/leaderboard?select=id,player_name,company_name,net_worth,strategy,score,mode,scenario_id,date_label,created_at&order=net_worth.desc&limit=50`,
       {
         headers: {
           apikey: cfg.anonKey,
@@ -109,18 +45,20 @@ export async function fetchGlobalLeaderboard(): Promise<LeaderboardEntry[]> {
     );
     if (!res.ok) return local;
     const rows = (await res.json()) as Array<{
-      id: string;
+      id: string | number;
       player_name: string;
       company_name: string;
       net_worth: number;
       strategy: string;
       score: number;
       mode: GameMode;
+      scenario_id?: ScenarioId;
+      date_label?: string;
       created_at?: string;
     }>;
 
     const remote: LeaderboardEntry[] = rows.map((r, i) => ({
-      id: String(r.id),
+      id: `sb_${r.id}`,
       rank: i + 1,
       playerName: r.player_name,
       companyName: r.company_name,
@@ -128,7 +66,7 @@ export async function fetchGlobalLeaderboard(): Promise<LeaderboardEntry[]> {
       strategy: r.strategy,
       score: Number(r.score),
       mode: r.mode || 'challenge1h',
-      date: (r.created_at ?? new Date().toISOString()).slice(0, 10),
+      date: r.date_label || (r.created_at ?? new Date().toISOString()).slice(0, 10),
       source: 'supabase',
     }));
 
@@ -144,8 +82,10 @@ export async function submitLeaderboardResult(entry: {
   netWorth: number;
   strategy: string;
   mode: GameMode;
+  scenarioId?: ScenarioId;
 }): Promise<LeaderboardEntry[]> {
   const score = Math.max(0, Math.round(entry.netWorth / 1000));
+  const dateLabel = new Date().toISOString().slice(0, 10);
   const record: LeaderboardEntry = {
     id: `lb_${Date.now().toString(36)}`,
     rank: 0,
@@ -155,41 +95,39 @@ export async function submitLeaderboardResult(entry: {
     strategy: entry.strategy,
     score,
     mode: entry.mode,
-    date: new Date().toISOString().slice(0, 10),
+    date: dateLabel,
     isCurrentPlayer: true,
     source: 'local',
   };
 
   const current = loadLocalLeaderboard();
   const updated = rankEntries([record, ...current]).slice(0, 50);
-  try {
-    localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(updated));
-  } catch {
-    // ignore storage quota errors
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(updated));
+    } catch {
+      // ignore storage quota errors
+    }
   }
 
-  const cfg = getSupabaseConfig();
-  if (cfg) {
+  // Authenticated cloud submission via anti-cheat SECURITY DEFINER RPC
+  const client = getSupabaseRealtimeClient();
+  if (client) {
     try {
-      await fetch(`${cfg.url}/rest/v1/leaderboard`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: cfg.anonKey,
-          Authorization: `Bearer ${cfg.anonKey}`,
-          Prefer: 'return=minimal',
-        },
-        body: JSON.stringify({
-          player_name: record.playerName,
-          company_name: record.companyName,
-          net_worth: record.netWorth,
-          strategy: record.strategy,
-          score: record.score,
-          mode: record.mode,
-        }),
-      });
+      const { data: sessionData } = await client.auth.getSession();
+      if (sessionData.session) {
+        await client.rpc('submit_leaderboard_score', {
+          p_company_name: entry.companyName,
+          p_net_worth: Math.round(entry.netWorth),
+          p_strategy: entry.strategy,
+          p_score: score,
+          p_mode: entry.mode,
+          p_scenario_id: entry.scenarioId ?? 'sandbox',
+          p_date_label: dateLabel,
+        });
+      }
     } catch {
-      // Fallback already persisted in localStorage
+      // Offline / guest fallback stays in localStorage cache
     }
   }
 

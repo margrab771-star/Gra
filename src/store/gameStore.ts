@@ -51,6 +51,7 @@ import type {
   UserAccountProfile,
 } from '../engine/types';
 import { submitLeaderboardResult } from '../network/leaderboardService';
+import { syncMatchRewardToCloud, type CloudAuthModalMode } from '../network/authManager';
 import { multiplayerManager } from '../network/multiplayerManager';
 import {
   buildHashForModal,
@@ -105,7 +106,8 @@ interface GameStoreState {
   showTransportRoutes: boolean;
   showUtilityPopover: boolean;
   heatmapMode: MapHeatmapMode;
-  targetMode: 'missile' | 'nuke' | null;
+  targetMode: 'missile' | 'nuke' | 'silo_tactical' | 'silo_strategic' | null;
+  siloSourcePlotId: string | null;
   cloneBuildingType: BuildingType | null;
   focusRequest: { plotId: string; nonce: number } | null;
   showTutorialModal: boolean;
@@ -114,6 +116,7 @@ interface GameStoreState {
   // v6.0, v7.0 & v9.0 UI/Profile/QoL State
   activeProfile: UserAccountProfile;
   showAuthModal: boolean;
+  authModalMode: CloudAuthModalMode;
   showProfileModal: boolean;
   showWeeklyModal: boolean;
   showShopModal: boolean;
@@ -138,6 +141,7 @@ interface GameStoreState {
   } | null;
 
   setShowAuthModal: (show: boolean) => void;
+  openAuthModal: (mode?: CloudAuthModalMode) => void;
   setShowProfileModal: (show: boolean) => void;
   setShowWeeklyModal: (show: boolean) => void;
   setShowShopModal: (show: boolean) => void;
@@ -151,7 +155,10 @@ interface GameStoreState {
     src: { buildingId: string; buildingType: BuildingType; includeUpgrades: boolean } | null
   ) => void;
 
-  setTargetMode: (mode: 'missile' | 'nuke' | null) => void;
+  setTargetMode: (
+    mode: 'missile' | 'nuke' | 'silo_tactical' | 'silo_strategic' | null,
+    sourcePlotId?: string | null
+  ) => void;
   setCloneBuildingType: (bType: BuildingType | null) => void;
   focusPlot: (plotId: string) => void;
   setShowTutorialModal: (show: boolean) => void;
@@ -189,14 +196,14 @@ interface GameStoreState {
     name: string,
     company: string,
     color: string,
-    opts?: { archetype?: ArchetypeId; isPublic?: boolean; roomName?: string }
+    opts?: { archetype?: ArchetypeId; isPublic?: boolean; roomName?: string; roomPassword?: string }
   ) => Promise<void>;
   joinMultiplayerRoom: (
     code: string,
     name: string,
     company: string,
     color: string,
-    opts?: { archetype?: ArchetypeId }
+    opts?: { archetype?: ArchetypeId; password?: string }
   ) => Promise<void>;
   startMultiplayerMatch: () => void;
   requestFullSync: () => void;
@@ -271,6 +278,10 @@ interface GameStoreState {
     targetBuildingId?: string
   ) => void;
   launchTacticalMissile: (targetPlotId: string) => void;
+  launchSiloMissile: (
+    missileKind: 'tactical_emp' | 'strategic_ballistic',
+    targetPlotId: string
+  ) => void;
   startNuclearProject: () => void;
   launchNuclearStrike: (targetPlotId: string) => void;
   createCoalition: (name: string, tag: string, color: string) => void;
@@ -328,6 +339,61 @@ const initialRoute: ParsedHashRoute =
 const initialActiveProfile = getActiveProfile();
 applyUiThemeToDocument(initialActiveProfile.uiThemeId);
 
+function finalizeMatchRewardsAndLeaderboard(
+  state: GameState,
+  me: Player,
+  set: (partial: Partial<GameStoreState>) => void,
+  get: () => GameStoreState
+): void {
+  if (get().recordedMatchEnded) return;
+  submitLeaderboardResult({
+    playerName: me.name,
+    companyName: me.companyName,
+    netWorth: me.netWorth,
+    strategy: me.dominantStrategy,
+    mode: state.settings.mode,
+    scenarioId: state.settings.scenarioId,
+  });
+  const reward = recordCompletedMatchToProfile(state, me);
+  set({
+    recordedMatchEnded: true,
+    lastMatchRewardSummary: {
+      xpEarned: reward.xpEarned,
+      mCoinsEarned: reward.mCoinsEarned,
+      bpXpEarned: reward.bpXpEarned,
+      rewardMultiplier: reward.rewardMultiplier,
+      tooShortForCoins: reward.tooShortForCoins,
+      completedQuests: reward.completedQuests,
+      newlyUnlocked: reward.newlyUnlocked,
+    },
+    activeProfile: reward.profile,
+  });
+
+  if (reward.profile.isCloudVerified) {
+    const isCoalitionWin = Boolean(
+      state.winningCoalitionId &&
+        (state.coalitions ?? [])
+          .find((c) => c.id === state.winningCoalitionId)
+          ?.memberIds.includes(me.id)
+    );
+    const won = state.winnerId === me.id || isCoalitionWin;
+    void syncMatchRewardToCloud({
+      state,
+      player: me,
+      won,
+      score: Math.max(0, Math.round(me.netWorth / 1000)),
+      xpEarned: reward.xpEarned,
+      mCoinsEarned: reward.mCoinsEarned,
+      bpXpEarned: reward.bpXpEarned,
+      localProfile: reward.profile,
+    }).then((syncedProfile) => {
+      if (syncedProfile) {
+        set({ activeProfile: syncedProfile });
+      }
+    });
+  }
+}
+
 export const useGameStore = create<GameStoreState>((set, get) => ({
   phase:
     initialRoute.screen === 'singleplayer'
@@ -363,6 +429,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   showUtilityPopover: false,
   heatmapMode: 'standard',
   targetMode: null,
+  siloSourcePlotId: null,
   cloneBuildingType: null,
   focusRequest: null,
   showTutorialModal: initialRoute.screen === 'modal' && initialRoute.modal === 'guide',
@@ -370,6 +437,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   activeProfile: initialActiveProfile,
   showAuthModal: false,
+  authModalMode: 'login',
   showProfileModal: initialRoute.screen === 'modal' && initialRoute.modal === 'profile',
   showWeeklyModal: initialRoute.screen === 'modal' && initialRoute.modal === 'weekly',
   showShopModal: initialRoute.screen === 'modal' && initialRoute.modal === 'shop',
@@ -381,7 +449,23 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   hoveredBuildType: null,
   cloneBlueprintSource: null,
 
-  setShowAuthModal: (show) => set({ showAuthModal: show }),
+  setShowAuthModal: (show) =>
+    set((prev) => ({
+      showAuthModal: show,
+      authModalMode:
+        show && !prev.activeProfile.isGuest && prev.activeProfile.isCloudVerified
+          ? 'settings'
+          : 'login',
+    })),
+  openAuthModal: (mode) =>
+    set((prev) => ({
+      showAuthModal: true,
+      authModalMode:
+        mode ??
+        (!prev.activeProfile.isGuest && prev.activeProfile.isCloudVerified
+          ? 'settings'
+          : 'login'),
+    })),
   setShowProfileModal: (show) => set({ showProfileModal: show }),
   setShowWeeklyModal: (show) => set({ showWeeklyModal: show }),
   setShowShopModal: (show) => set({ showShopModal: show }),
@@ -824,8 +908,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   setShowUtilityPopover: (show) => set({ showUtilityPopover: show }),
   setHeatmapMode: (mode) => set({ heatmapMode: mode }),
-  setTargetMode: (mode) => set({ targetMode: mode, cloneBuildingType: null }),
-  setCloneBuildingType: (bType) => set({ cloneBuildingType: bType, targetMode: null }),
+  setTargetMode: (mode, sourcePlotId = null) =>
+    set({
+      targetMode: mode,
+      siloSourcePlotId: mode ? sourcePlotId : null,
+      cloneBuildingType: null,
+    }),
+  setCloneBuildingType: (bType) =>
+    set({ cloneBuildingType: bType, targetMode: null, siloSourcePlotId: null }),
   focusPlot: (plotId) =>
     set({
       selectedPlotId: plotId,
@@ -869,27 +959,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         if (!get().recordedMatchEnded) {
           const me = nextVictory.players.find((p) => p.id === localId);
           if (me) {
-            submitLeaderboardResult({
-              playerName: me.name,
-              companyName: me.companyName,
-              netWorth: me.netWorth,
-              strategy: me.dominantStrategy,
-              mode: nextVictory.settings.mode,
-            });
-            const reward = recordCompletedMatchToProfile(nextVictory, me);
-            set({
-              recordedMatchEnded: true,
-              lastMatchRewardSummary: {
-                xpEarned: reward.xpEarned,
-                mCoinsEarned: reward.mCoinsEarned,
-                bpXpEarned: reward.bpXpEarned,
-                rewardMultiplier: reward.rewardMultiplier,
-                tooShortForCoins: reward.tooShortForCoins,
-                completedQuests: reward.completedQuests,
-                newlyUnlocked: reward.newlyUnlocked,
-              },
-              activeProfile: reward.profile,
-            });
+            finalizeMatchRewardsAndLeaderboard(nextVictory, me, set, get);
           }
         }
         set({
@@ -960,27 +1030,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         if (showVic && !get().recordedMatchEnded) {
           const me = synced.players.find((p) => p.id === localId);
           if (me) {
-            submitLeaderboardResult({
-              playerName: me.name,
-              companyName: me.companyName,
-              netWorth: me.netWorth,
-              strategy: me.dominantStrategy,
-              mode: synced.settings.mode,
-            });
-            const reward = recordCompletedMatchToProfile(synced, me);
-            set({
-              recordedMatchEnded: true,
-              lastMatchRewardSummary: {
-                xpEarned: reward.xpEarned,
-                mCoinsEarned: reward.mCoinsEarned,
-                bpXpEarned: reward.bpXpEarned,
-                rewardMultiplier: reward.rewardMultiplier,
-                tooShortForCoins: reward.tooShortForCoins,
-                completedQuests: reward.completedQuests,
-                newlyUnlocked: reward.newlyUnlocked,
-              },
-              activeProfile: reward.profile,
-            });
+            finalizeMatchRewardsAndLeaderboard(synced, me, set, get);
           }
         }
         set((prev) => {
@@ -1065,6 +1115,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             playerName: target.name,
             companyName: target.companyName,
             timestamp: Date.now(),
+            reconnectDeadlineMs: Date.now() + 60_000,
           };
           set({ gameState: next });
           multiplayerManager.broadcastStateSync(next, true);
@@ -1075,6 +1126,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           false,
           getCurrentLanguage() === 'en' ? 'Lost connection to Room Host.' : 'Utracono połączenie z Hostem pokoju.'
         );
+      },
+      onKicked: (reason) => {
+        get().leaveMultiplayer();
+        get().showToast(false, reason);
       },
       onError: (msg) => get().showToast(false, msg),
     });
@@ -1090,6 +1145,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       playerCard: toPlayerCard(profile),
       isPublic: opts?.isPublic ?? true,
       roomName: opts?.roomName,
+      roomPassword: opts?.roomPassword,
       hostDivision: div.id,
       hostPrestige: profile.prestigeLevel,
       hostUnlockedScenarios: getUnlockedScenariosForProfile(profile.unlockedCosmetics),
@@ -1120,6 +1176,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const { lobby, playerId } = await multiplayerManager.joinRoom(code, name, company, color, {
       archetype: opts?.archetype ?? 'standard',
       playerCard: toPlayerCard(profile),
+      password: opts?.password,
     });
     const session: LastMpSession = {
       roomCode: lobby.roomCode,
@@ -1238,27 +1295,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const me = next.players.find((p) => p.id === localPlayerId);
 
     if (wonNow && me && !get().recordedMatchEnded) {
-      submitLeaderboardResult({
-        playerName: me.name,
-        companyName: me.companyName,
-        netWorth: me.netWorth,
-        strategy: me.dominantStrategy,
-        mode: next.settings.mode,
-      });
-      const reward = recordCompletedMatchToProfile(next, me);
-      set({
-        recordedMatchEnded: true,
-        lastMatchRewardSummary: {
-          xpEarned: reward.xpEarned,
-          mCoinsEarned: reward.mCoinsEarned,
-          bpXpEarned: reward.bpXpEarned,
-          rewardMultiplier: reward.rewardMultiplier,
-          tooShortForCoins: reward.tooShortForCoins,
-          completedQuests: reward.completedQuests,
-          newlyUnlocked: reward.newlyUnlocked,
-        },
-        activeProfile: reward.profile,
-      });
+      finalizeMatchRewardsAndLeaderboard(next, me, set, get);
     } else if (me && next.time.tick % 4 === 0) {
       const res = evaluateLiveAchievements(next, me);
       if (res.newlyUnlocked.length > 0 || res.completedQuests.length > 0) {
@@ -1332,29 +1369,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         justCompleted = true;
         const me = next.players.find((p) => p.id === localPlayerId);
         if (me) {
-          submitLeaderboardResult({
-            playerName: me.name,
-            companyName: me.companyName,
-            netWorth: me.netWorth,
-            strategy: me.dominantStrategy,
-            mode: next.settings.mode,
-          });
-          if (!get().recordedMatchEnded) {
-            const reward = recordCompletedMatchToProfile(next, me);
-            set({
-              recordedMatchEnded: true,
-              lastMatchRewardSummary: {
-                xpEarned: reward.xpEarned,
-                mCoinsEarned: reward.mCoinsEarned,
-                bpXpEarned: reward.bpXpEarned,
-                rewardMultiplier: reward.rewardMultiplier,
-                tooShortForCoins: reward.tooShortForCoins,
-                completedQuests: reward.completedQuests,
-                newlyUnlocked: reward.newlyUnlocked,
-              },
-              activeProfile: reward.profile,
-            });
-          }
+          finalizeMatchRewardsAndLeaderboard(next, me, set, get);
         }
       }
     }
@@ -1654,7 +1669,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       playerId: get().localPlayerId,
       targetPlotId,
     });
-    set({ targetMode: null });
+    set({ targetMode: null, siloSourcePlotId: null });
+  },
+  launchSiloMissile: (missileKind, targetPlotId) => {
+    const sourcePlotId = get().siloSourcePlotId ?? undefined;
+    get().dispatchAction({
+      type: 'launchSiloMissile',
+      playerId: get().localPlayerId,
+      missileKind,
+      targetPlotId,
+      sourcePlotId,
+    });
+    set({ targetMode: null, siloSourcePlotId: null });
   },
   startNuclearProject: () => {
     get().dispatchAction({

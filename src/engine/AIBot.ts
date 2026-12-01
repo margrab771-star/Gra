@@ -477,7 +477,27 @@ interface AITurnContext {
 }
 
 function buildAITurnContext(state: GameState, ai: Player, rawDifficulty: number): AITurnContext {
-  const profile = getDifficultyProfile(rawDifficulty, state.settings.mapSize);
+  const baseProfile = getDifficultyProfile(rawDifficulty, state.settings.mapSize);
+  const scenarioId = state.settings.scenarioId ?? 'sandbox';
+  const profile: AIDifficultyProfile =
+    scenarioId === 'cold_war'
+      ? {
+          ...baseProfile,
+          cadence: Math.max(2, baseProfile.cadence - 2),
+          allowsAuctions: true,
+          allowsStocks: true,
+          allowsPoliticsAndOps: true,
+          allowsCounterMonopoly: true,
+          monopolyWeight: Math.max(1.2, baseProfile.monopolyWeight),
+        }
+      : scenarioId === 'gold_rush'
+        ? {
+            ...baseProfile,
+            geologyChance: Math.max(0.88, baseProfile.geologyChance),
+            allowGeoradar: true,
+            prospectAdjacent: true,
+          }
+        : baseProfile;
   const strategy: AIStrategy = ai.aiStrategy ?? 'industrialist';
   const isClosedMp = state.settings.mode === 'mp_fast' || state.settings.mode === 'mp_long';
 
@@ -1462,24 +1482,25 @@ function tryBuildSingleUtilityForKind(
   const allowSmallRenewable =
     smallRenewablesTotal < (ai.corporationLevel >= 2 ? 2 : 3);
 
+  const isGreenScenario = state.settings.scenarioId === 'green_transition';
   const elecCandidates: BuildingType[] = [];
   if (expectedNeedMW >= 45 || !allowSmallRenewable) {
     if (profile.tier >= 4 && hasOwnUranium && util.waterNet > 45) elecCandidates.push('nuclearPowerPlant');
-    if (hasOwnCoal && !isEco && !state.greenTransitionEntered) elecCandidates.push('coalPowerPlant');
-    if (hasOwnOilFuel) elecCandidates.push('gasPowerPlant');
+    if (hasOwnCoal && !isEco && !isGreenScenario && !state.greenTransitionEntered) elecCandidates.push('coalPowerPlant');
+    if (hasOwnOilFuel && !isGreenScenario) elecCandidates.push('gasPowerPlant');
     elecCandidates.push('geothermalPlant', 'hydroPowerPlant');
   } else {
-    if (hasOwnCoal && !isEco && !state.greenTransitionEntered) elecCandidates.push('coalPowerPlant');
-    if (hasOwnOilFuel) elecCandidates.push('gasPowerPlant');
+    if (hasOwnCoal && !isEco && !isGreenScenario && !state.greenTransitionEntered) elecCandidates.push('coalPowerPlant');
+    if (hasOwnOilFuel && !isGreenScenario) elecCandidates.push('gasPowerPlant');
   }
-  if (allowSmallRenewable || elecCandidates.length === 0) {
+  if (allowSmallRenewable || isGreenScenario || elecCandidates.length === 0) {
     elecCandidates.push(...(windCount <= solarCount ? (['windFarm', 'solarFarm'] as BuildingType[]) : (['solarFarm', 'windFarm'] as BuildingType[])));
   }
   if (expectedNeedMW < 45) elecCandidates.push('geothermalPlant');
-  if (!isEco && !state.greenTransitionEntered && util.wasteNet < -10 && profitGenCount >= 2 && ai.cashFlowPerMin > 160_000) {
+  if (!isEco && !isGreenScenario && !state.greenTransitionEntered && util.wasteNet < -10 && profitGenCount >= 2 && ai.cashFlowPerMin > 160_000) {
     elecCandidates.push('wasteIncinerator');
   }
-  if (allowSmallRenewable) elecCandidates.push('renewableFarm');
+  if (allowSmallRenewable || isGreenScenario) elecCandidates.push('renewableFarm');
   elecCandidates.push('hydroPowerPlant');
 
   const waterCandidates: BuildingType[] = [];
@@ -1503,9 +1524,9 @@ function tryBuildSingleUtilityForKind(
 
   const wasteCandidates: BuildingType[] = [];
   if (ai.corporationLevel >= 4) wasteCandidates.push('plasmaGasificationPlant');
-  if (ai.corporationLevel >= 3) wasteCandidates.push('recyclingPlant');
+  if (ai.corporationLevel >= 3 || isGreenScenario) wasteCandidates.push('recyclingPlant');
   wasteCandidates.push('wasteLandfill');
-  if (!isEco && !state.greenTransitionEntered && profitGenCount >= 2 && ai.cashFlowPerMin > 160_000) {
+  if (!isEco && !isGreenScenario && !state.greenTransitionEntered && profitGenCount >= 2 && ai.cashFlowPerMin > 160_000) {
     wasteCandidates.push('wasteIncinerator');
   }
 
@@ -2902,11 +2923,12 @@ function handleDiplomacyMarketAndFinance(ctx: AITurnContext): void {
     }
   }
 
-  if (profile.allowsPoliticsAndOps && revGenCount >= 3 && state.government && ai.cash > ctx.cashReserve + 620_000) {
+  if (profile.allowsPoliticsAndOps && revGenCount >= 3 && state.government && ai.cash > ctx.cashReserve + (state.settings.scenarioId === 'cold_war' ? 280_000 : 620_000)) {
     const ticksToElection = state.government.nextElectionTick - state.time.tick;
-    if (ticksToElection <= 16 && ticksToElection > 0 && Math.random() < 0.28) {
+    const isColdWar = state.settings.scenarioId === 'cold_war';
+    if (ticksToElection <= 16 && ticksToElection > 0 && Math.random() < (isColdWar ? 0.42 : 0.28)) {
       const preferredGov: GovernmentKind =
-        ai.archetype === 'eco_innovator'
+        ai.archetype === 'eco_innovator' || state.settings.scenarioId === 'green_transition'
           ? 'ecological'
           : strategy === 'realEstate' || ai.archetype === 'investment_fund' || ai.archetype === 'logistics_cartel'
             ? 'free_market'
@@ -2914,12 +2936,12 @@ function handleDiplomacyMarketAndFinance(ctx: AITurnContext): void {
       if (state.government.currentGov !== preferredGov) {
         lobbyGovernmentElection(state, ai, preferredGov, false);
       }
-    } else if (Math.random() < (profile.tier >= 4 ? 0.16 : 0.08)) {
+    } else if (Math.random() < (isColdWar ? 0.42 : profile.tier >= 4 ? 0.16 : 0.08)) {
       const topRival = state.players
         .filter((p) => p.id !== ai.id && !p.isEliminated)
         .sort((a, b) => b.netWorth - a.netWorth)[0];
 
-      if (profile.tier >= 4 && topRival && ai.influence.military >= 15 && !ai.spiedPlayers[topRival.id] && !arePlayersAllied(state, ai.id, topRival.id)) {
+      if ((isColdWar || profile.tier >= 4) && topRival && ai.influence.military >= 15 && !ai.spiedPlayers[topRival.id] && !arePlayersAllied(state, ai.id, topRival.id)) {
         executeInfluenceAction(state, ai, 'espionage', topRival.id);
       } else if (ai.influence.financial >= 20 && ai.activeTaxReliefTicks <= 2) {
         executeInfluenceAction(state, ai, 'lobbying');

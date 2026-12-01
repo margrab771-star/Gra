@@ -12,6 +12,7 @@ import {
 } from '../../engine/BuildingSystem';
 import { getSafetyCoverageForPlot, getStationEffectiveMaxFleet } from '../../engine/HazardSystem';
 import { calculateZUSBreakdown, getTrainingCost } from '../../engine/HRSystem';
+import { ANTI_MISSILE_SHIELD_RADIUS, SILO_MISSILE_SPECS } from '../../engine/InfluenceSystem';
 import {
   getSuggestedPlotBuyoutValuation,
   isPlotBuildingVisibleToViewer,
@@ -72,6 +73,10 @@ interface BuildingPanelProps {
     duration: number,
     isSelling: boolean
   ) => void;
+  onStartSiloMissileTarget?: (
+    missileKind: 'tactical_emp' | 'strategic_ballistic',
+    sourcePlotId: string
+  ) => void;
   onClose: () => void;
 }
 
@@ -106,6 +111,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
     onOpenB2BMarket,
     onProposePlotOffer,
     onProposeContract,
+    onStartSiloMissileTarget,
     onClose,
   }) => {
     const { t, lang } = useI18n();
@@ -614,6 +620,171 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                 )}
             </div>
           )}
+
+        {/* Silos Rakietowy Dalekiego Zasięgu — panel salw EMP & Balistycznych */}
+        {isMine &&
+          building.type === 'missileSilo' &&
+          !building.destroyedRuins &&
+          (() => {
+            const siloPowered =
+              building.isActive &&
+              !building.status.noPower &&
+              (building.blackoutTicks ?? 0) <= 0;
+            const sanctionsLeft = currentPlayer.sanctionsTicksRemaining ?? 0;
+
+            return (
+              <div className="p-2.5 rounded-lg bg-[#0b0f17] border border-rose-500/45 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-rose-300">{t('bldg.siloTitle')}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded font-mono text-[10px] border ${
+                      siloPowered
+                        ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                        : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                    }`}
+                  >
+                    {siloPowered ? t('bldg.siloArmed') : t('bldg.siloOffline')}
+                  </span>
+                </div>
+
+                {sanctionsLeft > 0 && (
+                  <div className="p-1.5 rounded bg-rose-950/70 border border-rose-500/50 text-[11px] text-rose-200">
+                    ⚖️ {t('bldg.siloSanctionsActive', { ticks: sanctionsLeft })}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  {(['tactical_emp', 'strategic_ballistic'] as const).map((kind) => {
+                    const spec = SILO_MISSILE_SPECS[kind];
+                    const cd = currentPlayer.actionCooldowns[spec.cooldownKey] ?? 0;
+                    const cashOk = currentPlayer.cash >= spec.cashCost;
+                    const resEntries = Object.entries(spec.resources) as Array<[ResourceType, number]>;
+                    const stockOk = resEntries.every(
+                      ([rk, need]) => (currentPlayer.warehouseStockpile[rk] ?? 0) >= need
+                    );
+                    const disabled = !siloPowered || cd > 0 || !cashOk || !stockOk;
+                    const isEmp = kind === 'tactical_emp';
+
+                    return (
+                      <div
+                        key={kind}
+                        className="p-2 rounded bg-[#131b2b] border border-[#243044] space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-100">
+                            {isEmp ? t('bldg.siloEmpTitle') : t('bldg.siloStratTitle')}
+                          </span>
+                          <span
+                            className={`font-mono font-bold text-[11px] ${
+                              cashOk ? 'text-amber-300' : 'text-rose-400'
+                            }`}
+                          >
+                            {formatMoney(spec.cashCost)}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 leading-snug">
+                          {isEmp ? t('bldg.siloEmpDesc') : t('bldg.siloStratDesc')}
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {resEntries.map(([rk, need]) => {
+                            const have = currentPlayer.warehouseStockpile[rk] ?? 0;
+                            const ok = have >= need;
+                            const rName = localizeResourceName(rk, RESOURCE_DEFINITIONS[rk].name, lang);
+                            return (
+                              <span
+                                key={rk}
+                                className={`px-1.5 py-0.5 rounded font-mono text-[10px] border ${
+                                  ok
+                                    ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
+                                    : 'bg-rose-500/15 border-rose-500/45 text-rose-300'
+                                }`}
+                              >
+                                {RESOURCE_DEFINITIONS[rk].emoji} {rName}: {Math.floor(have)}/{need}
+                              </span>
+                            );
+                          })}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => onStartSiloMissileTarget?.(kind, plot.id)}
+                          className={`w-full py-1.5 rounded font-bold text-[11px] transition-colors cursor-pointer disabled:bg-slate-800 disabled:text-slate-500 ${
+                            isEmp
+                              ? 'bg-sky-600 hover:bg-sky-500 text-white'
+                              : 'bg-rose-600 hover:bg-rose-500 text-white'
+                          }`}
+                        >
+                          {!siloPowered
+                            ? t('bldg.siloNeedPowerBtn')
+                            : cd > 0
+                              ? t('bldg.siloCooldownBtn', { ticks: cd })
+                              : !cashOk
+                                ? t('bldg.siloNoCashBtn')
+                                : !stockOk
+                                  ? t('bldg.siloNoStockBtn')
+                                  : isEmp
+                                    ? t('bldg.siloLaunchEmpBtn')
+                                    : t('bldg.siloLaunchStratBtn')}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
+        {/* Tarcza Antyrakietowa — telemetria obrony powietrznej */}
+        {building.type === 'antiMissileShield' &&
+          !building.destroyedRuins &&
+          (() => {
+            const shieldPowered =
+              building.isActive &&
+              !building.status.noPower &&
+              (building.blackoutTicks ?? 0) <= 0;
+            const totalActiveShields = gameState.plots.filter(
+              (p) =>
+                p.ownerId === building.ownerId &&
+                p.building?.type === 'antiMissileShield' &&
+                !p.building.destroyedRuins &&
+                p.building.isActive &&
+                !p.building.status.noPower &&
+                (p.building.blackoutTicks ?? 0) <= 0
+            ).length;
+
+            return (
+              <div className="p-2.5 rounded-lg bg-[#0b0f17] border border-cyan-500/45 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-cyan-300">{t('bldg.shieldTitle')}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded font-mono text-[10px] border ${
+                      shieldPowered
+                        ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                        : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                    }`}
+                  >
+                    {shieldPowered ? t('bldg.shieldActive') : t('bldg.shieldOffline')}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono">
+                  <div className="p-1.5 rounded bg-[#131b2b] border border-[#243044]">
+                    <div className="text-[10px] text-slate-400">{t('bldg.shieldRadiusLabel')}</div>
+                    <div className="text-cyan-300 font-bold">
+                      {ANTI_MISSILE_SHIELD_RADIUS.toFixed(1)} {t('bldg.shieldTilesUnit')}
+                    </div>
+                  </div>
+                  <div className="p-1.5 rounded bg-[#131b2b] border border-[#243044]">
+                    <div className="text-[10px] text-slate-400">{t('bldg.shieldNetworkLabel')}</div>
+                    <div className="text-emerald-300 font-bold">{totalActiveShields} 🛡️</div>
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-300 leading-snug">
+                  {t('bldg.shieldInterceptStats', { empPct: 82, stratPct: 65 })}
+                </div>
+                <div className="text-[10px] text-cyan-200/80">{t('bldg.shieldStackHint')}</div>
+              </div>
+            );
+          })()}
 
         {/* Oferta wykupu budynku/działki należącego do konkurenta */}
         {!isMine && onProposePlotOffer && (

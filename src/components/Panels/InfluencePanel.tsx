@@ -8,8 +8,9 @@ import {
   hasActiveEmbargo,
   hasActiveNAP,
 } from '../../engine/CoalitionSystem';
+import { ANTI_MISSILE_SHIELD_RADIUS, SILO_MISSILE_SPECS } from '../../engine/InfluenceSystem';
 import { isPlotBuildingVisibleToViewer } from '../../engine/PlotSystem';
-import type { GameState, GovernmentKind, InfluencePillar, Player } from '../../engine/types';
+import type { GameState, GovernmentKind, InfluencePillar, Player, ResourceType } from '../../engine/types';
 import { BUILDINGS_EN } from '../../i18n/buildingsEn';
 import { localizeGovernment, localizeInfluenceAction } from '../../i18n/dataTranslations';
 import { useI18n } from '../../i18n/useI18n';
@@ -28,6 +29,7 @@ interface InfluencePanelProps {
   onStartMissileTarget?: () => void;
   onStartNuclearProject?: () => void;
   onStartNuclearStrikeTarget?: () => void;
+  onStartSiloMissileTarget?: (missileKind: 'tactical_emp' | 'strategic_ballistic') => void;
   onCreateCoalition?: (name: string, tag: string, color: string) => void;
   onInviteCoalition?: (targetPlayerId: string) => void;
   onRespondCoalitionInvite?: (coalitionId: string, accept: boolean) => void;
@@ -95,6 +97,7 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
   onStartMissileTarget,
   onStartNuclearProject,
   onStartNuclearStrikeTarget,
+  onStartSiloMissileTarget,
   onCreateCoalition,
   onInviteCoalition,
   onRespondCoalitionInvite,
@@ -157,6 +160,25 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
       (p.nuclearDetectedByPlayers ?? []).includes(currentPlayer.id) &&
       (p.nuclearProjectActive || (p.nuclearWarheadsReady ?? 0) > 0)
   );
+
+  const activeSiloCount = gameState.plots.filter(
+    (p) =>
+      p.ownerId === currentPlayer.id &&
+      p.building?.type === 'missileSilo' &&
+      !p.building.destroyedRuins &&
+      p.building.isActive &&
+      !p.building.status.noPower &&
+      (p.building.blackoutTicks ?? 0) <= 0
+  ).length;
+  const activeShieldCount = gameState.plots.filter(
+    (p) =>
+      p.ownerId === currentPlayer.id &&
+      p.building?.type === 'antiMissileShield' &&
+      !p.building.destroyedRuins &&
+      p.building.isActive &&
+      !p.building.status.noPower &&
+      (p.building.blackoutTicks ?? 0) <= 0
+  ).length;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 md:p-4">
@@ -677,6 +699,130 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                     )}
                   </div>
                 )}
+              </div>
+
+              {/* Karta Silosów Rakietowych Dalekiego Zasięgu i Obrony Antyrakietowej */}
+              <div className="p-3.5 rounded-xl bg-[#0b0f17] border border-sky-500/35 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-bold text-sky-200 text-sm">
+                      {lang === 'en'
+                        ? '🛰️ Long-Range Missile Silo Salvos & Air Defense'
+                        : '🛰️ Salwy Silosu Rakietowego & Obrona Powietrzna'}
+                    </h4>
+                    <div className="text-[11px] text-slate-400">
+                      {lang === 'en'
+                        ? `Requires an active powered Missile Silo. Anti-Missile Shields intercept incoming strikes within ${ANTI_MISSILE_SHIELD_RADIUS.toFixed(1)} tiles (82% EMP / 65% Ballistic).`
+                        : `Wymaga zasilonego Silosu Rakietowego. Tarcza Antyrakietowa chroni obszar ${ANTI_MISSILE_SHIELD_RADIUS.toFixed(1)} pól (82% EMP / 65% Balistyczna).`}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 font-mono text-[11px] shrink-0">
+                    <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-200">
+                      🚀 {lang === 'en' ? 'Silos:' : 'Silosy:'} {activeSiloCount}/2
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200">
+                      🛡️ {lang === 'en' ? 'Shields:' : 'Tarcze:'} {activeShieldCount}
+                    </span>
+                  </div>
+                </div>
+
+                {(currentPlayer.sanctionsTicksRemaining ?? 0) > 0 && (
+                  <div className="p-2 rounded bg-rose-950/65 border border-rose-500/50 text-rose-200 text-[11px]">
+                    ⚖️{' '}
+                    {lang === 'en'
+                      ? `International Sanctions active (${currentPlayer.sanctionsTicksRemaining} ticks remaining, -12,000/tick).`
+                      : `Aktywne Sankcje Międzynarodowe (${currentPlayer.sanctionsTicksRemaining} tur, -12 000 zł/T).`}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {(['tactical_emp', 'strategic_ballistic'] as const).map((kind) => {
+                    const spec = SILO_MISSILE_SPECS[kind];
+                    const cd = currentPlayer.actionCooldowns[spec.cooldownKey] ?? 0;
+                    const cashOk = currentPlayer.cash >= spec.cashCost;
+                    const resEntries = Object.entries(spec.resources) as Array<[ResourceType, number]>;
+                    const stockOk = resEntries.every(
+                      ([rk, need]) => (currentPlayer.warehouseStockpile[rk] ?? 0) >= need
+                    );
+                    const disabled = activeSiloCount === 0 || cd > 0 || !cashOk || !stockOk;
+                    const isEmp = kind === 'tactical_emp';
+
+                    return (
+                      <div
+                        key={kind}
+                        className="p-2.5 rounded-lg bg-[#131b2b] border border-[#243044] space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-100">
+                            {isEmp
+                              ? lang === 'en'
+                                ? '⚡ Tactical EMP (3×3)'
+                                : '⚡ Taktyczny EMP (3×3)'
+                              : lang === 'en'
+                                ? '🚀 Strategic Ballistic (5×5)'
+                                : '🚀 Balistyczna Strategiczna (5×5)'}
+                          </span>
+                          <span className="font-mono text-amber-300 font-bold">
+                            {formatCompactMoney(spec.cashCost)}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {isEmp
+                            ? lang === 'en'
+                              ? 'Paralyzes structures (45% damage + 12T blackout). 82% per enemy shield.'
+                              : 'Paraliżuje zakłady (45% szkód + 12T blackoutu). 82% na tarczę.'
+                            : lang === 'en'
+                              ? 'Ruins 3×3 core + 40T fallout + 5×5 shockwave. Strike #2 triggers Sanctions!'
+                              : 'Zamienia 3×3 w ruiny (40T skażenia) + fala 5×5. 2. strzał = Sankcje!'}
+                        </div>
+                        <div className="flex flex-wrap gap-1 font-mono text-[10px]">
+                          {resEntries.map(([rk, need]) => {
+                            const have = currentPlayer.warehouseStockpile[rk] ?? 0;
+                            return (
+                              <span
+                                key={rk}
+                                className={`px-1.5 py-0.5 rounded border ${
+                                  have >= need
+                                    ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
+                                    : 'bg-rose-500/15 border-rose-500/45 text-rose-300'
+                                }`}
+                              >
+                                {rk}: {Math.floor(have)}/{need}
+                              </span>
+                            );
+                          })}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => {
+                            onClose();
+                            onStartSiloMissileTarget?.(kind);
+                          }}
+                          className={`w-full py-1.5 rounded-lg font-bold text-white cursor-pointer disabled:bg-slate-800 disabled:text-slate-500 ${
+                            isEmp ? 'bg-sky-600 hover:bg-sky-500' : 'bg-rose-600 hover:bg-rose-500'
+                          }`}
+                        >
+                          {activeSiloCount === 0
+                            ? lang === 'en'
+                              ? '🔒 Build & power Missile Silo'
+                              : '🔒 Wybuduj i zasil Silos Rakietowy'
+                            : cd > 0
+                              ? lang === 'en'
+                                ? `Reloading (${cd}T)`
+                                : `Przeładowanie (${cd}T)`
+                              : !cashOk || !stockOk
+                                ? lang === 'en'
+                                  ? 'Insufficient cash / warehouse stock'
+                                  : 'Brak gotówki / zapasów magazynu'
+                                : lang === 'en'
+                                  ? '🎯 Pick Target on Map'
+                                  : '🎯 Wybierz Cel na Mapie'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}

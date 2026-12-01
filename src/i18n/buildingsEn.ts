@@ -649,6 +649,32 @@ export const BUILDINGS_EN: Record<BuildingType, BuildingTextEn> = {
       'Neutralizes local smog, lifts plot appeal & executive reputation',
     ],
   },
+  missileSilo: {
+    name: 'Long-Range Missile Silo',
+    shortName: 'Missile Silo',
+    description:
+      'Fortified underground launch complex firing resource-backed Tactical EMP (3×3) and long-range Strategic Ballistic salvos.',
+    strategyHint:
+      'Requires warehouse Steel, Electronics, Fuel, or Uranium stockpiles. Protect it with Anti-Missile Shields.',
+    specialEffects: [
+      'Unlocks Tactical EMP (3×3) & Strategic Ballistic salvos (Steel + Uranium + Electronics)',
+      'Limit: max 2 active silos per corporation (unlocked at Tier 1 in Missile Warfare)',
+      '+18 Military Power and +10 military influence',
+    ],
+  },
+  antiMissileShield: {
+    name: 'Anti-Missile Defense Shield',
+    shortName: 'Defense Shield',
+    description:
+      'Radar-guided laser air defense battery automatically intercepting incoming tactical (~82%) and ballistic (~65%) salvos across a 5.2-tile radius.',
+    strategyHint:
+      'Overlap multiple shields over high-value assets — two shields push defense above 90%! Requires continuous electrical power.',
+    specialEffects: [
+      'Intercepts strikes within 5.2 tiles (82% EMP / 65% Ballistic; overlapping shields stack!)',
+      'Requires continuous electrical grid power to remain armed',
+      'Displays live defense perimeter dome when selected on the map',
+    ],
+  },
 };
 
 const MINING_CLEAN_FILTER_EN: Record<string, string> = {
@@ -1877,6 +1903,18 @@ const EXPLICIT_NODES_EN: Record<string, NodeTextEn> = {
   desal_t3: { name: 'Multi-Effect Vacuum Distillation', description: 'Delivers ultra-pure process water suited for semiconductor fabs and biotech.', tradeoffNote: '+20% water production and +18% tariff revenue.' },
   desal_t4: { name: 'AI Flow Control & Zero-Brine Loop', description: 'Automated telemetry shrinks crew size while shielding against droughts.', tradeoffNote: '-28% staffing, +20% water yield & full drought shield.' },
   desal_flagship: { name: 'National Hydro-Quantum Aqueduct (Flagship Project)', description: 'Monumental mega-hydro complex securing total empire water sovereignty.', tradeoffNote: '+30% water supply, -24% costs, drought/blackout shield & +40 influence.' },
+
+  msilo_t1: { name: 'Cryogenic Propellant Tanks', description: 'Improves readiness and reduces propellant boil-off inside silo bays.', tradeoffNote: '-20% maintenance cost & +10 military influence.' },
+  msilo_t2: { name: 'Reinforced Blast Closure Hatches', description: 'Hardens launch shaft against shockwaves and enemy sabotage attempts.', tradeoffNote: '-30% structural wear & 1.5x buffer storage.' },
+  msilo_t3: { name: 'Orbital Telemetry Guidance', description: 'Mid-course star-tracker corrections improve strategic strike precision.', tradeoffNote: '-20% electricity draw & +15 military influence.' },
+  msilo_t4: { name: 'Automated Warhead Handling', description: 'Robotic gantries minimize underground silo technician crew size.', tradeoffNote: '-25% staffing & +15% sabotage defense.' },
+  msilo_flagship: { name: 'Hypersonic Deterrence Battery (Flagship Project)', description: 'Top-tier hypersonic silo retrofit maximizing geopolitical deterrence.', tradeoffNote: '+35 military influence, -25% costs & +20% espionage defense.' },
+
+  amshield_t1: { name: 'X-Band Phased-Array Radar', description: 'Tracks steep ballistic apogees rapidly across adjacent sectors.', tradeoffNote: '-20% maintenance & +10 influence.' },
+  amshield_t2: { name: 'High-Voltage Surge Capacitors', description: 'Buffers pulsed laser discharges during prolonged grid spikes.', tradeoffNote: '-25% electricity usage & grid surge resilience.' },
+  amshield_t3: { name: 'Quantum Trajectory Prediction', description: 'AI interception fire-control calculates optimal kinetic impact vectors.', tradeoffNote: '+15% sabotage defense & -20% wear rate.' },
+  amshield_t4: { name: 'Automated Interceptor Magazines', description: 'Self-reloading turrets shrink continuous shift personnel.', tradeoffNote: '-28% required staff.' },
+  amshield_flagship: { name: 'Aegis Laser Defense Dome (Flagship Project)', description: 'Apex metropolitan air-defense canopy built for sustained missile exchange.', tradeoffNote: '+25% sabotage shield, grid backup & +30 influence.' },
 };
 
 const MONUMENT_SUFFIX_MAP: Record<string, NodeTextEn> = {

@@ -660,32 +660,35 @@ export async function fetchRegisteredMCoinLeaderboard(
     return local;
   }
   try {
-    const res = await fetch(`${url.replace(/\/$/, '')}/rest/v1/player_profiles?select=id,nick,level,payload&limit=50`, {
+    const res = await fetch(`${url.replace(/\/$/, '')}/rest/v1/public_profile_rankings?select=id,nickname,avatar,level,prestige_level,coins_m,matches_won,pvp_matches,pvp_wins&limit=50`, {
       headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
     });
     if (!res.ok) return local;
     const rows = (await res.json()) as Array<{
       id: string;
-      nick: string;
+      nickname: string;
+      avatar?: string;
       level: number;
-      payload?: Partial<UserAccountProfile>;
+      prestige_level?: number;
+      coins_m?: number;
+      matches_won?: number;
+      pvp_matches?: number;
+      pvp_wins?: number;
     }>;
     const byId = new Map<string, RegisteredMCoinRankEntry>();
     for (const r of local) byId.set(r.id, r);
     for (const row of rows) {
-      const p = row.payload;
-      if (!p || p.isGuest) continue;
       const existing = byId.get(row.id);
       const entry: RegisteredMCoinRankEntry = {
         rank: 0,
         id: row.id,
-        nick: p.nick || row.nick,
-        avatar: p.avatar || '👔',
-        divisionId: computePvPDivision(p.pvpMatches ?? 0, p.pvpWins ?? 0, p.prestigeLevel ?? 0).id,
-        level: p.level ?? row.level ?? 1,
-        prestigeLevel: p.prestigeLevel ?? 0,
-        mCoins: Math.max(0, Number(p.mCoins ?? 0)),
-        matchesWon: p.records?.matchesWon ?? 0,
+        nick: row.nickname,
+        avatar: row.avatar || '👔',
+        divisionId: computePvPDivision(row.pvp_matches ?? 0, row.pvp_wins ?? 0, row.prestige_level ?? 0).id,
+        level: row.level ?? 1,
+        prestigeLevel: row.prestige_level ?? 0,
+        mCoins: Math.max(0, Number(row.coins_m ?? 0)),
+        matchesWon: row.matches_won ?? 0,
         isCurrentUser: activeProfileId ? row.id === activeProfileId : false,
       };
       if (!existing || entry.mCoins > existing.mCoins) {
@@ -704,29 +707,12 @@ export async function fetchRegisteredMCoinLeaderboard(
  * Czysta warstwa abstrakcji gotowa na przyszłą synchronizację kont z Supabase.
  */
 export async function syncProfileToCloudIfConfigured(profile: UserAccountProfile): Promise<boolean> {
-  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
-  if (!url || !anonKey || !url.startsWith('http') || profile.isGuest) {
+  if (profile.isGuest || !profile.isCloudVerified) {
     return false;
   }
   try {
-    const res = await fetch(`${url.replace(/\/$/, '')}/rest/v1/player_profiles`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: anonKey,
-        Authorization: `Bearer ${anonKey}`,
-        Prefer: 'resolution=merge-duplicates',
-      },
-      body: JSON.stringify({
-        id: profile.id,
-        nick: profile.nick,
-        level: profile.level,
-        xp: profile.xp,
-        payload: profile,
-      }),
-    });
-    return res.ok;
+    const { syncCosmeticPreferencesToCloud } = await import('../network/authManager');
+    return await syncCosmeticPreferencesToCloud(profile);
   } catch {
     return false;
   }

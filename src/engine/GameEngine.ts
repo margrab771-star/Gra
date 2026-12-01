@@ -30,6 +30,7 @@ import {
   cloneBuildingOnPlot,
   computeCorporationLevel,
   constructBuildingOnPlot,
+  createScenarioPrebuiltBuilding,
   demolishBuildingOnPlot,
   ensureBuildingInputBuffers,
   getPowerPlantFuelSpec,
@@ -97,6 +98,7 @@ import {
 import {
   executeInfluenceAction,
   executeNuclearStrike,
+  executeSiloMissileStrike,
   executeTacticalMissileStrike,
   processNuclearProjectTick,
   startSecretNuclearProject,
@@ -291,7 +293,11 @@ export function initializeSinglePlayerGame(
   playerColor: string,
   opts?: { archetype?: ArchetypeId; playerCard?: PlayerCardProfile }
 ): GameState {
-  const diffPreset = settings.difficultyPreset ?? 'standard';
+  const effectiveSettings: GameSettings =
+    settings.scenarioId === 'cold_war' && settings.playerCount < 3
+      ? { ...settings, playerCount: 3 }
+      : settings;
+  const diffPreset = effectiveSettings.difficultyPreset ?? 'standard';
   const aiArchetypes: ArchetypeId[] = ['industrial_giant', 'tech_incubator', 'investment_fund', 'logistics_cartel', 'eco_innovator'];
   const players: Player[] = [
     createPlayerEntity({
@@ -309,7 +315,7 @@ export function initializeSinglePlayerGame(
   ];
 
   const usedColors = new Set([playerColor]);
-  for (let i = 1; i < settings.playerCount; i++) {
+  for (let i = 1; i < effectiveSettings.playerCount; i++) {
     const template = AI_NAMES[(i - 1) % AI_NAMES.length];
     const color = PLAYER_COLORS.find((c) => !usedColors.has(c)) ?? PLAYER_COLORS[i % PLAYER_COLORS.length];
     usedColors.add(color);
@@ -321,22 +327,26 @@ export function initializeSinglePlayerGame(
         color,
         isAI: true,
         aiStrategy: template.strategy,
-        aiDifficulty: settings.aiDifficulty,
+        aiDifficulty: effectiveSettings.aiDifficulty,
         archetype: aiArchetypes[(i - 1) % aiArchetypes.length],
         difficultyPreset: diffPreset,
       })
     );
   }
 
-  return createBaseGameState(settings, players, 'player_1');
+  return createBaseGameState(effectiveSettings, players, 'player_1');
 }
 
 export function initializeMultiplayerGame(lobby: LobbyState, localPlayerId: string): GameState {
   const isFast = lobby.mode === 'mp_fast';
   const diffPreset = lobby.difficultyPreset ?? 'standard';
+  const rawLobbyPlayers =
+    lobby.scenarioId === 'missile_warfare'
+      ? lobby.players.filter((p) => !p.isAI)
+      : lobby.players;
   const settings: GameSettings = {
     mode: lobby.mode,
-    playerCount: lobby.players.length,
+    playerCount: rawLobbyPlayers.length,
     aiDifficulty: lobby.aiDifficulty,
     mapSize: lobby.mapSize,
     challengeDurationSeconds: isFast ? GAME_CONFIG.mpFastDurationSeconds : 0,
@@ -350,7 +360,7 @@ export function initializeMultiplayerGame(lobby: LobbyState, localPlayerId: stri
     mutators: lobby.mutators ? { ...lobby.mutators } : { ...DEFAULT_MUTATORS },
   };
 
-  const players: Player[] = lobby.players.map((lp, idx) =>
+  const players: Player[] = rawLobbyPlayers.map((lp, idx) =>
     createPlayerEntity({
       id: lp.id,
       name: lp.name,
@@ -377,84 +387,166 @@ function applyScenarioSetup(state: GameState): void {
   const center = Math.floor(size / 2);
 
   if (scenario === 'fallen_giant') {
-    const assetTypes: Array<'steelMill' | 'coalPowerPlant' | 'solarFarm' | 'shoppingMall'> = [
-      'steelMill',
-      'coalPowerPlant',
-      'solarFarm',
-      'shoppingMall',
-    ];
-    let placed = 0;
-    const centerCandidates = state.plots
-      .filter((p) => p.terrain !== 'water' && !p.building && Math.hypot(p.gridX - center, p.gridY - center) <= 4)
-      .slice(0, 8);
-    for (const plot of centerCandidates) {
-      if (placed < assetTypes.length) {
-        const bType = assetTypes[placed];
-        const bDef = BUILDING_DEFINITIONS[bType];
-        plot.building = {
-          id: `fg_bld_${placed}`,
-          type: bType,
-          plotId: plot.id,
-          ownerId: 'fallen_giant_pool',
-          name: bDef.name,
-          category: bDef.category,
-          icon: bDef.icon,
-          level: 2,
-          visualTier: 1,
-          condition: 75,
-          damagePercent: 25,
-          autoRepairEnabled: false,
-          autoRepairThreshold: 40,
-          workers: bDef.maxWorkers,
-          maxWorkers: bDef.maxWorkers,
-          workerSkill: 60,
-          efficiency: 0,
-          isActive: false,
-          selected: false,
-          stockpileOutput: false,
-          storage: {},
-          storageCapacity: bDef.storageCapacity,
-          techTree: bDef.internalTechTree.map((n) => ({ ...n, progress: 0, status: n.prerequisites.length === 0 ? 'available' : 'locked' })),
-          activeResearchId: null,
-          revenue: 0,
-          costs: { inputs: 0, wages: 0, zus: 0, energy: 0, water: 0, transport: 0, maintenance: 0, environmentalFine: 0, taxes: 0, total: 0 },
-          netProfit: 0,
-          productionPerTick: {},
-          consumptionPerTick: {},
-          status: {
-            noPower: false,
-            noWater: false,
-            breakdown: false,
-            storageFull: false,
-            upgradeActive: false,
-            understaffed: false,
-            droughtHit: false,
-            boycotted: false,
-            onFire: false,
-            hazmatIncident: false,
-            noRoadLink: false,
-          },
-          activeHazard: null,
-          hasRoadConnection: true,
-          logisticsMode: 'road',
-          sabotagedTicks: 0,
-          boycottedTicks: 0,
-        };
-        placed++;
-      } else if (!plot.hasRoad) {
-        plot.hasRoad = true;
-        plot.roadType = 'highway';
-        plot.tollRate = 'free';
+    const preset = DIFFICULTY_PRESETS[state.settings.difficultyPreset ?? 'standard'] ?? DIFFICULTY_PRESETS.standard;
+    const plotAt = (gx: number, gy: number) =>
+      state.plots.find((p) => p.gridX === gx && p.gridY === gy) ?? null;
+
+    const placeDistressedDistrict = (player: Player, ax: number, ay: number) => {
+      const clampedX = Math.max(4, Math.min(size - 5, ax));
+      const clampedY = Math.max(2, Math.min(size - 3, ay));
+
+      // Droga główna przez oś dzielnicy (7 pól drogi pośrodku: clampedX-3 .. clampedX+3 na y=clampedY)
+      for (let dx = -3; dx <= 3; dx++) {
+        const rp = plotAt(clampedX + dx, clampedY);
+        if (!rp) continue;
+        if (rp.terrain === 'water') rp.terrain = 'urban';
+        rp.hasRoad = true;
+        rp.roadType = dx === -3 || dx === 3 ? 'local' : 'highway';
+        rp.building = null;
+        rp.tollRate = 'free';
+        if (dx === -3 || dx === 3) {
+          rp.ownerId = player.id;
+          rp.purchasable = false;
+          rp.isPlayerRoad = true;
+        }
       }
+
+      // 14 spójnych budynków przylegających bezpośrednio do osi drogowej (po 7 z góry i z dołu)
+      const districtBlueprint: Array<{
+        dx: number;
+        dy: number;
+        type: Parameters<typeof createScenarioPrebuiltBuilding>[3];
+        condition: number;
+        deposit?: 'coal' | 'ironOre';
+        terrain?: 'urban' | 'grass' | 'coastal';
+      }> = [
+        // Północna strona alei (7 obiektów): rdzeń wydobywczo-energetyczny i ratowniczy
+        { dx: -3, dy: -1, type: 'corporateHQ', condition: 88, terrain: 'urban' },
+        { dx: -2, dy: -1, type: 'coalMine', condition: 76, deposit: 'coal', terrain: 'grass' },
+        { dx: -1, dy: -1, type: 'ironMine', condition: 74, deposit: 'ironOre', terrain: 'grass' },
+        { dx: 0, dy: -1, type: 'waterPlant', condition: 78, terrain: 'coastal' },
+        { dx: 1, dy: -1, type: 'sewagePlant', condition: 74, terrain: 'grass' },
+        { dx: 2, dy: -1, type: 'coalPowerPlant', condition: 70, terrain: 'grass' },
+        { dx: 3, dy: -1, type: 'fireStation', condition: 76, terrain: 'urban' },
+        // Południowa strona alei (7 obiektów): huta + zaplecze oraz zaniedbane „białe słonie”
+        { dx: -3, dy: 1, type: 'warehouse', condition: 85, terrain: 'urban' },
+        { dx: -2, dy: 1, type: 'steelMill', condition: 56, terrain: 'grass' },
+        { dx: -1, dy: 1, type: 'officeTower', condition: 68, terrain: 'urban' },
+        { dx: 0, dy: 1, type: 'coalPowerPlant', condition: 34, terrain: 'grass' },
+        { dx: 1, dy: 1, type: 'wasteIncinerator', condition: 36, terrain: 'grass' },
+        { dx: 2, dy: 1, type: 'shoppingMall', condition: 35, terrain: 'urban' },
+        { dx: 3, dy: 1, type: 'hotel', condition: 38, terrain: 'urban' },
+      ];
+
+      for (const item of districtBlueprint) {
+        const p = plotAt(clampedX + item.dx, clampedY + item.dy);
+        if (!p) continue;
+        p.terrain = item.terrain ?? 'grass';
+        if (item.type === 'waterPlant') {
+          p.hasWater = true;
+        }
+        p.ownerId = player.id;
+        p.purchasable = false;
+        p.hasRoad = false;
+        p.roadType = 'none';
+        p.isPlayerRoad = false;
+        p.surveyedBy = { ...(p.surveyedBy ?? {}), [player.id]: true };
+        if (player.id === state.currentPlayerId) {
+          p.surveyed = true;
+        }
+        if (item.deposit) {
+          p.deposits = [
+            {
+              type: item.deposit,
+              amount: 5500,
+              richness: 1.25,
+              discovered: true,
+            },
+          ];
+        }
+        const bld = createScenarioPrebuiltBuilding(state, p, player.id, item.type, {
+          condition: item.condition,
+          hqVariant: item.type === 'corporateHQ' ? player.hqVariant : undefined,
+          fuelLevelPercent: item.type === 'coalPowerPlant' ? 75 : undefined,
+        });
+        if (item.type === 'warehouse') {
+          player.stockpileAllocation = { globalPercent: 25, byResource: {} };
+          player.warehouseStockpile = {
+            ...player.warehouseStockpile,
+            coal: (player.warehouseStockpile.coal ?? 0) + 40,
+            ironOre: (player.warehouseStockpile.ironOre ?? 0) + 30,
+            steel: (player.warehouseStockpile.steel ?? 0) + 18,
+          };
+        }
+        if (item.condition < 40) {
+          // Przerośnięte i zaniedbane aktywa drenują budżet dopóki gracz ich nie odetnie lub nie naprawi
+          bld.workers = bld.maxWorkers;
+        }
+      }
+
+      player.corporationLevel = 2;
+      player.cash = Math.max(1_050_000, Math.round(1_380_000 * preset.startingCashMult));
+      player.loans = [
+        {
+          id: `fg_restruct_${player.id}`,
+          bankName: 'Bank Restrukturyzacji Przemysłowej',
+          principal: 1_800_000,
+          remainingAmount: 1_800_000,
+          interestRate: 6.8,
+          remainingTicks: 180,
+          paymentPerTick: 11_200,
+        },
+      ];
+    };
+
+    if (state.players.length === 1) {
+      placeDistressedDistrict(state.players[0], center, center);
+    } else {
+      const anchors = [
+        { x: Math.max(4, Math.floor(size * 0.28)), y: Math.max(2, Math.floor(size * 0.25)) },
+        { x: Math.min(size - 5, Math.floor(size * 0.72)), y: Math.min(size - 3, Math.floor(size * 0.75)) },
+        { x: Math.min(size - 5, Math.floor(size * 0.72)), y: Math.max(2, Math.floor(size * 0.25)) },
+        { x: Math.max(4, Math.floor(size * 0.28)), y: Math.min(size - 3, Math.floor(size * 0.75)) },
+      ];
+      state.players.slice(0, 4).forEach((pl, idx) => {
+        const a = anchors[idx % anchors.length];
+        placeDistressedDistrict(pl, a.x, a.y);
+      });
     }
+
+    // Dodatkowo 3 porzucone obiekty giganta w pobliżu centrum pod aukcje komornicze
+    const auctionPoolTypes: Array<'solarFarm' | 'recyclingPlant' | 'officeTower'> = [
+      'solarFarm',
+      'recyclingPlant',
+      'officeTower',
+    ];
+    let poolPlaced = 0;
+    const poolCandidates = state.plots.filter(
+      (p) => p.terrain !== 'water' && !p.building && !p.hasRoad && p.ownerId === null && Math.hypot(p.gridX - center, p.gridY - center) <= 5
+    );
+    for (const p of poolCandidates) {
+      if (poolPlaced >= auctionPoolTypes.length) break;
+      const bType = auctionPoolTypes[poolPlaced++];
+      createScenarioPrebuiltBuilding(state, p, 'fallen_giant_pool', bType, {
+        level: 2,
+        condition: 75,
+        isActive: false,
+      });
+    }
+
     state.news.unshift({
       id: 'scn_fg_intro',
-      headline: '🏛️ Scenariusz: Upadek Giganta w centrum mapy!',
-      brief: 'W sercu metropolii stoją zamrożone obiekty dawnego konglomeratu. Komornik co kilka miesięcy wystawia je na 30-sekundową aukcję!',
-      fullText: 'Zbierz kapitał na start i licytuj gotowe fabryki, elektrownie i galerie podczas transmisji na żywo.',
-      analysis: 'Aukcje startują cyklicznie od 12. cyklu gry.',
-      hints: [],
-      type: 'opportunity',
+      headline: '🏛️ Scenariusz: Upadek Giganta — Ratuj zadłużone imperium!',
+      brief:
+        'Odziedziczyłeś 14-obiektowy konglomerat z siecią dróg, lecz kredyt restrukturyzacyjny (1,8 mln zł) oraz przestarzałe bloki węglowe i spalarnia generują deficyt!',
+      fullText:
+        'Masz ~4–6 minut rezerwy gotówki na cięcie nierentownych kosztów, wyłączenie lub wyburzenie starych kolosów i naprawę Huty Stali oraz Biurowca.',
+      analysis: 'Wyłącz/wyburz zbędną elektrownię węglową #2, spalarnię oraz hotel w smogu i napraw Hutę Stali, aby wyjść na plus!',
+      hints: [
+        'Sprawdź bilans każdego budynku w swojej dzielnicy — zaniedbane (<40% stanu) ciągną budżet na dno.',
+        'Dodatkowe aktywa konglomeratu trafiają od 12. tury na licytacje komornicze na żywo.',
+      ],
+      type: 'negative',
       dateLabel: '01 Sty 2026',
       tick: 0,
       read: false,
@@ -513,12 +605,16 @@ function applyScenarioSetup(state: GameState): void {
       read: false,
     });
   } else if (scenario === 'green_transition') {
+    if (state.government) {
+      state.government.lobbyVotes.ecological = 5;
+    }
     state.news.unshift({
       id: 'scn_gt_intro',
-      headline: '🌿 Scenariusz: Zapowiedź Zielonej Transformacji',
-      brief: 'Za ok. 2 lata wejdzie w życie ustawa CO₂ podwajająca kary za węgiel i zakazująca nowych spalarni. Inwestuj w OZE, lit i recykling!',
+      headline: '🌿 Scenariusz: Zielona Transformacja — Ustawa CO₂ od 40. tury!',
+      brief:
+        'Już od 40. tury wchodzi ostry podatek CO₂ (do 5 200 zł/turę) na węgiel, ropę i spalarnie. Farmy OZE, baterie, oczyszczalnie i recykling otrzymują -30% kosztów utrzymania i +28% premii!',
       fullText: 'Wczesna transformacja energetyczna uchroni spółkę przed gigantycznym podatkiem emisyjnym.',
-      analysis: 'Farmy wiatrowe, słoneczne, baterie EV i recykling otrzymają wsparcie rządowe.',
+      analysis: 'Farmy wiatrowe, słoneczne, baterie EV i recykling otrzymają wsparcie rządowe od startu.',
       hints: [],
       type: 'forecast',
       dateLabel: '01 Sty 2026',
@@ -529,11 +625,35 @@ function applyScenarioSetup(state: GameState): void {
     state.news.unshift({
       id: 'scn_gr_intro',
       headline: '💎 Scenariusz: Gorączka Złota i Diamentów!',
-      brief: 'Geolodzy zgłaszają niezwykle bogate anomalie złota, diamentów i litu pod powierzchnią mapy przy podkręconej zmienności giełdy!',
+      brief:
+        'Geolodzy zgłaszają wyjątkowo bogate żyły złota, diamentów i litu pod mapą! Koszt geologii i georadaru 3×3 spadł o 45%, wydobycie kruszców przyspiesza o +22%.',
       fullText: 'Wyślij geologów i Georadar 3×3 zanim konkurencja wykupi najbogatsze grunty.',
       analysis: 'Wysoka zmienność cen premiuje szybkie kontrakty i arbitraż w trakcie baniek.',
       hints: [],
       type: 'opportunity',
+      dateLabel: '01 Sty 2026',
+      tick: 0,
+      read: false,
+    });
+  } else if (scenario === 'missile_warfare') {
+    for (const rp of state.resourcePrices) {
+      if (['steel', 'uranium', 'electronics', 'semiconductors', 'fuel', 'oil'].includes(rp.type)) {
+        rp.price = Math.round(rp.price * 1.22);
+      }
+    }
+    state.news.unshift({
+      id: 'scn_mw_intro',
+      headline: '🚀 SCENARIUSZ ONLINE PvP: Wojna Rakietowa Aktywna!',
+      brief:
+        'Gospodarka wojenna podbija ceny Stali, Elektroniki, Paliw i Uranu! Silosy Rakietowe dostępne od Poziomu 1, a Tarcze Antyrakietowe chronią sektor w promieniu 5 pól.',
+      fullText:
+        'Zbieraj zapasy surowców na salwy EMP (3×3) lub Strategiczne Rakiety Balistyczne i łącz Tarcze Antyrakietowe dla ponad 90% obrony!',
+      analysis: 'Uwaga: 2 lub więcej ataków strategicznych wywoła Sankcje Międzynarodowe.',
+      hints: [
+        'Silos Rakietowy i Tarcza Antyrakietowa znajdują się w zakładce Militarnej menu budowy.',
+        'Nakładające się Tarcze Antyrakietowe sumują szansę przechwycenia pocisków!',
+      ],
+      type: 'negative',
       dateLabel: '01 Sty 2026',
       tick: 0,
       read: false,
@@ -638,6 +758,8 @@ function createBaseGameState(settings: GameSettings, players: Player[], currentP
     carbonTaxActive: false,
     matchId: `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     activeBreakthrough: null,
+    missileFlights: [],
+    activeMissileAlert: null,
   };
 
   applyScenarioSetup(state);
@@ -891,6 +1013,13 @@ export function stepGameSimulation(state: GameState): void {
     if (loanPaid > 0) {
       player.lastTickCostsByCategory['Raty Kredytowe'] =
         (player.lastTickCostsByCategory['Raty Kredytowe'] ?? 0) + loanPaid;
+    }
+    if ((player.sanctionsTicksRemaining ?? 0) > 0) {
+      player.sanctionsTicksRemaining = (player.sanctionsTicksRemaining ?? 1) - 1;
+      const sanctionFee = 12_000;
+      player.cash -= sanctionFee;
+      player.lastTickCostsByCategory['Utrzymanie i Kary'] =
+        (player.lastTickCostsByCategory['Utrzymanie i Kary'] ?? 0) + sanctionFee;
     }
   }
 
@@ -1635,6 +1764,16 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
     }
     case 'launchTacticalMissile': {
       const r = executeTacticalMissileStrike(state, player, action.targetPlotId);
+      return { ok: r.ok, message: r.message };
+    }
+    case 'launchSiloMissile': {
+      const r = executeSiloMissileStrike(
+        state,
+        player,
+        action.missileKind,
+        action.targetPlotId,
+        action.sourcePlotId
+      );
       return { ok: r.ok, message: r.message };
     }
     case 'startNuclearProject': {

@@ -201,6 +201,18 @@ export function processEventsTick(state: GameState): void {
     }
     state.blastEffects = state.blastEffects.filter((fx) => fx.ticksRemaining > 0);
   }
+  if (state.missileFlights && state.missileFlights.length > 0) {
+    for (const mf of state.missileFlights) {
+      mf.ticksRemaining -= 1;
+    }
+    state.missileFlights = state.missileFlights.filter((mf) => mf.ticksRemaining > 0);
+  }
+  if (state.activeMissileAlert) {
+    state.activeMissileAlert.ticksRemaining -= 1;
+    if (state.activeMissileAlert.ticksRemaining <= 0) {
+      state.activeMissileAlert = null;
+    }
+  }
 
   // 2. Odliczaj zapowiedziane w Gazecie prognozy -> w momencie 0 aktywuj realny skutek!
   for (let i = state.pendingForecasts.length - 1; i >= 0; i--) {
@@ -808,21 +820,64 @@ export function lobbyGovernmentElection(
 }
 
 export function processGreenTransitionScenarioTick(state: GameState): void {
-  if (state.settings.scenarioId !== 'green_transition') return;
-  if (!state.greenTransitionEntered && state.time.tick >= 65) {
-    state.greenTransitionEntered = true;
-    state.carbonTaxActive = true;
-    if (state.government) {
-      state.government.currentGov = 'ecological';
+  if (state.settings.scenarioId === 'green_transition') {
+    if (!state.greenTransitionEntered && state.time.tick >= 40) {
+      state.greenTransitionEntered = true;
+      state.carbonTaxActive = true;
+      if (state.government) {
+        state.government.currentGov = 'ecological';
+      }
+      state.news = [
+        {
+          id: `scn_green_${state.time.tick}`,
+          headline: '🌿 SCENARIUSZ: Pakiet Zielonej Transformacji wszedł w życie!',
+          brief:
+            'Wprowadzono surowy podatek CO₂ (do 5 200 zł/turę) na węgiel, ropę i spalarnie oraz dotacje +28% dla OZE i recyklingu!',
+          fullText:
+            'Od tej tury zakłady węglowe, rafinerie i spalarnie ponoszą ogromne opłaty emisyjne, a Rząd Ekologiczny wspiera zielone inwestycje (-30% utrzymania OZE).',
+          analysis: 'Przestaw gospodarkę na farmy wiatrowe/słoneczne, geotermię, fuzję oraz recykling.',
+          hints: ['Wyłącz lub wyburz stare kotły węglowe zanim kary CO₂ pochłoną gotówkę.'],
+          type: 'negative' as const,
+          dateLabel: formatGameDate(state.time),
+          tick: state.time.tick,
+          read: false,
+        },
+        ...state.news,
+      ].slice(0, 40);
     }
+    return;
+  }
+
+  // Scenariusz Zimna Wojna Korporacji: okresowe kryzysy geopolityczne i wyścig zbrojeń
+  if (
+    state.settings.scenarioId === 'cold_war' &&
+    state.time.tick >= 20 &&
+    state.time.tick % 32 === 20
+  ) {
+    const crisisIdx = Math.floor(state.time.tick / 32) % 3;
+    const coldWarHeadlines = [
+      {
+        hl: '⚔️ ZIMNA WOJNA: Kryzys Surowcowy na Granicy Bloków!',
+        br: 'Blokady strategiczne podbijają popyt na Uran, Stal i Ropę. Wywiad korporacyjny pracuje na najwyższych obrotach.',
+      },
+      {
+        hl: '🕵️ AFERA SZPIEGOWSKA: Wyciek Planów Strategicznych!',
+        br: 'Agencje wywiadowcze obniżyły koszt operacji — spodziewaj się częstszego sabotażu oraz wrogich przejęć.',
+      },
+      {
+        hl: '🛡️ MOBILIZACJA PRZEMYSŁOWA: Wyścig Zbrojeń Przyspiesza!',
+        br: 'Kontrakty zbrojeniowe oraz giełdowe ataki między blokami NORD i SUD wchodzą w krytyczną fazę.',
+      },
+    ];
+    const picked = coldWarHeadlines[crisisIdx];
     state.news = [
       {
-        id: `scn_green_${state.time.tick}`,
-        headline: '🌿 SCENARIUSZ: Pakiet Zielonej Transformacji wszedł w życie!',
-        brief: 'Wprowadzono surowy podatek CO₂ na energetykę węglową i zakaz nowych spalarni odpadów. Wygrywają OZE, recykling, lit, baterie i fuzja!',
-        fullText: 'Od tej tury zakłady węglowe i spalarnie ponoszą ogromne opłaty emisyjne, a Rząd Ekologiczny wspiera zielone inwestycje.',
-        analysis: 'Przestaw gospodarkę na farmy wiatrowe/słoneczne, fuzję oraz zakłady recyklingu.',
-        hints: ['Wyłącz lub wyburz stare kotły węglowe zanim kary CO₂ pochłoną gotówkę.'],
+        id: `scn_cw_evt_${state.time.tick}`,
+        headline: picked.hl,
+        brief: picked.br,
+        fullText: picked.br,
+        analysis: 'Kontroluj złoża uranu i stali oraz zabezpiecz strategiczne obiekty wywiadem i ochroną.',
+        hints: ['Użyj tańszego o 35% wywiadu i sabotażu w panelu Wpływy.'],
         type: 'negative' as const,
         dateLabel: formatGameDate(state.time),
         tick: state.time.tick,

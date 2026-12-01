@@ -297,6 +297,134 @@ export function computeCorporationLevel(state: GameState, player: Player): Corpo
   return 1;
 }
 
+export function createScenarioPrebuiltBuilding(
+  state: GameState,
+  plot: Plot,
+  ownerId: string,
+  buildingType: BuildingType,
+  opts?: {
+    level?: number;
+    condition?: number;
+    workers?: number;
+    workerSkill?: number;
+    isActive?: boolean;
+    hqVariant?: Building['hqVariant'];
+    fuelLevelPercent?: number;
+  }
+): Building {
+  const def = BUILDING_DEFINITIONS[buildingType];
+  const condition = Math.max(5, Math.min(100, opts?.condition ?? 80));
+  const damagePercent = Math.max(0, 100 - condition);
+  const fuelSpec = getPowerPlantFuelSpec(buildingType);
+  const roadOk = isRoadExemptBuilding(buildingType) || hasRoadAccess(state, plot, ownerId);
+  const isFleetStation =
+    buildingType === 'fireStation' ||
+    buildingType === 'hazmatBase' ||
+    buildingType === 'hospital' ||
+    buildingType === 'policeStation';
+  const fleetType: EmergencyServiceKind | undefined =
+    buildingType === 'fireStation'
+      ? 'fire'
+      : buildingType === 'hazmatBase'
+        ? 'hazmat'
+        : buildingType === 'hospital'
+          ? 'medical'
+          : buildingType === 'policeStation'
+            ? 'police'
+            : undefined;
+
+  const building: Building = {
+    id: `scn_bld_${plot.gridX}_${plot.gridY}_${ownerId.slice(-4)}`,
+    type: buildingType,
+    plotId: plot.id,
+    ownerId,
+    name: def.name,
+    category: def.category,
+    icon: def.icon,
+    level: opts?.level ?? 1,
+    visualTier: buildingType === 'corporateHQ' ? 1 : 0,
+    upgradeFlashTicks: 0,
+    condition,
+    damagePercent,
+    autoRepairEnabled: false,
+    autoRepairThreshold: 40,
+    insured: false,
+    insuranceClaimsCount: 0,
+    strikeTicks: 0,
+    hqVariant: buildingType === 'corporateHQ' ? (opts?.hqVariant ?? 'classic') : undefined,
+    workers: opts?.workers ?? Math.max(1, Math.round(def.maxWorkers * 0.72)),
+    maxWorkers: def.maxWorkers,
+    workerSkill: opts?.workerSkill ?? 48,
+    efficiency: opts?.isActive === false ? 0 : Math.round(condition),
+    isActive: opts?.isActive ?? true,
+    selected: false,
+    stockpileOutput: false,
+    storage: {},
+    storageCapacity: def.storageCapacity,
+    techTree: def.internalTechTree.map((n) => ({
+      ...n,
+      progress: 0,
+      status: n.prerequisites.length === 0 ? 'available' : 'locked',
+    })),
+    activeResearchId: null,
+    revenue: 0,
+    costs: {
+      inputs: 0,
+      wages: 0,
+      zus: 0,
+      energy: 0,
+      water: 0,
+      transport: 0,
+      maintenance: 0,
+      environmentalFine: 0,
+      taxes: 0,
+      total: 0,
+    },
+    netProfit: 0,
+    productionPerTick: {},
+    consumptionPerTick: {},
+    status: {
+      noPower: false,
+      noWater: false,
+      breakdown: condition < 30,
+      storageFull: false,
+      upgradeActive: false,
+      understaffed: false,
+      droughtHit: false,
+      boycotted: false,
+      onFire: false,
+      hazmatIncident: false,
+      noRoadLink: !roadOk,
+      robberyActive: false,
+      missingInputs: false,
+      sewageCrisis: false,
+      wasteCrisis: false,
+      disasterStruck: false,
+      noFuel: false,
+    },
+    fuelResource: fuelSpec?.primaryResource,
+    fuelMax: fuelSpec?.maxStock,
+    fuelStored: fuelSpec
+      ? Number((fuelSpec.maxStock * ((opts?.fuelLevelPercent ?? 60) / 100)).toFixed(2))
+      : undefined,
+    fuelLevel: fuelSpec ? (opts?.fuelLevelPercent ?? 60) : undefined,
+    fuelSourceMode: fuelSpec ? 'none' : undefined,
+    emergencyMarketImport: fuelSpec ? false : undefined,
+    activeHazard: null,
+    hasRoadConnection: roadOk,
+    logisticsMode: roadOk ? 'road' : 'isolated',
+    fleetSize: isFleetStation ? 1 : undefined,
+    maxFleetSize: isFleetStation ? 3 : undefined,
+    fleetType,
+    crimeLevel: plot.crimeScore,
+    sabotagedTicks: 0,
+    boycottedTicks: 0,
+  };
+  ensureBuildingInputBuffers(building);
+  plot.building = building;
+  return building;
+}
+
 export function checkBuildingRequirements(
   player: Player,
   plot: Plot,
@@ -343,14 +471,31 @@ export function checkBuildingRequirements(
       };
     }
   }
-  if (player.corporationLevel < def.requiredCorpLevel) {
-    const lvlInfo = localizeCorpLevel(CORPORATION_LEVELS[def.requiredCorpLevel], lang);
+  const requiredCorpLevelEffective =
+    state.settings.scenarioId === 'missile_warfare' && buildingType === 'missileSilo'
+      ? 1
+      : def.requiredCorpLevel;
+  if (player.corporationLevel < requiredCorpLevelEffective) {
+    const lvlInfo = localizeCorpLevel(CORPORATION_LEVELS[requiredCorpLevelEffective], lang);
     return {
       ok: false,
       reason: en
-        ? `Requires Corporation Level ${def.requiredCorpLevel} (${lvlInfo.name}: ${lvlInfo.requiresTechOrEdu}).`
-        : `Wymaga Poziomu Korporacji ${def.requiredCorpLevel} (${lvlInfo.name}: ${lvlInfo.requiresTechOrEdu}).`,
+        ? `Requires Corporation Level ${requiredCorpLevelEffective} (${lvlInfo.name}: ${lvlInfo.requiresTechOrEdu}).`
+        : `Wymaga Poziomu Korporacji ${requiredCorpLevelEffective} (${lvlInfo.name}: ${lvlInfo.requiresTechOrEdu}).`,
     };
+  }
+  if (buildingType === 'missileSilo') {
+    const siloCount = state.plots.filter(
+      (p) => p.ownerId === player.id && p.building?.type === 'missileSilo' && !p.building.destroyedRuins
+    ).length;
+    if (siloCount >= 2) {
+      return {
+        ok: false,
+        reason: en
+          ? 'Maximum limit reached: 2 active Missile Silos per corporation.'
+          : 'Osiągnięto limit maksymalnie 2 aktywnych Silosów Rakietowych na firmę.',
+      };
+    }
   }
   if (plot.ownerId !== player.id) {
     return { ok: false, reason: en ? 'You do not own this plot.' : 'Działka nie należy do Ciebie.' };
@@ -1168,6 +1313,10 @@ export function processBuildingTick(
   // 2. Degradacja i Autonaprawa
   if (building.sabotagedTicks > 0) building.sabotagedTicks--;
   if (building.boycottedTicks > 0) building.boycottedTicks--;
+  const empBlackoutActive = (building.blackoutTicks ?? 0) > 0;
+  if (empBlackoutActive) {
+    building.blackoutTicks = (building.blackoutTicks ?? 1) - 1;
+  }
   building.status.boycotted = building.boycottedTicks > 0;
 
   const hospitalWearReduction = safetyCov.hasHospital ? 0.72 : 1.0;
@@ -1270,7 +1419,9 @@ export function processBuildingTick(
       ));
 
   let elecRatio = 1;
-  if (elecNeeded > 0 && !bMods.blackoutProtection) {
+  if (empBlackoutActive) {
+    elecRatio = 0;
+  } else if (elecNeeded > 0 && !bMods.blackoutProtection) {
     elecRatio = !playerHasOwnPower
       ? 0
       : effSnap?.elecRatio ??
@@ -1294,7 +1445,8 @@ export function processBuildingTick(
   const isFuelPlantBlackStart = getPowerPlantFuelSpec(building.type) !== null && playerHasOwnWater;
   const waterFactor = isFuelPlantBlackStart ? Math.max(0.55, rawWaterFactor) : rawWaterFactor;
 
-  building.status.noPower = elecNeeded > 0 && elecRatio < 0.99 && !bMods.blackoutProtection;
+  building.status.noPower =
+    empBlackoutActive || (elecNeeded > 0 && elecRatio < 0.99 && !bMods.blackoutProtection);
   building.status.noWater = waterNeeded > 0 && waterRatio < 0.99 && !bMods.droughtProtection;
 
   const sewageNet = effSnap?.sewageNet ?? player.sewageBalance ?? 0;
@@ -1438,17 +1590,33 @@ export function processBuildingTick(
     building.type === 'windFarm' ||
     building.type === 'solarFarm' ||
     building.type === 'geothermalPlant' ||
+    building.type === 'hydroPowerPlant' ||
     building.type === 'fusionReactor' ||
     building.type === 'recyclingPlant' ||
     building.type === 'bioSewagePlant' ||
     building.type === 'closedLoopSewagePlant' ||
     building.type === 'plasmaGasificationPlant' ||
-    building.type === 'renewableFarm'
+    building.type === 'renewableFarm' ||
+    building.type === 'batteryFactory' ||
+    building.type === 'waterTreatmentPlant'
   ) {
     archetypeProdMult *= archMods.renewableRecycleMult;
     if (state.government?.currentGov === 'ecological') {
       archetypeProdMult *= GOVERNMENT_CONFIGS.ecological.greenSubsidyMult;
     }
+    if (state.settings.scenarioId === 'green_transition') {
+      archetypeProdMult *= 1.28;
+    }
+  }
+  if (
+    state.settings.scenarioId === 'gold_rush' &&
+    (building.type === 'goldMine' ||
+      building.type === 'diamondMine' ||
+      building.type === 'jewelryWorkshop' ||
+      building.type === 'jewelryLuxury' ||
+      building.type === 'lithiumMine')
+  ) {
+    archetypeProdMult *= 1.22;
   }
 
   const boycottFactor = building.boycottedTicks > 0 ? 0.65 : 1.0;
@@ -1461,7 +1629,7 @@ export function processBuildingTick(
       : 1.6 + (techStackBonus - 0.6) * 0.35;
 
   const rawPreCap =
-    !roadAccessOk || utilityFactor <= 0.001
+    !roadAccessOk || empBlackoutActive || utilityFactor <= 0.001
       ? 0
       : staffingRatio *
         skillFactor *
@@ -1994,6 +2162,23 @@ export function processBuildingTick(
         : 1.0;
   const insurancePremium = building.insured ? getInsurancePremiumPerTick(building) : 0;
 
+  const isGreenTransitionEco =
+    state.settings.scenarioId === 'green_transition' &&
+    (building.type === 'windFarm' ||
+      building.type === 'solarFarm' ||
+      building.type === 'geothermalPlant' ||
+      building.type === 'hydroPowerPlant' ||
+      building.type === 'fusionReactor' ||
+      building.type === 'recyclingPlant' ||
+      building.type === 'bioSewagePlant' ||
+      building.type === 'closedLoopSewagePlant' ||
+      building.type === 'plasmaGasificationPlant' ||
+      building.type === 'renewableFarm' ||
+      building.type === 'batteryFactory' ||
+      building.type === 'cityPark' ||
+      building.type === 'waterTreatmentPlant');
+  const greenMaintDiscount = isGreenTransitionEco ? 0.7 : 1.0;
+
   const maintenance =
     (def.baseMaintenance + fleetUpkeep) *
     (1 - Math.min(0.4, bMods.costReduction)) *
@@ -2001,12 +2186,15 @@ export function processBuildingTick(
     hasHQDiscount *
     upkeepArchMult *
     preset.maintenanceMult *
+    greenMaintDiscount *
     (building.type === 'warehouse' ? 1 - entMods.warehouseDiscount : 1) +
     insurancePremium;
 
   const effectivePollution = Math.max(0, def.pollutionLevel + bMods.pollutionDelta);
   const envShield = player.actionCooldowns['env_shield'] ? 0.1 : 1;
   const greenPolicyMult = state.activeEvents.some((e) => e.id === 'green_subsidies') ? 1.5 : 1;
+  const greenScenarioPolluteMult =
+    state.settings.scenarioId === 'green_transition' ? (state.carbonTaxActive ? 2.4 : 1.5) : 1.0;
   const govEcoPenaltyMult =
     state.government?.currentGov === 'ecological'
       ? GOVERNMENT_CONFIGS.ecological.coalPenaltyMult
@@ -2015,14 +2203,29 @@ export function processBuildingTick(
         : 1.0;
   const carbonTaxExtra =
     state.carbonTaxActive &&
-    (building.type === 'coalPowerPlant' || building.type === 'coalMine' || building.type === 'wasteIncinerator')
-      ? 2_600
+    (building.type === 'coalPowerPlant' ||
+      building.type === 'coalMine' ||
+      building.type === 'wasteIncinerator' ||
+      building.type === 'oilRefinery' ||
+      building.type === 'steelMill')
+      ? state.settings.scenarioId === 'green_transition'
+        ? building.type === 'steelMill' || building.type === 'coalMine'
+          ? 2_800
+          : 5_200
+        : 2_600
       : 0;
   const sanitationFine =
     ((building.status.sewageCrisis ? 420 : 0) + (building.status.wasteCrisis ? 360 : 0)) * preset.utilityPenaltyMult;
   const environmentalFine =
     (effectivePollution > 3 && !bMods.cleanFilter
-      ? effectivePollution * 115 * envShield * greenPolicyMult * govEcoPenaltyMult * archMods.pollutionFineMult * (1 - techMods.taxReduction)
+      ? effectivePollution *
+        115 *
+        envShield *
+        greenPolicyMult *
+        greenScenarioPolluteMult *
+        govEcoPenaltyMult *
+        archMods.pollutionFineMult *
+        (1 - techMods.taxReduction)
       : 0) +
     sanitationFine +
     carbonTaxExtra;

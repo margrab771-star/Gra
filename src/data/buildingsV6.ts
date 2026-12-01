@@ -187,7 +187,9 @@ export const V6_BUILDING_DEFINITIONS: Record<
   | 'monumentFountain'
   | 'season1DominionSpire'
   | 'waterTreatmentPlant'
-  | 'desalinationPlant',
+  | 'desalinationPlant'
+  | 'missileSilo'
+  | 'antiMissileShield',
   BuildingDefinition
 > = {
   // ─── 1. Transport Pasażerski (4 unikalne obiekty) ─────────────────────────
@@ -1671,6 +1673,136 @@ export const V6_BUILDING_DEFINITIONS: Record<
         reqs: { requiredCorpLevel: 5, minWorkerSkill: 82, requiredBuildings: ['university', 'rdLab'] },
       },
     }, 4),
+  },
+  missileSilo: {
+    type: 'missileSilo',
+    name: 'Silos Rakietowy Dalekiego Zasięgu',
+    shortName: 'Silos Rakietowy',
+    category: 'military',
+    requiredCorpLevel: 2,
+    icon: '🚀',
+    description:
+      'Ufortyfikowany podziemny silos umożliwiający odpalanie Taktycznych Rakiet EMP (3×3) oraz Rakiet Balistycznych dalekiego zasięgu z wykorzystaniem zapasów magazynowych.',
+    strategyHint:
+      'Wymaga zaplecza Stali, Elektroniki, Paliwa lub Uranu w magazynie. Chroń go Tarczą Antyrakietową przed kontratakiem.',
+    baseCost: 780_000,
+    buildConstructionInputs: {},
+    requiredTerrain: ['mountain', 'desert', 'grass', 'urban'],
+    maxWorkers: 14,
+    minSkillRequired: 52,
+    baseMaintenance: 1_900,
+    baseRevenue: 0,
+    inputs: {},
+    outputs: {},
+    electricityUsage: 38,
+    waterUsage: 10,
+    sewageUsage: 4,
+    wasteUsage: 4,
+    pollutionLevel: 2,
+    storageCapacity: 120,
+    specialEffects: [
+      'Odblokowuje salwy EMP (3×3) i Strategiczne Balistyczne (Stal + Uran + Elektronika)',
+      'Limit maks. 2 aktywne silosy na gracza (w Wojnie Rakietowej od Poziomu 1)',
+      '+18 Siły Militarnej i +10 wpływów militarnych',
+    ],
+    internalTechTree: makeFiveNodeTree('msilo', 620_000, {
+      n1: {
+        name: 'Kriogeniczne Zbiorniki Paliwowe',
+        desc: 'Skraca czas gotowości odpalenia kolejnych salw rakietowych.',
+        trade: '-20% kosztów serwisu i +10 wpływów militarnych.',
+        eff: { costReduction: 0.2, influenceBonus: 10 },
+      },
+      n2: {
+        name: 'Wzmocniona Klapa Pancerna',
+        desc: 'Zwiększa odporność silosu na ostrzał sabotażowy i fale uderzeniowe.',
+        trade: '-30% zużycia konstrukcji i 1.5x pojemności bufora.',
+        eff: { wearRateDelta: -0.3, storageMultiplier: 1.5 },
+      },
+      n3: {
+        name: 'System Naprowadzania Satelitarnego',
+        desc: 'Precyzyjna korekta trajektorii w locie balistycznym.',
+        trade: '-20% poboru prądu i +15 wpływów militarnych.',
+        eff: { electricityDelta: -0.2, influenceBonus: 15 },
+      },
+      n4: {
+        name: 'Zautomatyzowana Obsługa Głowic',
+        desc: 'Redukuje zapotrzebowanie na personel techniczny w kompleksie podziemnym.',
+        trade: '-25% załogi i +15% ochrony przed sabotażem.',
+        eff: { workerReduction: 0.25, espionageDefenseBonus: 0.15 },
+      },
+      flagship: {
+        name: 'Bateria Hipersoniczna (Projekt Flagowy)',
+        desc: 'Najwyższej klasy kompleks rakietowy o wzmocnionej sile odstraszania.',
+        trade: '+35 wpływów militarnych, -25% kosztów i +20% ochrony wywiadowczej.',
+        eff: { costReduction: 0.25, espionageDefenseBonus: 0.2, influenceBonus: 35 },
+        reqs: { requiredCorpLevel: 3, minWorkerSkill: 65, requiredBuildings: ['highSchool'] },
+      },
+    }, 2),
+  },
+  antiMissileShield: {
+    type: 'antiMissileShield',
+    name: 'Tarcza Antyrakietowa (Obrona Powietrzna)',
+    shortName: 'Tarcza Antyrak.',
+    category: 'military',
+    requiredCorpLevel: 1,
+    icon: '🛡️',
+    description:
+      'Nowoczesna bateria radarowo-laserowa automatycznie przechwytująca wrogie rakiety taktyczne (~82%) i strategiczne (~65%) w promieniu 5 pól.',
+    strategyHint:
+      'Kopiuj pokrycie ochronne — dwie nakładające się tarcze podnoszą skuteczność obrony powyżej 90%! Wymaga stałego zasilania w prąd.',
+    baseCost: 520_000,
+    buildConstructionInputs: {},
+    requiredTerrain: ['urban', 'grass', 'mountain', 'desert', 'coastal'],
+    maxWorkers: 10,
+    minSkillRequired: 42,
+    baseMaintenance: 1_400,
+    baseRevenue: 0,
+    inputs: {},
+    outputs: {},
+    electricityUsage: 42,
+    waterUsage: 6,
+    sewageUsage: 2,
+    wasteUsage: 2,
+    pollutionLevel: 0,
+    storageCapacity: 80,
+    specialEffects: [
+      'Przechwytuje rakiety w promieniu 5 pól (82% EMP / 65% Balistyczna; tarcze sumują się!)',
+      'Wymaga prądu do działania — bez energii tarcza jest nieaktywna',
+      'Wyświetla krąg zasięgu obrony po zaznaczeniu na mapie',
+    ],
+    internalTechTree: makeFiveNodeTree('amshield', 480_000, {
+      n1: {
+        name: 'Radar Fazowany X-Band',
+        desc: 'Szybsze śledzenie pocisków nadlatujących z dowolnego sektora.',
+        trade: '-20% kosztów serwisu i +10 wpływów.',
+        eff: { costReduction: 0.2, influenceBonus: 10 },
+      },
+      n2: {
+        name: 'Kondensatory Wysokiego Napięcia',
+        desc: 'Magazynują impuls energetyczny do natychmiastowego przechwycenia.',
+        trade: '-25% zużycia prądu i stabilność w czasie przeciążeń.',
+        eff: { electricityDelta: -0.25, blackoutProtection: true },
+      },
+      n3: {
+        name: 'Oprogramowanie Kwantowej Predykcji Toru',
+        desc: 'Algorytmy obrony powietrznej wyliczające punkt kolizji w locie.',
+        trade: '+15% ochrony przed sabotażem i -20% zużycia konstrukcji.',
+        eff: { espionageDefenseBonus: 0.15, wearRateDelta: -0.2 },
+      },
+      n4: {
+        name: 'Automatyczne Głowice Przechwytujące',
+        desc: 'Zmniejsza liczebność obsługi baterii przeciwlotniczej.',
+        trade: '-28% wymaganej załogi.',
+        eff: { workerReduction: 0.28 },
+      },
+      flagship: {
+        name: 'Kopuła Laserowa Aegis (Projekt Flagowy)',
+        desc: 'Zaawansowana parasolka obronna najwyższej klasy.',
+        trade: '+25% ochrony przed sabotażem, odporność na blackout i +30 wpływów.',
+        eff: { blackoutProtection: true, espionageDefenseBonus: 0.25, influenceBonus: 30 },
+        reqs: { requiredCorpLevel: 3, minWorkerSkill: 65, requiredBuildings: ['highSchool'] },
+      },
+    }, 1),
   },
 };
 

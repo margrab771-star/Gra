@@ -582,7 +582,7 @@ export function localizeArchetype<
 
 const SCENARIOS_EN: Record<
   ScenarioId,
-  { name: string; tagline: string; description: string; recommendedPlayers: string }
+  { name: string; tagline: string; description: string; recommendedPlayers: string; rulesPl: string[] }
 > = {
   sandbox: {
     name: 'Classic Sandbox',
@@ -590,34 +590,47 @@ const SCENARIOS_EN: Record<
     description:
       'Standard balanced start with zero forced constraints — open economics, diplomacy, and empire-building.',
     recommendedPlayers: '1–8 players',
+    rulesPl: ['0% starting modifiers', 'Full strategic freedom', 'All victory modes'],
   },
   fallen_giant: {
     name: 'Fall of a Giant',
-    tagline: 'Bankrupting conglomerate in the center of the map',
+    tagline: 'Inherit a 14-building indebted conglomerate and engineer a turnaround',
     description:
-      'An aging central conglomerate collapses with ready-made factories, power stations, and highways auctioned by the bailiff every few months.',
-    recommendedPlayers: '2–8 players',
+      'You take over a connected 14-building district with roads, mines, steelworks, a $1.8M restructuring loan, and unprofitable bloat. Cut losses within 4–6 min and bid on extra auctioned assets!',
+    recommendedPlayers: '1–8 players',
+    rulesPl: ['14 buildings + connected roads', '$1.8M restructuring debt', 'Bailiff auctions from Tick 12'],
   },
   green_transition: {
     name: 'Green Transition',
-    tagline: 'Steep CO₂ tax & incinerator ban mid-game',
+    tagline: 'Steep CO₂ taxes & +28% revenue boost for Renewables and Recycling',
     description:
-      'Around Year 2, harsh carbon taxes and an incinerator ban take effect. Renewables, recycling, lithium, batteries & fusion win.',
+      'At Tick 40, tough carbon levies hit coal/oil/incinerators while green energy, EV batteries, closed-loop sewage & fusion gain -30% maintenance and +28% output.',
     recommendedPlayers: '1–8 players',
+    rulesPl: ['+28% revenue & -30% upkeep (Green)', 'Up to $5.2k/t CO₂ carbon fine', 'Incinerator ban after Tick 40'],
   },
   cold_war: {
     name: 'Corporate Cold War',
-    tagline: '2 rival blocs from Minute 1 with active embargoes',
+    tagline: '2 rival blocs (NORD vs SUD) with cheaper espionage & crisis shocks',
     description:
-      'Corporations start divided into two opposing alliances locked in trade embargoes and an intense tech & arms race.',
-    recommendedPlayers: '4–8 players',
+      'Entities split into two mutually embargoed alliances. Intelligence & sabotage cost -35% (-40% CD), strategic goods (Uranium, Steel, Oil) surge, and AI is highly aggressive.',
+    recommendedPlayers: '3–8 players',
+    rulesPl: ['Min. 2 AI bots (SP) / 2 players (MP)', 'Intel & sabotage -35% cost, -40% CD', '+28% demand: Uranium, Steel, Oil'],
   },
   gold_rush: {
     name: 'Gold & Diamond Rush',
-    tagline: 'Rich hidden seams & volatile boom-bust markets',
+    tagline: 'Dense gold & diamond veins, -45% cheaper surveys & fierce booms',
     description:
-      'Far richer underground deposits of gold, diamonds, and lithium paired with turbocharged market swings.',
+      'Significantly richer seams of gold, diamonds & lithium, -45% cheaper geology & 3×3 georadar, +22% precious-metals extraction speed & turbocharged boom cycles.',
     recommendedPlayers: '1–8 players',
+    rulesPl: ['Geology & Georadar -45% cost', '+22% Gold/Diamond extraction speed', 'More frequent +35% price bubbles'],
+  },
+  missile_warfare: {
+    name: 'Missile Warfare (Online PvP)',
+    tagline: 'Player vs Player strategic missile combat — Silos, Shields & Sanctions',
+    description:
+      'Exclusive Online PvP scenario (no AI bots!). Build Missile Silos & 5-tile Anti-Missile Shields in a wartime economy, launch resource-backed EMP or Ballistic salvos, and survive global sanctions.',
+    recommendedPlayers: '2–8 players (Online Only)',
+    rulesPl: ['Online PvP Only (0 AI bots)', 'Missile Silos & 5-tile Shields', 'Resource-backed EMP & Ballistic strikes'],
   },
 };
 
@@ -628,6 +641,7 @@ export function localizeScenario<
     tagline: string;
     description: string;
     recommendedPlayers: string;
+    rulesPl: string[];
   },
 >(s: T, lang: Language): T {
   if (lang === 'pl') return s;

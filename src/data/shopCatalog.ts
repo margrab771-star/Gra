@@ -9,7 +9,7 @@ import type {
   VictoryMode,
 } from '../engine/types';
 
-export const STARTER_UNLOCKED_SCENARIOS: ScenarioId[] = ['sandbox', 'gold_rush'];
+export const STARTER_UNLOCKED_SCENARIOS: ScenarioId[] = ['sandbox', 'gold_rush', 'missile_warfare'];
 export const STARTER_UNLOCKED_ARCHETYPES: ArchetypeId[] = ['standard', 'industrial_giant'];
 
 export interface RewardMultiplierBreakdown {
@@ -441,7 +441,7 @@ export function isArchetypeUnlocked(unlockedCosmetics: string[], archetypeId: Ar
 }
 
 export function getUnlockedScenariosForProfile(unlockedCosmetics: string[]): ScenarioId[] {
-  const all: ScenarioId[] = ['sandbox', 'gold_rush', 'fallen_giant', 'green_transition', 'cold_war'];
+  const all: ScenarioId[] = ['sandbox', 'gold_rush', 'fallen_giant', 'green_transition', 'cold_war', 'missile_warfare'];
   return all.filter((id) => isScenarioUnlocked(unlockedCosmetics, id));
 }
 

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ACHIEVEMENTS, TITLES_CATALOG } from '../../data/achievements';
 import {
   BATTLE_PASS_SEASON_1,
@@ -22,6 +22,7 @@ import { formatCompactMoney, formatTimeRemaining } from '../../utils/formatters'
 import { AudioControl } from '../HUD/AudioControl';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 import { MCoinIcon } from '../HUD/MCoinIcon';
+import { LegalModal, ReportModal } from './LegalAndReportModal';
 
 interface MainMenuProps {
   activeProfile: UserAccountProfile;
@@ -36,6 +37,7 @@ interface MainMenuProps {
   onOpenShop: () => void;
   onOpenBattlePass: () => void;
   onOpenAuth: () => void;
+  onOpenRegister?: () => void;
   onContinueGame: () => void;
   onLoadSlot: (slotId: SaveSlotId) => void;
   onQuickRejoinMp: (roomCode: string) => void;
@@ -56,6 +58,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenShop,
   onOpenBattlePass,
   onOpenAuth,
+  onOpenRegister,
   onContinueGame,
   onLoadSlot,
   onQuickRejoinMp,
@@ -63,6 +66,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onStartTutorial,
 }) => {
   const { lang, t } = useI18n();
+  const [showLegalModal, setShowLegalModal] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
   const rawTitleObj = TITLES_CATALOG.find((x) => x.id === activeProfile.titleId) ?? TITLES_CATALOG[0];
   const titleObj = localizeTitle(rawTitleObj, lang);
   const xpProg = getLevelProgressFromXp(activeProfile.xp);
@@ -382,6 +387,22 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 )}
               </div>
 
+              {/* Baner zachęty do darmowego konta chmurowego dla Gościa */}
+              {activeProfile.isGuest && (
+                <div className="p-2.5 rounded-xl bg-emerald-950/30 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="text-emerald-200 leading-snug">
+                    ☁️ {t('menu.guestCloudCta')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenRegister ?? onOpenAuth}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold shrink-0 cursor-pointer"
+                  >
+                    {t('auth.tabRegister')}
+                  </button>
+                </div>
+              )}
+
               {/* Siatka 2x2: Sklep, Karnet, Tabela Wyników, Samouczek */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
@@ -455,7 +476,31 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Stopka prawna, zgłoszenia błędów i moderacja */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-400">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowLegalModal(true)}
+              className="hover:text-sky-300 transition-colors cursor-pointer"
+            >
+              📜 {t('legal.shortLink')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowReportModal(true)}
+              className="hover:text-rose-300 transition-colors cursor-pointer"
+            >
+              🚩 {t('report.footerBtn')}
+            </button>
+          </div>
+          <span className="font-mono text-slate-500">Market Dominion v1.3 Online</span>
+        </div>
       </div>
+
+      {showLegalModal && <LegalModal onClose={() => setShowLegalModal(false)} />}
+      {showReportModal && <ReportModal onClose={() => setShowReportModal(false)} />}
     </div>
   );
 };

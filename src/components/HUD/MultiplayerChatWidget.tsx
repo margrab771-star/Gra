@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { ChatMessage, Plot } from '../../engine/types';
 import { BUILDINGS_EN } from '../../i18n/buildingsEn';
 import { useI18n } from '../../i18n/useI18n';
+import { censorProfanity } from '../../utils/profanityFilter';
 
 interface MultiplayerChatWidgetProps {
   messages: ChatMessage[];
@@ -47,7 +48,7 @@ export const MultiplayerChatWidget: React.FC<MultiplayerChatWidgetProps> = ({
   const unreadCount = open ? 0 : Math.max(0, messages.length - seenCount);
 
   const handleSend = () => {
-    const clean = draft.trim();
+    const clean = censorProfanity(draft);
     if (!clean) return;
     onSendMessage(clean);
     setDraft('');

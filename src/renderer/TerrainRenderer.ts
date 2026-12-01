@@ -128,19 +128,33 @@ export class TerrainRenderer {
     ctx: CanvasRenderingContext2D,
     camera: Camera,
     hoveredPlot: MapPlot | null,
-    targetMode: 'missile' | 'nuke' | null,
+    targetMode: 'missile' | 'nuke' | 'silo_tactical' | 'silo_strategic' | null,
     plotGrid: (MapPlot | null)[],
     gridSize: number,
     frameCount: number
   ): void {
     if (!hoveredPlot || !targetMode || gridSize <= 0) return;
-    const radius = targetMode === 'nuke' ? 2 : 1;
+    const isLarge = targetMode === 'nuke' || targetMode === 'silo_strategic';
+    const radius = isLarge ? 2 : 1;
     const tw = TILE_WIDTH * camera.zoom;
     const th = TILE_HEIGHT * camera.zoom;
     const pulse = 0.35 + Math.sin(frameCount * 0.16) * 0.2;
     const fill =
-      targetMode === 'nuke' ? `rgba(132, 204, 22, ${pulse * 0.55})` : `rgba(239, 68, 68, ${pulse * 0.55})`;
-    const stroke = targetMode === 'nuke' ? '#a3e635' : '#ef4444';
+      targetMode === 'nuke'
+        ? `rgba(132, 204, 22, ${pulse * 0.55})`
+        : targetMode === 'silo_strategic'
+          ? `rgba(249, 115, 22, ${pulse * 0.55})`
+          : targetMode === 'silo_tactical'
+            ? `rgba(14, 165, 233, ${pulse * 0.55})`
+            : `rgba(239, 68, 68, ${pulse * 0.55})`;
+    const stroke =
+      targetMode === 'nuke'
+        ? '#a3e635'
+        : targetMode === 'silo_strategic'
+          ? '#f97316'
+          : targetMode === 'silo_tactical'
+            ? '#38bdf8'
+            : '#ef4444';
 
     for (let dy = -radius; dy <= radius; dy++) {
       for (let dx = -radius; dx <= radius; dx++) {

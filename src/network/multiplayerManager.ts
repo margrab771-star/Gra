@@ -8,6 +8,7 @@ import {
 } from '../config/gameConfig';
 import { computeRewardMultiplier } from '../data/shopCatalog';
 import { getCurrentLanguage } from '../i18n';
+import { getProfanityErrorMessage, validateCleanText } from '../utils/profanityFilter';
 import type {
   AIStrategy,
   ArchetypeId,
@@ -76,9 +77,11 @@ export type NetworkMessage =
       color: string;
       archetype?: ArchetypeId;
       playerCard?: PlayerCardProfile;
+      password?: string;
     }
   | { kind: 'join_accepted'; assignedPlayerId: string; lobby: LobbyState }
   | { kind: 'join_rejected'; reason: string }
+  | { kind: 'kicked'; reason: string }
   | { kind: 'lobby_update'; lobby: LobbyState }
   | {
       kind: 'player_ready';
@@ -972,6 +975,7 @@ export interface MultiplayerCallbacks {
   onActionFeedback: (ok: boolean, message: string) => void;
   onPeerDisconnected: (playerId: string) => void;
   onHostDisconnected: () => void;
+  onKicked?: (reason: string) => void;
   onConnectionStage: (stage: ConnectionStage, label: string) => void;
   onError: (msg: string) => void;
 }
@@ -1029,6 +1033,10 @@ export class MultiplayerManager {
   private joinAttemptSeq = 0;
   private activeTransport: NetworkTransportMode = getPreferredTransportMode();
   private supabaseRoom: SupabaseRealtimeRoom | null = null;
+  private hostRoomPassword = '';
+  private bannedPeerIds: Set<string> = new Set();
+  private bannedIdentityKeys: Set<string> = new Set();
+  private lastRoomCreatedAt = 0;
 
   setCallbacks(cb: Partial<MultiplayerCallbacks>): void {
     this.callbacks = { ...this.callbacks, ...cb };
@@ -1095,13 +1103,43 @@ export class MultiplayerManager {
       playerCard?: PlayerCardProfile;
       isPublic?: boolean;
       roomName?: string;
+      roomPassword?: string;
       hostDivision?: PvPDivisionId;
       hostPrestige?: number;
       hostUnlockedScenarios?: ScenarioId[];
       transport?: NetworkTransportMode;
     }
   ): Promise<LobbyState> {
+    const lang = getCurrentLanguage();
+    const en = lang === 'en';
+    const now = Date.now();
+    if (now - this.lastRoomCreatedAt < 4_500) {
+      const waitSec = Math.ceil((4_500 - (now - this.lastRoomCreatedAt)) / 1000);
+      throw new Error(
+        en
+          ? `Please wait ${waitSec}s before creating another room.`
+          : `Odczekaj ${waitSec} s przed utworzeniem kolejnego pokoju.`
+      );
+    }
+
+    const nickCheck = validateCleanText(hostName || 'Host', { minLen: 2, maxLen: 24 });
+    if (!nickCheck.ok) {
+      throw new Error(getProfanityErrorMessage(nickCheck, lang, en ? 'Nickname' : 'Nick'));
+    }
+    const compCheck = validateCleanText(companyName || 'Dominion Capital S.A.', { minLen: 2, maxLen: 36 });
+    if (!compCheck.ok) {
+      throw new Error(getProfanityErrorMessage(compCheck, lang, en ? 'Company name' : 'Nazwa firmy'));
+    }
+    if (opts?.roomName && opts.roomName.trim()) {
+      const roomCheck = validateCleanText(opts.roomName, { minLen: 2, maxLen: 42, checkReserved: false });
+      if (!roomCheck.ok) {
+        throw new Error(getProfanityErrorMessage(roomCheck, lang, en ? 'Room name' : 'Nazwa pokoju'));
+      }
+    }
+
+    this.lastRoomCreatedAt = now;
     this.disconnect();
+    this.hostRoomPassword = (opts?.roomPassword ?? '').trim().slice(0, 24);
     const roomCode = generateRoomCode();
     const peerId = roomCodeToPeerId(roomCode);
     this.isHostFlag = true;
@@ -1112,7 +1150,6 @@ export class MultiplayerManager {
         ? 'supabase'
         : 'peerjs';
     this.activeTransport = transport;
-    const en = getCurrentLanguage() === 'en';
     this.setStage(
       'signaling',
       transport === 'supabase'
@@ -1138,19 +1175,20 @@ export class MultiplayerManager {
       scenarioId: 'sandbox',
       mutators: { ...DEFAULT_MUTATORS },
       isPublic: opts?.isPublic ?? true,
+      hasPassword: Boolean(this.hostRoomPassword),
       roomName:
         opts?.roomName?.trim() ||
-        (en ? `${hostName || 'CEO'}'s Session (${roomCode})` : `Sesja ${hostName || 'Prezesa'} (${roomCode})`),
+        (en ? `${nickCheck.sanitized}'s Session (${roomCode})` : `Sesja ${nickCheck.sanitized} (${roomCode})`),
       hostDivision: opts?.hostDivision ?? opts?.playerCard?.pvpDivisionId ?? 'startup',
       hostPrestige: opts?.hostPrestige ?? opts?.playerCard?.prestigeLevel ?? 0,
-      hostUnlockedScenarios: opts?.hostUnlockedScenarios ?? ['sandbox', 'gold_rush'],
+      hostUnlockedScenarios: opts?.hostUnlockedScenarios ?? ['sandbox', 'gold_rush', 'missile_warfare'],
       gameStarted: false,
       players: [
         {
           id: 'player_1',
           peerId,
-          name: hostName || 'Host',
-          companyName: companyName || 'Dominion Capital S.A.',
+          name: nickCheck.sanitized,
+          companyName: compCheck.sanitized,
           color: color || PLAYER_COLORS[0],
           isHost: true,
           isAI: false,
@@ -1339,13 +1377,48 @@ export class MultiplayerManager {
     this.cancelGraceTimer(conn.peer);
 
     if (msg.kind === 'join_request') {
+      const lang = getCurrentLanguage();
+      const en = lang === 'en';
+      const idKey = `${msg.name.trim().toLowerCase()}|${msg.companyName.trim().toLowerCase()}`;
+      if (this.bannedPeerIds.has(conn.peer) || this.bannedIdentityKeys.has(idKey)) {
+        conn.send({
+          kind: 'join_rejected',
+          reason: en
+            ? 'You were removed from this lobby session by the Host.'
+            : 'Zostałeś usunięty z tej sesji lobby przez Hosta.',
+        } satisfies NetworkMessage);
+        return;
+      }
+
+      if (this.hostRoomPassword && (msg.password ?? '').trim() !== this.hostRoomPassword) {
+        conn.send({
+          kind: 'join_rejected',
+          reason: en
+            ? 'Incorrect room password / PIN.'
+            : 'Nieprawidłowe hasło / kod PIN do pokoju.',
+        } satisfies NetworkMessage);
+        return;
+      }
+
+      const nickCheck = validateCleanText(msg.name || '', { minLen: 2, maxLen: 24 });
+      const compCheck = validateCleanText(msg.companyName || '', { minLen: 2, maxLen: 36 });
+      if (!nickCheck.ok || !compCheck.ok) {
+        conn.send({
+          kind: 'join_rejected',
+          reason: !nickCheck.ok
+            ? getProfanityErrorMessage(nickCheck, lang, en ? 'Nickname' : 'Nick')
+            : getProfanityErrorMessage(compCheck, lang, en ? 'Company name' : 'Nazwa firmy'),
+        } satisfies NetworkMessage);
+        return;
+      }
+
       if (this.lobby.gameStarted) {
-        // Pozwól na ponowne dołączenie gracza po odświeżeniu strony
+        // Pozwól na ponowne dołączenie gracza po odświeżeniu strony / 60s oknie powrotu
         const reconnecting = this.lobby.players.find(
           (p) =>
             !p.isAI &&
             !p.isHost &&
-            ((p.name && p.name === msg.name) || (p.companyName && p.companyName === msg.companyName))
+            ((p.name && p.name === nickCheck.sanitized) || (p.companyName && p.companyName === compCheck.sanitized))
         );
         if (reconnecting) {
           reconnecting.peerId = conn.peer;
@@ -1366,10 +1439,9 @@ export class MultiplayerManager {
         }
         conn.send({
           kind: 'join_rejected',
-          reason:
-            getCurrentLanguage() === 'en'
-              ? 'This match has already started.'
-              : 'Rozgrywka w tym pokoju już się rozpoczęła.',
+          reason: en
+            ? 'This match has already started.'
+            : 'Rozgrywka w tym pokoju już się rozpoczęła.',
         } satisfies NetworkMessage);
         return;
       }
@@ -1580,6 +1652,7 @@ export class MultiplayerManager {
     timeoutMs: number;
     probeTimeoutMs: number;
     attemptToken: number;
+    password?: string;
     isFallbackFromP2P?: boolean;
   }): Promise<
     | { ok: true; lobby: LobbyState; playerId: string }
@@ -1596,6 +1669,7 @@ export class MultiplayerManager {
       timeoutMs,
       probeTimeoutMs,
       attemptToken,
+      password,
       isFallbackFromP2P,
     } = params;
     const en = getCurrentLanguage() === 'en';
@@ -1659,6 +1733,7 @@ export class MultiplayerManager {
       color,
       archetype,
       playerCard,
+      password,
     };
 
     return new Promise((resolve) => {
@@ -1771,6 +1846,7 @@ export class MultiplayerManager {
     isFallbackRetry: boolean;
     timeoutMs: number;
     attemptToken: number;
+    password?: string;
   }): Promise<
     | { ok: true; lobby: LobbyState; playerId: string }
     | { ok: false; outcome: 'no_host' | 'retryable' | 'fatal' | 'aborted'; errorMsg: string }
@@ -1787,6 +1863,7 @@ export class MultiplayerManager {
       isFallbackRetry,
       timeoutMs,
       attemptToken,
+      password,
     } = params;
     this.activeTransport = 'peerjs';
     const en = getCurrentLanguage() === 'en';
@@ -1883,6 +1960,7 @@ export class MultiplayerManager {
             color,
             archetype,
             playerCard,
+            password,
           } satisfies NetworkMessage);
         });
 
@@ -1954,6 +2032,7 @@ export class MultiplayerManager {
     playerCard?: PlayerCardProfile;
     manualForceRelay: boolean;
     attemptToken: number;
+    password?: string;
   }): Promise<
     | { ok: true; lobby: LobbyState; playerId: string }
     | { ok: false; outcome: 'no_host' | 'retryable' | 'fatal' | 'aborted'; errorMsg: string }
@@ -1968,6 +2047,7 @@ export class MultiplayerManager {
       playerCard,
       manualForceRelay,
       attemptToken,
+      password,
     } = params;
     const turnAvailable = getTurnDiagnostics().configured;
     const firstTimeoutMs =
@@ -1985,6 +2065,7 @@ export class MultiplayerManager {
       isFallbackRetry: false,
       timeoutMs: firstTimeoutMs,
       attemptToken,
+      password,
     });
 
     if (
@@ -2021,6 +2102,7 @@ export class MultiplayerManager {
         isFallbackRetry: true,
         timeoutMs: RELAY_CONNECTION_TIMEOUT_MS,
         attemptToken,
+        password,
       });
     }
 
@@ -2037,17 +2119,36 @@ export class MultiplayerManager {
       playerCard?: PlayerCardProfile;
       forceRelay?: boolean;
       transport?: NetworkTransportMode;
+      password?: string;
     }
   ): Promise<{ lobby: LobbyState; playerId: string }> {
+    const lang = getCurrentLanguage();
+    const en = lang === 'en';
     const normalizedCode = normalizeRoomCode(roomCode);
     if (!normalizedCode || normalizedCode.length < 5) {
-      const msg =
-        getCurrentLanguage() === 'en'
-          ? 'Enter a valid room code (e.g. MD-4821).'
-          : 'Podaj poprawny kod pokoju (np. MD-4821).';
+      const msg = en
+        ? 'Enter a valid room code (e.g. MD-4821).'
+        : 'Podaj poprawny kod pokoju (np. MD-4821).';
       this.setStage('error', msg);
       throw new Error(msg);
     }
+
+    const nickCheck = validateCleanText(playerName || '', { minLen: 2, maxLen: 24 });
+    if (!nickCheck.ok) {
+      const msg = getProfanityErrorMessage(nickCheck, lang, en ? 'Nickname' : 'Nick');
+      this.setStage('error', msg);
+      throw new Error(msg);
+    }
+    const compCheck = validateCleanText(companyName || '', { minLen: 2, maxLen: 36 });
+    if (!compCheck.ok) {
+      const msg = getProfanityErrorMessage(compCheck, lang, en ? 'Company name' : 'Nazwa firmy');
+      this.setStage('error', msg);
+      throw new Error(msg);
+    }
+
+    const cleanName = nickCheck.sanitized;
+    const cleanCompany = compCheck.sanitized;
+    const roomPass = opts?.password?.trim();
 
     this.disconnect();
     this.isHostFlag = false;
@@ -2068,14 +2169,15 @@ export class MultiplayerManager {
       const wsRes = await this.runSupabaseJoinAttempt({
         normalizedCode,
         hostPeerId,
-        playerName,
-        companyName,
+        playerName: cleanName,
+        companyName: cleanCompany,
         color,
         archetype,
         playerCard: opts?.playerCard,
         timeoutMs: SUPABASE_JOIN_TIMEOUT_MS,
         probeTimeoutMs: SUPABASE_HOST_PROBE_MS,
         attemptToken,
+        password: roomPass,
       });
 
       if (wsRes.ok) {
@@ -2094,13 +2196,14 @@ export class MultiplayerManager {
         const peerFallback = await this.runPeerJsJoinWithRelayFallback({
           normalizedCode,
           hostPeerId,
-          playerName,
-          companyName,
+          playerName: cleanName,
+          companyName: cleanCompany,
           color,
           archetype,
           playerCard: opts?.playerCard,
           manualForceRelay,
           attemptToken,
+          password: roomPass,
         });
         if (peerFallback.ok) {
           return { lobby: peerFallback.lobby, playerId: peerFallback.playerId };
@@ -2121,13 +2224,14 @@ export class MultiplayerManager {
     const peerRes = await this.runPeerJsJoinWithRelayFallback({
       normalizedCode,
       hostPeerId,
-      playerName,
-      companyName,
+      playerName: cleanName,
+      companyName: cleanCompany,
       color,
       archetype,
       playerCard: opts?.playerCard,
       manualForceRelay,
       attemptToken,
+      password: roomPass,
     });
 
     if (peerRes.ok) {
@@ -2145,14 +2249,15 @@ export class MultiplayerManager {
       const wsFallback = await this.runSupabaseJoinAttempt({
         normalizedCode,
         hostPeerId,
-        playerName,
-        companyName,
+        playerName: cleanName,
+        companyName: cleanCompany,
         color,
         archetype,
         playerCard: opts?.playerCard,
         timeoutMs: 6_000,
         probeTimeoutMs: 2_500,
         attemptToken,
+        password: roomPass,
         isFallbackFromP2P: true,
       });
       if (wsFallback.ok) {
@@ -2261,6 +2366,10 @@ export class MultiplayerManager {
       if (msg.targetPlayerId === this.localPlayerId) {
         this.callbacks.onActionFeedback?.(msg.ok, msg.message);
       }
+    } else if (msg.kind === 'kicked') {
+      const reason = msg.reason;
+      this.callbacks.onKicked?.(reason);
+      this.disconnect();
     }
   }
 
@@ -2320,7 +2429,73 @@ export class MultiplayerManager {
     >
   ): void {
     if (!this.isHostFlag || !this.lobby) return;
-    this.lobby = { ...this.lobby, ...partial };
+    if (partial.roomName !== undefined && partial.roomName.trim()) {
+      const check = validateCleanText(partial.roomName, {
+        minLen: 2,
+        maxLen: 42,
+        checkReserved: false,
+      });
+      if (!check.ok) {
+        const lang = getCurrentLanguage();
+        this.callbacks.onError?.(
+          getProfanityErrorMessage(check, lang, lang === 'en' ? 'Room name' : 'Nazwa pokoju')
+        );
+        return;
+      }
+    }
+    const nextLobby: LobbyState = { ...this.lobby, ...partial };
+    // Scenariusz Wojna Rakietowa jest wyłącznie Online PvP — automatycznie usuń boty AI
+    if (nextLobby.scenarioId === 'missile_warfare') {
+      nextLobby.players = nextLobby.players.filter((p) => !p.isAI);
+    }
+    this.lobby = nextLobby;
+    this.broadcastLobby();
+  }
+
+  kickPlayer(playerId: string): void {
+    if (!this.isHostFlag || !this.lobby) return;
+    const target = this.lobby.players.find((p) => p.id === playerId && !p.isHost);
+    if (!target) return;
+
+    if (target.isAI) {
+      this.lobby.players = this.lobby.players.filter((p) => p.id !== playerId);
+      this.broadcastLobby();
+      return;
+    }
+
+    const lang = getCurrentLanguage();
+    const reason =
+      lang === 'en'
+        ? 'You have been removed from the room by the Host.'
+        : 'Zostałeś usunięty z pokoju przez Hosta.';
+
+    if (target.peerId) {
+      this.bannedPeerIds.add(target.peerId);
+    }
+    const idKey = `${target.name.trim().toLowerCase()}|${target.companyName.trim().toLowerCase()}`;
+    this.bannedIdentityKeys.add(idKey);
+
+    const conn = target.peerId ? this.clientConns.get(target.peerId) : undefined;
+    if (conn) {
+      try {
+        if (conn.open) {
+          conn.send({ kind: 'kicked', reason } satisfies NetworkMessage);
+        }
+        window.setTimeout(() => {
+          try {
+            conn.close();
+          } catch {
+            // ignore
+          }
+        }, 120);
+      } catch {
+        // ignore send errors
+      }
+      this.clientConns.delete(target.peerId);
+      this.peerToPlayerId.delete(target.peerId);
+    }
+
+    this.lobby.players = this.lobby.players.filter((p) => p.id !== playerId);
     this.broadcastLobby();
   }
 
@@ -2352,6 +2527,9 @@ export class MultiplayerManager {
 
   toggleAISlot(addBot: boolean): void {
     if (!this.isHostFlag || !this.lobby) return;
+    if (addBot && this.lobby.scenarioId === 'missile_warfare') {
+      return;
+    }
     if (addBot) {
       if (this.lobby.players.length >= this.lobby.maxPlayers) return;
       const strategies: AIStrategy[] = [
@@ -2729,6 +2907,7 @@ export class MultiplayerManager {
       playerCount: this.lobby.players.length,
       maxPlayers: this.lobby.maxPlayers,
       rewardMultiplier: mult.totalMultiplier,
+      hasPassword: Boolean(this.hostRoomPassword),
       updatedAt: Date.now(),
       gameStarted: false,
       transport: this.activeTransport,
@@ -2799,6 +2978,9 @@ export class MultiplayerManager {
     this.peer = null;
     this.lobby = null;
     this.isHostFlag = false;
+    this.hostRoomPassword = '';
+    this.bannedPeerIds.clear();
+    this.bannedIdentityKeys.clear();
     this.setStage('idle', '');
   }
 }

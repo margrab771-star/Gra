@@ -92,11 +92,11 @@ export function generateMap(
             discovered: false,
           });
         }
-        if (rRoll2 > (goldRush ? 0.56 : 0.8 - crowdedBonus)) {
+        if (rRoll2 > (goldRush ? 0.34 : 0.8 - crowdedBonus)) {
           deposits.push({
-            type: rRoll2 > (goldRush ? 0.82 : 0.9 - crowdedBonus * 0.5) ? 'uranium' : 'gold',
-            amount: goldRush ? 3800 : 2600,
-            richness: goldRush ? 1.45 : 1.25,
+            type: rRoll2 > (goldRush ? 0.78 : 0.9 - crowdedBonus * 0.5) ? 'uranium' : 'gold',
+            amount: goldRush ? 4600 : 2600,
+            richness: goldRush ? 1.65 : 1.25,
             discovered: false,
           });
         }
@@ -108,11 +108,11 @@ export function generateMap(
             discovered: false,
           });
         }
-        if (hash2D(x, y, seed + 241) > (goldRush ? 0.68 : 0.87 - crowdedBonus * 0.75)) {
+        if (hash2D(x, y, seed + 241) > (goldRush ? 0.44 : 0.87 - crowdedBonus * 0.75)) {
           deposits.push({
             type: 'diamonds',
-            amount: Math.round((goldRush ? 1500 : 900) + rRoll2 * 1100),
-            richness: goldRush ? 1.4 : 1.15,
+            amount: Math.round((goldRush ? 2100 : 900) + rRoll2 * 1300),
+            richness: goldRush ? 1.6 : 1.15,
             discovered: false,
           });
         }
@@ -125,19 +125,19 @@ export function generateMap(
             discovered: false,
           });
         }
-        if (hash2D(x, y, seed + 205) > (goldRush ? 0.62 : 0.82 - crowdedBonus)) {
+        if (hash2D(x, y, seed + 205) > (goldRush ? 0.42 : 0.82 - crowdedBonus)) {
           deposits.push({
-            type: rRoll2 > (goldRush ? 0.35 : 0.5 - crowdedBonus * 0.5) ? 'gold' : 'uranium',
-            amount: goldRush ? 3200 : 2300,
-            richness: goldRush ? 1.38 : 1.18,
+            type: rRoll2 > (goldRush ? 0.28 : 0.5 - crowdedBonus * 0.5) ? 'gold' : 'uranium',
+            amount: goldRush ? 4000 : 2300,
+            richness: goldRush ? 1.55 : 1.18,
             discovered: false,
           });
         }
-        if (hash2D(x, y, seed + 263) > (goldRush ? 0.68 : 0.77 - crowdedBonus * 0.75)) {
+        if (hash2D(x, y, seed + 263) > (goldRush ? 0.62 : 0.77 - crowdedBonus * 0.75)) {
           deposits.push({
             type: 'lithium',
-            amount: Math.round(2400 + rRoll * 2600),
-            richness: 1.22,
+            amount: Math.round((goldRush ? 3000 : 2400) + rRoll * 2600),
+            richness: goldRush ? 1.35 : 1.22,
             discovered: false,
           });
         }
@@ -152,11 +152,19 @@ export function generateMap(
             discovered: false,
           });
         }
-        if (terrain === 'forest' && hash2D(x, y, seed + 319) > (goldRush ? 0.76 : 0.91 - crowdedBonus * 0.75)) {
+        if (goldRush && hash2D(x, y, seed + 331) > 0.76) {
+          deposits.push({
+            type: 'gold',
+            amount: 3100,
+            richness: 1.42,
+            discovered: false,
+          });
+        }
+        if (terrain === 'forest' && hash2D(x, y, seed + 319) > (goldRush ? 0.62 : 0.91 - crowdedBonus * 0.75)) {
           deposits.push({
             type: 'diamonds',
-            amount: goldRush ? 1550 : 1050,
-            richness: goldRush ? 1.32 : 1.1,
+            amount: goldRush ? 1950 : 1050,
+            richness: goldRush ? 1.48 : 1.1,
             discovered: false,
           });
         }
@@ -1081,7 +1089,8 @@ export function surveyPlotForPlayer(
 
   const hasGeoTech = player.globalTech['ind_geology']?.status === 'done';
   const archGeoMult = getArchetypeDefinition(player.archetype).modifiers.surveyCostMult;
-  const cost = Math.round(GAME_CONFIG.surveyCost * (hasGeoTech ? 0.7 : 1) * archGeoMult);
+  const goldRushDiscount = state.settings.scenarioId === 'gold_rush' ? 0.55 : 1.0;
+  const cost = Math.round(GAME_CONFIG.surveyCost * (hasGeoTech ? 0.7 : 1) * archGeoMult * goldRushDiscount);
   if (player.cash < cost) {
     return {
       ok: false,
@@ -1138,8 +1147,9 @@ export function surveyAreaForPlayer(
   }
 
   const archGeoMult = getArchetypeDefinition(player.archetype).modifiers.surveyCostMult;
+  const goldRushDiscount = state.settings.scenarioId === 'gold_rush' ? 0.55 : 1.0;
   const totalCost = Math.round(
-    GAME_CONFIG.surveyCost * 0.7 * GAME_CONFIG.areaSurveyMultiplier * archGeoMult
+    GAME_CONFIG.surveyCost * 0.7 * GAME_CONFIG.areaSurveyMultiplier * archGeoMult * goldRushDiscount
   );
   if (player.cash < totalCost) {
     return {

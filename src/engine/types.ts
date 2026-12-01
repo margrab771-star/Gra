@@ -168,7 +168,10 @@ export type BuildingType =
   | 'monumentHelipad'
   | 'monumentFountain'
   // Ekskluzywna nagroda Sezonu 1 Karnetu Bojowego (Poziom 30)
-  | 'season1DominionSpire';
+  | 'season1DominionSpire'
+  // Infrastruktura Rakietowa i Obronna v1.3
+  | 'missileSilo'
+  | 'antiMissileShield';
 
 export type ArchetypeId =
   | 'standard'
@@ -185,7 +188,8 @@ export type ScenarioId =
   | 'fallen_giant'
   | 'green_transition'
   | 'cold_war'
-  | 'gold_rush';
+  | 'gold_rush'
+  | 'missile_warfare';
 
 export type GovernmentKind = 'free_market' | 'ecological' | 'interventionist';
 
@@ -649,6 +653,7 @@ export interface Building {
   crimeLevel?: number;
   sabotagedTicks: number;
   boycottedTicks: number;
+  blackoutTicks?: number;
   // v8.0 fizyczne paliwo elektrowni
   fuelLevel?: number;
   fuelStored?: number;
@@ -1046,11 +1051,38 @@ export interface MarketCycleState {
 
 export interface VisualBlastEffect {
   id: string;
-  kind: 'missile' | 'nuke' | 'earthquake' | 'tornado' | 'flood';
+  kind: 'missile' | 'nuke' | 'earthquake' | 'tornado' | 'flood' | 'intercept';
   centerX: number;
   centerY: number;
   radius: number;
   createdTick: number;
+  ticksRemaining: number;
+}
+
+export interface VisualMissileFlight {
+  id: string;
+  kind: 'tactical_emp' | 'strategic_ballistic';
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  shieldX?: number;
+  shieldY?: number;
+  intercepted: boolean;
+  launcherId: string;
+  launcherCompany: string;
+  targetOwnerId?: string;
+  startedAtMs: number;
+  ticksRemaining: number;
+}
+
+export interface MissileLaunchAlert {
+  id: string;
+  kind: 'tactical_emp' | 'strategic_ballistic';
+  intercepted: boolean;
+  launcherCompany: string;
+  targetX: number;
+  targetY: number;
   ticksRemaining: number;
 }
 
@@ -1288,6 +1320,12 @@ export interface UserAccountProfile {
   nick: string;
   pinHash: string;
   isGuest: boolean;
+  authUserId?: string;
+  email?: string;
+  companyName?: string;
+  isPro?: boolean;
+  isCloudVerified?: boolean;
+  lastIdentityChangeAt?: number;
   createdAt: number;
   xp: number;
   level: number;
@@ -1387,6 +1425,8 @@ export interface Player {
   nuclearProjectProgress?: number;
   nuclearWarheadsReady?: number;
   nuclearDetectedByPlayers?: string[];
+  strategicStrikesFired?: number;
+  sanctionsTicksRemaining?: number;
   pinnedResources?: ResourceType[];
   // v6.0 & v7.0
   archetype?: ArchetypeId;
@@ -1440,6 +1480,7 @@ export interface DisconnectAlert {
   playerName: string;
   companyName: string;
   timestamp: number;
+  reconnectDeadlineMs?: number;
 }
 
 export interface SpeedRequest {
@@ -1506,6 +1547,8 @@ export interface GameState {
   carbonTaxActive?: boolean;
   matchId?: string;
   activeBreakthrough?: ActiveBreakthroughState | null;
+  missileFlights?: VisualMissileFlight[];
+  activeMissileAlert?: MissileLaunchAlert | null;
 }
 
 export interface GameNotification {
@@ -1550,6 +1593,7 @@ export interface LobbyState {
   scenarioId?: ScenarioId;
   mutators?: MutatorFlags;
   isPublic?: boolean;
+  hasPassword?: boolean;
   roomName?: string;
   hostDivision?: PvPDivisionId;
   hostPrestige?: number;
@@ -1642,6 +1686,13 @@ export type PlayerAction =
       targetBuildingId?: string;
     }
   | { type: 'launchTacticalMissile'; playerId: string; targetPlotId: string }
+  | {
+      type: 'launchSiloMissile';
+      playerId: string;
+      missileKind: 'tactical_emp' | 'strategic_ballistic';
+      targetPlotId: string;
+      sourcePlotId?: string;
+    }
   | { type: 'startNuclearProject'; playerId: string }
   | { type: 'launchNuclearStrike'; playerId: string; targetPlotId: string }
   | { type: 'createCoalition'; playerId: string; name: string; tag: string; color: string }

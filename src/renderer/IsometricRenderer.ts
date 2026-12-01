@@ -145,7 +145,7 @@ export class IsometricRenderer {
     vehicles: Vehicle[],
     showTransportRoutes = true,
     heatmapMode: MapHeatmapMode = 'standard',
-    targetMode: 'missile' | 'nuke' | null = null,
+    targetMode: 'missile' | 'nuke' | 'silo_tactical' | 'silo_strategic' | null = null,
     overlayOpts?: {
       areaHighlightIds?: string[];
       roadPreviewIds?: string[];
@@ -277,12 +277,116 @@ export class IsometricRenderer {
     // 4. Animowane pojazdy jadące po sieci dróg, morzu i w powietrzu
     this.vehicleRenderer.renderVehicles(ctx, vehicles, camera, this.plotById);
 
-    // 5. Efekty fal uderzeniowych, wybuchów rakiet/nuke i katastrof naturalnych
+    // 5. Efekty fal uderzeniowych, wybuchów rakiet/nuke, tarcz antyrakietowych i lotów balistycznych
+    this.renderAntiMissileShieldPerimeters(ctx, camera, tw, th, selectedPlot, hoveredPlot, overlayOpts?.previewBuildingType ?? null);
     if (state.blastEffects && state.blastEffects.length > 0) {
       this.renderBlastEffects(ctx, state, camera, tw, th);
     }
+    if (state.missileFlights && state.missileFlights.length > 0) {
+      this.renderMissileFlights(ctx, state, camera, tw, th);
+    }
 
     ctx.restore();
+  }
+
+  private renderAntiMissileShieldPerimeters(
+    ctx: CanvasRenderingContext2D,
+    camera: Camera,
+    tw: number,
+    th: number,
+    selectedPlot: Plot | null,
+    hoveredPlot: Plot | null,
+    previewBuildingType: BuildingType | null
+  ): void {
+    const candidates: Plot[] = [];
+    if (selectedPlot?.building?.type === 'antiMissileShield' && !selectedPlot.building.destroyedRuins) {
+      candidates.push(selectedPlot);
+    }
+    if (previewBuildingType === 'antiMissileShield' && hoveredPlot && hoveredPlot.terrain !== 'water') {
+      candidates.push(hoveredPlot);
+    }
+    if (candidates.length === 0) return;
+
+    const radiusTiles = 5.2;
+    const rx = radiusTiles * tw * 0.85;
+    const ry = radiusTiles * th * 0.85;
+    for (const centerPlot of candidates) {
+      const { screenX, screenY } = worldToScreen(centerPlot.gridX, centerPlot.gridY, tw, th, camera.x, camera.y);
+      ctx.save();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.68)';
+      ctx.lineWidth = Math.max(1.2, 1.8 * camera.zoom);
+      ctx.setLineDash([7 * camera.zoom, 5 * camera.zoom]);
+      ctx.beginPath();
+      ctx.ellipse(screenX, screenY, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private renderMissileFlights(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    camera: Camera,
+    tw: number,
+    th: number
+  ): void {
+    const flights = state.missileFlights ?? [];
+    const now = Date.now();
+    for (const mf of flights) {
+      const pStart = worldToScreen(mf.fromX, mf.fromY, tw, th, camera.x, camera.y);
+      const pEnd = worldToScreen(mf.toX, mf.toY, tw, th, camera.x, camera.y);
+      const midX = (pStart.screenX + pEnd.screenX) / 2;
+      const arcHeight = Math.max(55 * camera.zoom, Math.hypot(pEnd.screenX - pStart.screenX, pEnd.screenY - pStart.screenY) * 0.42);
+      const midY = (pStart.screenY + pEnd.screenY) / 2 - arcHeight;
+
+      const rawProg = Math.min(1, Math.max(0.05, (now - mf.startedAtMs) / 2200));
+      const t = mf.intercepted ? Math.min(0.68, rawProg) : rawProg;
+
+      ctx.save();
+      // Łuk trajektorii lotu
+      ctx.strokeStyle = mf.kind === 'strategic_ballistic' ? 'rgba(249, 115, 22, 0.72)' : 'rgba(56, 189, 248, 0.72)';
+      ctx.lineWidth = 2.0 * camera.zoom;
+      ctx.setLineDash([6 * camera.zoom, 4 * camera.zoom]);
+      ctx.beginPath();
+      ctx.moveTo(pStart.screenX, pStart.screenY);
+      ctx.quadraticCurveTo(midX, midY, pEnd.screenX, pEnd.screenY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Pozycja lecącego pocisku na krzywej Beziera
+      const inv = 1 - t;
+      const curX = inv * inv * pStart.screenX + 2 * inv * t * midX + t * t * pEnd.screenX;
+      const curY = inv * inv * pStart.screenY + 2 * inv * t * midY + t * t * pEnd.screenY;
+
+      // Promień przechwytujący z Tarczy Antyrakietowej
+      if (mf.intercepted && mf.shieldX !== undefined && mf.shieldY !== undefined) {
+        const pShield = worldToScreen(mf.shieldX, mf.shieldY, tw, th, camera.x, camera.y);
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.9)';
+        ctx.lineWidth = 2.4 * camera.zoom;
+        ctx.beginPath();
+        ctx.moveTo(pShield.screenX, pShield.screenY - 10 * camera.zoom);
+        ctx.lineTo(curX, curY);
+        ctx.stroke();
+
+        ctx.fillStyle = '#6ee7b7';
+        ctx.beginPath();
+        ctx.arc(curX, curY, 6 * camera.zoom, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Płomień ogona i głowica rakiety
+        ctx.fillStyle = mf.kind === 'strategic_ballistic' ? '#f97316' : '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(curX, curY, 4.5 * camera.zoom, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(curX, curY, 2.2 * camera.zoom, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   private renderBlastEffects(
@@ -320,6 +424,14 @@ export class IsometricRenderer {
         ctx.fill();
         ctx.strokeStyle = 'rgba(249, 115, 22, 0.9)';
         ctx.lineWidth = 2.2 * camera.zoom;
+        ctx.stroke();
+      } else if (fx.kind === 'intercept') {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+        ctx.beginPath();
+        ctx.ellipse(screenX, screenY, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.95)';
+        ctx.lineWidth = 2.4 * camera.zoom;
         ctx.stroke();
       } else {
         ctx.strokeStyle =

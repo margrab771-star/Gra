@@ -35,9 +35,10 @@ export function getSupabaseRealtimeClient(): SupabaseClient | null {
   }
   cachedSupabaseClient = createClient(env.url, env.anonKey, {
     auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+      storageKey: 'market_dominion_supabase_auth_v1',
     },
     realtime: {
       params: {

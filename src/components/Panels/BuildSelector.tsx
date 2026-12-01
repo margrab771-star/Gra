@@ -101,9 +101,13 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
       return true;
     });
 
+    const isMissileScenario = gameState.settings.scenarioId === 'missile_warfare';
+    const effectiveReqCorp = (def: (typeof BUILDING_DEFINITION_LIST)[number]) =>
+      isMissileScenario && def.type === 'missileSilo' ? 1 : def.requiredCorpLevel;
+
     const buildableNow = categoryFiltered.filter(
       (def) =>
-        def.requiredCorpLevel <= currentPlayer.corporationLevel &&
+        effectiveReqCorp(def) <= currentPlayer.corporationLevel &&
         (!def.unlockTech || currentPlayer.globalTech[def.unlockTech]?.status === 'done') &&
         (!def.requiredCosmeticUnlockId ||
           Boolean(currentPlayer.playerCard?.unlockedMonumentIds?.includes(def.type)))
@@ -260,8 +264,9 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
                 plot
               );
 
-              const requiredCorpInfo = localizeCorpLevel(CORPORATION_LEVELS[def.requiredCorpLevel], lang);
-              const corpMet = currentPlayer.corporationLevel >= def.requiredCorpLevel;
+              const effectiveReqLevel = effectiveReqCorp(rawDef);
+              const requiredCorpInfo = localizeCorpLevel(CORPORATION_LEVELS[effectiveReqLevel], lang);
+              const corpMet = currentPlayer.corporationLevel >= effectiveReqLevel;
               const terrainMet = def.requiredTerrain.includes(plot.terrain);
               const depositMet = def.requiredDeposit
                 ? hasPlayerDiscoveredPlot(plot, currentPlayer.id, currentPlayer, gameState) &&
@@ -328,7 +333,7 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
                           )}
                           {!corpMet && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[10px] font-semibold text-amber-300">
-                              🔒 {lang === 'en' ? 'Tier' : 'Etap'} {def.requiredCorpLevel}: {requiredCorpInfo.name}
+                              🔒 {lang === 'en' ? 'Tier' : 'Etap'} {effectiveReqLevel}: {requiredCorpInfo.name}
                             </span>
                           )}
                           {def.type === 'corporateHQ' && (
@@ -420,11 +425,11 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
                         {lang === 'en' ? 'Requirements & Unlock Checklist' : 'Checklista Wymagań i Odblokowania'}
                       </div>
 
-                      {def.requiredCorpLevel > 1 && (
+                      {effectiveReqLevel > 1 && (
                         <div className={corpMet ? 'text-emerald-400' : 'text-rose-400'}>
                           <span className="font-bold mr-1">{corpMet ? '✓' : '✕'}</span>
                           <span>
-                            {lang === 'en' ? 'Tier' : 'Etap'} {def.requiredCorpLevel}/5: {requiredCorpInfo.name} ({lang === 'en' ? 'Net Worth' : 'Wycena'}{' '}
+                            {lang === 'en' ? 'Tier' : 'Etap'} {effectiveReqLevel}/5: {requiredCorpInfo.name} ({lang === 'en' ? 'Net Worth' : 'Wycena'}{' '}
                             {formatMoney(currentPlayer.netWorth)} /{' '}
                             {formatMoney(requiredCorpInfo.minNetWorth)} · {lang === 'en' ? 'Buildings:' : 'Budynki:'}{' '}
                             {ownedBldCount}/{requiredCorpInfo.minBuildings})

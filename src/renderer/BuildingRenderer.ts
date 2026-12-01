@@ -456,6 +456,12 @@ export class BuildingRenderer {
       case 'intelligenceCenter':
         this.drawIntelligenceCenter(ctx, scale, level);
         break;
+      case 'missileSilo':
+        this.drawMissileSilo(ctx, scale, level, ownerColor);
+        break;
+      case 'antiMissileShield':
+        this.drawAntiMissileShield(ctx, scale, level, ownerColor);
+        break;
       case 'sewagePlant':
         this.drawSewagePlant(ctx, scale);
         break;
@@ -1613,6 +1619,44 @@ export class BuildingRenderer {
     this.drawIsoCylinder(ctx, 0, -h + 1 * scale, 4.5 * scale, 2.3 * scale, 4 * scale, '#94a3b8', '#475569', '#38bdf8');
   }
 
+  private drawMissileSilo(ctx: CanvasRenderingContext2D, scale: number, level: number, ownerColor: string): void {
+    const h = (5.5 + Math.min(3, level * 0.5)) * scale;
+    // Zbrojony żelbetowy cokół bunkra + pancerne grodzie
+    this.drawIsoBox(ctx, 0, 2 * scale, 24 * scale, 18 * scale, h, '#334155', '#1e293b', '#475569');
+    this.drawIsoBox(ctx, 0, -h + 2 * scale, 16 * scale, 12 * scale, 2.2 * scale, '#475569', '#334155', '#64748b');
+    // Otwarta studnia startowa (ciemny okrąg) + wyłaniająca się rakieta
+    ctx.fillStyle = '#090d16';
+    ctx.beginPath();
+    ctx.ellipse(0, -h - 0.5 * scale, 5.2 * scale, 2.7 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    this.drawIsoCylinder(ctx, 0, -h - 0.8 * scale, 2.2 * scale, 1.1 * scale, 12 * scale, '#e2e8f0', '#94a3b8', '#ef4444');
+    // Ostra głowica stożkowa
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.moveTo(-2.2 * scale, -h - 12.8 * scale);
+    ctx.lineTo(0, -h - 17.5 * scale);
+    ctx.lineTo(2.2 * scale, -h - 12.8 * scale);
+    ctx.closePath();
+    ctx.fill();
+    // Pasek taktyczny i wieżyczka telemetryczna
+    this.drawIsoBox(ctx, -8 * scale, -h + 2 * scale, 4 * scale, 3 * scale, 7 * scale, '#1e293b', '#0f172a', ownerColor);
+  }
+
+  private drawAntiMissileShield(ctx: CanvasRenderingContext2D, scale: number, level: number, ownerColor: string): void {
+    const h = (7 + Math.min(3, level * 0.6)) * scale;
+    // Okrągła baza radarowo-energetyczna
+    this.drawIsoBox(ctx, 0, 2 * scale, 22 * scale, 16 * scale, h, '#1e293b', '#0f172a', '#334155');
+    // Boczne wyrzutnie pocisków przechwytujących
+    this.drawIsoBox(ctx, -6 * scale, -h + 2 * scale, 6 * scale, 4.5 * scale, 5.5 * scale, '#38bdf8', '#0284c7', '#bae6fd');
+    this.drawIsoBox(ctx, 6 * scale, -h + 2 * scale, 6 * scale, 4.5 * scale, 5.5 * scale, '#38bdf8', '#0284c7', '#bae6fd');
+    // Kopuła radaru fazowanego Aegis
+    this.drawIsoCylinder(ctx, 0, -h, 4.6 * scale, 2.4 * scale, 5.5 * scale, '#e0f2fe', '#0284c7', ownerColor);
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(0, -h - 5.5 * scale, 3.6 * scale, Math.PI, 0);
+    ctx.fill();
+  }
+
   private drawSewagePlant(ctx: CanvasRenderingContext2D, scale: number): void {
     this.drawIsoBox(ctx, -4 * scale, 2 * scale, 14 * scale, 11 * scale, 7 * scale, '#475569', '#334155', '#64748b');
     this.drawIsoCylinder(ctx, 6 * scale, 1 * scale, 4.5 * scale, 2.3 * scale, 5 * scale, '#0d9488', '#115e59', '#5eead4');
@@ -1872,6 +1916,26 @@ export class BuildingRenderer {
         ctx.beginPath();
         ctx.moveTo(-5 * scale, -(14 + level) * scale);
         ctx.lineTo(5 * scale, -(14 + level) * scale);
+        ctx.stroke();
+        break;
+      }
+      case 'missileSilo': {
+        const blink = Math.floor(this.frameCount / 16) % 2 === 0;
+        ctx.fillStyle = blink ? '#ef4444' : '#7f1d1d';
+        ctx.beginPath();
+        ctx.arc(-8 * scale, -(12 + Math.min(3, level * 0.5)) * scale, 1.4 * scale, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'antiMissileShield': {
+        const sweepAngle = (this.frameCount * 0.08) % (Math.PI * 2);
+        const cx = 0;
+        const cy = -(11 + Math.min(3, level * 0.6)) * scale;
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+        ctx.lineWidth = 1.4 * scale;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(sweepAngle) * 6.5 * scale, cy + Math.sin(sweepAngle) * 3.5 * scale);
         ctx.stroke();
         break;
       }

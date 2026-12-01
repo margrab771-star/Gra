@@ -197,10 +197,11 @@ export const GUIDE_CHAPTERS_PL: GuideChapter[] = [
         ],
       },
       {
-        heading: 'Baza PMC, Rakiety 3×3 i Program Atomowy 5×5',
+        heading: 'Baza PMC, Silosy Rakietowe, Tarcze & Program Atomowy',
         points: [
           'Baza Wojskowa PMC wymaga min. 75% poparcia społecznego. Jej Projekt Flagowy odblokowuje taktyczne uderzenie rakietowe 3×3 zamieniające wrogie kwartały w ruiny.',
           'Kontrola Kopalni Uranu, Wzbogacania Uranu, Uniwersytetu, R&D i Bazy PMC odblokowuje Tajny Program Jądrowy: budowę głowicy może wykryć wywiad rywali, a detonacja 5×5 niszczy budynki i skaża teren na 180 tur!',
+          'Silos Rakietowy (maks. 2/gracza; w Wojnie Rakietowej od 1. Poziomu Korporacji) odpala surowcowe salwy EMP (3×3 — paraliż + blackout) i Balistyczne (3×3 ruiny + skażenie + Sankcje Międzynarodowe od 2. strzału). Tarcza Antyrakietowa chroni krąg 5,2 pola (82% EMP / 65% Balistyczna, tarcze się sumują!).',
         ],
       },
     ],
@@ -251,7 +252,7 @@ export const GUIDE_CHAPTERS_PL: GuideChapter[] = [
           '👑 Dominacja Solowa (próg 65–95%, domyślnie 75%): samodzielne osiągnięcie wybranego globalnego progu Monopol Metera.',
           '🤝 Dominacja Koalicji: wspólny wynik sojuszu (łączna dominacja, majątek i co najmniej 6 obiektów) przynosi zwycięstwo całej koalicji.',
           '💰 Wyścig po Miliard (Wyścig Kapitałowy): wybierasz cel wyceny netto — 100 mln, 250 mln, 500 mln lub 1 mld zł. Kto pierwszy osiągnie lub przekroczy cel (gotówka + aktywa + zapasy + akcje), wygrywa natychmiast!',
-          'Scenariusze: Upadek Giganta (aukcje komornicze na żywo), Zielona Transformacja (podatek CO₂ i zakaz spalarni w połowie partii), Zimna Wojna Korporacji oraz Gorączka Złota i Diamentów.',
+          'Scenariusze: Upadek Giganta (14 obiektów startowych, kredyt 1,8 mln zł i aukcje komornicze), Zielona Transformacja (podatek CO₂ i zakaz spalarni od 40. tury), Zimna Wojna Korporacji (bloki NORD vs SUD, tańszy wywiad, min. 2 boty AI), Gorączka Złota i Diamentów (gęste żyły i -45% geologii) oraz Wojna Rakietowa (ekskluzywny Online PvP bez botów AI — Silosy, Tarcze Antyrakietowe i Sankcje).',
         ],
       },
     ],
@@ -494,10 +495,11 @@ export const GUIDE_CHAPTERS_EN: GuideChapter[] = [
         ],
       },
       {
-        heading: 'PMC Base, 3×3 Tactical Strikes & 5×5 Nuclear Warheads',
+        heading: 'PMC Base, Missile Silos, Shields & Nuclear Program',
         points: [
           'PMC Military Bases require ≥75% voter approval; their Flagship unlocks 3×3 tactical missile strikes reducing rival blocks to rubble.',
           'Operating Uranium Mine + Enrichment + University + R&D + PMC Base reveals the Secret Nuclear Program. Enemy Intelligence Centers can detect warhead assembly, and a 5×5 blast irradiates tiles for 180 ticks!',
+          'Missile Silos (max 2/player; Tier 1 in Missile Warfare) launch warehouse-resource EMP (3×3 blackout paralysis) and Ballistic salvos (3×3 ruins + fallout + International Sanctions from strike #2). Anti-Missile Shields cover a 5.2-tile dome (82% EMP / 65% Ballistic; overlapping shields stack defense!).',
         ],
       },
     ],
@@ -548,7 +550,7 @@ export const GUIDE_CHAPTERS_EN: GuideChapter[] = [
           '👑 Solo Domination (65–95%, default 75%): reach the global Monopol Meter target independently.',
           '🤝 Coalition Domination: win together as an alliance through combined market dominance and infrastructure.',
           '💰 Billionaire Race (Capital Race): choose a Net Worth target — $100M, $250M, $500M, or $1B — first corporation whose cash + assets + stock + shares hit the target wins immediately!',
-          'Scenarios: Fallen Giant (live bailiff auctions), Green Transition (mid-game CO₂ tax & incinerator ban), Corporate Cold War, and Gold & Diamond Rush.',
+          'Scenarios: Fallen Giant (14 connected starting buildings, $1.8M loan & live bailiff auctions), Green Transition (Tick 40 CO₂ tax & incinerator ban), Corporate Cold War (NORD vs SUD blocs, cheaper espionage, min 2 AI), Gold & Diamond Rush (richer veins & -45% surveys), and Missile Warfare (exclusive Online PvP with 0 AI bots — Missile Silos, Anti-Missile Shields & Sanctions).',
         ],
       },
     ],

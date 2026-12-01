@@ -35,6 +35,7 @@ import { useResponsive } from './hooks/useResponsive';
 import { BUILDINGS_EN } from './i18n/buildingsEn';
 import { useI18n } from './i18n/useI18n';
 import { getLocalPlayer, useGameStore } from './store/gameStore';
+import { initAuthSessionListener } from './network/authManager';
 import { audioManager, type AudioTrackKey } from './utils/audioManager';
 import { normalizeInitialHashIfEmpty, parseHashRoute } from './utils/hashRouter';
 
@@ -70,6 +71,7 @@ export function App() {
 
   const activeProfile = useGameStore((s) => s.activeProfile);
   const showAuthModal = useGameStore((s) => s.showAuthModal);
+  const authModalMode = useGameStore((s) => s.authModalMode);
   const showProfileModal = useGameStore((s) => s.showProfileModal);
   const showWeeklyModal = useGameStore((s) => s.showWeeklyModal);
   const showShopModal = useGameStore((s) => s.showShopModal);
@@ -104,9 +106,23 @@ export function App() {
 
     window.addEventListener('hashchange', syncFromHash);
     window.addEventListener('popstate', syncFromHash);
+
+    const unsubscribeAuth = initAuthSessionListener({
+      onProfileSynced: (prof) => {
+        useGameStore.getState().applyUpdatedProfile(prof);
+      },
+      onPasswordRecovery: () => {
+        useGameStore.getState().openAuthModal('set_new_password');
+      },
+      onSignedOut: (guest) => {
+        useGameStore.getState().applyUpdatedProfile(guest);
+      },
+    });
+
     return () => {
       window.removeEventListener('hashchange', syncFromHash);
       window.removeEventListener('popstate', syncFromHash);
+      unsubscribeAuth();
       audioManager.stopAll(0);
     };
   }, []);
@@ -236,7 +252,8 @@ export function App() {
           onOpenProfile={() => actions.openPreGameModal('profile')}
           onOpenShop={() => actions.openPreGameModal('shop')}
           onOpenBattlePass={() => actions.openPreGameModal('battlepass')}
-          onOpenAuth={() => actions.setShowAuthModal(true)}
+          onOpenAuth={() => actions.openAuthModal()}
+          onOpenRegister={() => actions.openAuthModal('register')}
           onContinueGame={actions.continueSavedGame}
           onLoadSlot={actions.loadFromSlot}
           onQuickRejoinMp={(code) => {
@@ -250,7 +267,8 @@ export function App() {
           <LeaderboardPanel
             gameState={null}
             activeProfile={activeProfile}
-            onOpenAuth={() => actions.setShowAuthModal(true)}
+            onOpenAuth={() => actions.openAuthModal()}
+          onOpenRegister={() => actions.openAuthModal('register')}
             onClose={actions.closePreGameModal}
           />
         )}
@@ -265,7 +283,9 @@ export function App() {
         )}
         {showAuthModal && (
           <AuthModal
+            key={`pre_${authModalMode}`}
             currentProfile={activeProfile}
+            initialMode={authModalMode}
             onAuthenticated={(prof) => {
               actions.applyUpdatedProfile(prof);
               actions.setShowAuthModal(false);
@@ -448,6 +468,8 @@ export function App() {
   const handleCanvasTargetPlot = (plotId: string) => {
     if (targetMode === 'missile') actions.launchTacticalMissile(plotId);
     else if (targetMode === 'nuke') actions.launchNuclearStrike(plotId);
+    else if (targetMode === 'silo_tactical') actions.launchSiloMissile('tactical_emp', plotId);
+    else if (targetMode === 'silo_strategic') actions.launchSiloMissile('strategic_ballistic', plotId);
   };
 
   const sidePanelContent = selectedPlot ? (
@@ -486,6 +508,12 @@ export function App() {
         onOpenB2BMarket={() => actions.setActiveModal('contracts')}
         onProposePlotOffer={actions.proposePlotOffer}
         onProposeContract={actions.proposeContract}
+        onStartSiloMissileTarget={(missileKind, sourcePlotId) =>
+          actions.setTargetMode(
+            missileKind === 'strategic_ballistic' ? 'silo_strategic' : 'silo_tactical',
+            sourcePlotId
+          )
+        }
         onClose={() => actions.selectPlot(null)}
       />
     ) : showBuildSelector ? (
@@ -621,6 +649,53 @@ export function App() {
             }}
             onSelectPlot={handleCanvasSelectPlot}
           />
+
+          {/* Pilny alert rakietowy HUD (Wojna Rakietowa PvP / Tarcza Anti-Missile) */}
+          {gameState.activeMissileAlert && (
+            <button
+              type="button"
+              onClick={() => {
+                const a = gameState.activeMissileAlert;
+                if (!a) return;
+                const targetPlot = gameState.plots.find(
+                  (p) => p.gridX === a.targetX && p.gridY === a.targetY
+                );
+                if (targetPlot) actions.focusPlot(targetPlot.id);
+              }}
+              className={`absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl border shadow-2xl backdrop-blur-md text-xs font-semibold flex items-center gap-2 cursor-pointer transition-transform hover:scale-[1.02] max-w-[calc(100%-24px)] ${
+                gameState.activeMissileAlert.intercepted
+                  ? 'bg-cyan-950/92 border-cyan-400/70 text-cyan-100'
+                  : 'bg-rose-950/92 border-rose-500/80 text-rose-100 animate-pulse'
+              }`}
+            >
+              <span>
+                {gameState.activeMissileAlert.intercepted
+                  ? '🛡️'
+                  : gameState.activeMissileAlert.kind === 'strategic_ballistic'
+                    ? '☢️'
+                    : '⚡'}
+              </span>
+              <span className="truncate">
+                {gameState.activeMissileAlert.intercepted
+                  ? t('app.missileAlertIntercepted', {
+                      company: gameState.activeMissileAlert.launcherCompany,
+                      x: gameState.activeMissileAlert.targetX,
+                      y: gameState.activeMissileAlert.targetY,
+                    })
+                  : gameState.activeMissileAlert.kind === 'strategic_ballistic'
+                    ? t('app.missileAlertStrategic', {
+                        company: gameState.activeMissileAlert.launcherCompany,
+                        x: gameState.activeMissileAlert.targetX,
+                        y: gameState.activeMissileAlert.targetY,
+                      })
+                    : t('app.missileAlertTactical', {
+                        company: gameState.activeMissileAlert.launcherCompany,
+                        x: gameState.activeMissileAlert.targetX,
+                        y: gameState.activeMissileAlert.targetY,
+                      })}
+              </span>
+            </button>
+          )}
 
           {/* Powiadomienia (Toast) */}
           {toast && (
@@ -775,6 +850,12 @@ export function App() {
           onStartMissileTarget={() => actions.setTargetMode('missile')}
           onStartNuclearProject={actions.startNuclearProject}
           onStartNuclearStrikeTarget={() => actions.setTargetMode('nuke')}
+          onStartSiloMissileTarget={(missileKind) => {
+            actions.setActiveModal('none');
+            actions.setTargetMode(
+              missileKind === 'strategic_ballistic' ? 'silo_strategic' : 'silo_tactical'
+            );
+          }}
           onCreateCoalition={actions.createCoalition}
           onInviteCoalition={actions.inviteCoalition}
           onRespondCoalitionInvite={actions.respondCoalitionInvite}
@@ -869,7 +950,8 @@ export function App() {
         <LeaderboardPanel
           gameState={gameState}
           activeProfile={activeProfile}
-          onOpenAuth={() => actions.setShowAuthModal(true)}
+          onOpenAuth={() => actions.openAuthModal()}
+          onOpenRegister={() => actions.openAuthModal('register')}
           onClose={() => actions.setActiveModal('none')}
         />
       )}
@@ -908,7 +990,9 @@ export function App() {
 
       {showAuthModal && (
         <AuthModal
+          key={`play_${authModalMode}`}
           currentProfile={activeProfile}
+          initialMode={authModalMode}
           onAuthenticated={(prof) => {
             actions.applyUpdatedProfile(prof);
             actions.setShowAuthModal(false);

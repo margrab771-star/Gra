@@ -301,6 +301,13 @@ export function updateMarketPrices(
     if ((rp.type === 'gold' || rp.type === 'diamonds') && isRecession) {
       eventMult = Math.max(eventMult, 1.28);
     }
+    if (state.settings.scenarioId === 'cold_war' && ['uranium', 'steel', 'oil', 'fuel', 'semiconductors', 'electronics'].includes(rp.type)) {
+      eventMult *= 1.28;
+    } else if (state.settings.scenarioId === 'missile_warfare' && ['uranium', 'steel', 'oil', 'fuel', 'electronics', 'semiconductors', 'batteries'].includes(rp.type)) {
+      eventMult *= 1.35;
+    } else if (state.settings.scenarioId === 'gold_rush' && ['gold', 'diamonds', 'jewelry', 'lithium'].includes(rp.type)) {
+      eventMult *= 1.22;
+    }
 
     // Mutator: Globalne Przełomy Rynkowe (trwałe na resztę partii)
     const btId = state.activeBreakthrough?.forecastTicksRemaining === 0 ? state.activeBreakthrough.id : null;

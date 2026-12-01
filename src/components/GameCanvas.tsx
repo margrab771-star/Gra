@@ -71,7 +71,7 @@ interface GameCanvasProps {
   selectedPlotId: string | null;
   showTransportRoutes?: boolean;
   heatmapMode?: MapHeatmapMode;
-  targetMode?: 'missile' | 'nuke' | null;
+  targetMode?: 'missile' | 'nuke' | 'silo_tactical' | 'silo_strategic' | null;
   cloneBuildingType?: BuildingType | null;
   cloneBlueprintSource?: CloneBlueprintSource | null;
   mapToolMode?: MapToolMode;
@@ -165,7 +165,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
     const selectedRef = useRef(selectedPlotId);
     const showRoutesRef = useRef(showTransportRoutes);
     const heatmapRef = useRef<MapHeatmapMode>(heatmapMode);
-    const targetModeRef = useRef<'missile' | 'nuke' | null>(targetMode);
+    const targetModeRef = useRef<'missile' | 'nuke' | 'silo_tactical' | 'silo_strategic' | null>(targetMode);
     const mapToolModeRef = useRef<MapToolMode>(mapToolMode);
     const areaSelectedRef = useRef<string[]>(areaSelectedPlotIds);
     const hoveredBuildTypeRef = useRef<BuildingType | null>(hoveredBuildType);
@@ -607,7 +607,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
                 ? t('canvas.bannerNuke')
                 : targetMode === 'missile'
                   ? t('canvas.bannerMissile')
-                  : roadPreviewInfo
+                  : targetMode === 'silo_tactical'
+                    ? t('canvas.bannerSiloTactical')
+                    : targetMode === 'silo_strategic'
+                      ? t('canvas.bannerSiloStrategic')
+                      : roadPreviewInfo
                     ? t('canvas.roadDrawInfo', {
                         prefix: t('canvas.bannerRoad'),
                         count: roadPreviewInfo.count,

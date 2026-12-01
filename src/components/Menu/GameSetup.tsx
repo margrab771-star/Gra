@@ -194,7 +194,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
   const activeMutatorCount = Object.values(mutators).filter(Boolean).length;
 
   const handleLaunch = () => {
-    if (!archetypeUnlocked || !scenarioUnlocked) return;
+    if (!archetypeUnlocked || !scenarioUnlocked || selectedScenario.mpOnly) return;
     const settings: GameSettings = {
       mode: mode as GameMode,
       playerCount,
@@ -487,7 +487,13 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                   </label>
                   <select
                     value={scenarioId}
-                    onChange={(e) => setScenarioId(e.target.value as ScenarioId)}
+                    onChange={(e) => {
+                      const nextId = e.target.value as ScenarioId;
+                      setScenarioId(nextId);
+                      if (nextId === 'cold_war') {
+                        setPlayerCount((prev) => Math.max(3, prev));
+                      }
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#151c28] border border-[#2d3b52] text-sm md:text-base text-slate-100"
                   >
                     {SCENARIO_DEFINITIONS.map((sc) => {
@@ -498,8 +504,9 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                         (it) => reqUnlockId && it.unlockIdsGranted.includes(reqUnlockId)
                       )?.priceMCoins;
                       return (
-                        <option key={sc.id} value={sc.id}>
+                        <option key={sc.id} value={sc.id} disabled={Boolean(sc.mpOnly)}>
                           {locSc.icon} {locSc.name}
+                          {sc.mpOnly ? ` 🌐 (${t('setup.mpOnlyBadge')})` : ''}
                           {!unlocked && price ? ` 🔒 (${price} M)` : ''}
                         </option>
                       );
@@ -508,6 +515,23 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                   <div className="text-xs md:text-sm text-slate-300 leading-relaxed">
                     {selectedScenario.description}
                   </div>
+                  {selectedScenario.rulesPl && selectedScenario.rulesPl.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {selectedScenario.rulesPl.map((rule) => (
+                        <span
+                          key={rule}
+                          className="px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-400/30 text-[11px] font-medium text-sky-200"
+                        >
+                          {rule}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {selectedScenario.mpOnly && (
+                    <div className="p-2.5 rounded-lg bg-sky-950/60 border border-sky-400/50 text-xs text-sky-200">
+                      🌐 {t('setup.mpOnlyNotice')}
+                    </div>
+                  )}
                   {!scenarioUnlocked && (
                     <button
                       type="button"
@@ -554,14 +578,23 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                     onChange={(e) => setPlayerCount(Number(e.target.value))}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#151c28] border border-[#2d3b52] text-sm md:text-base text-slate-100"
                   >
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                      <option key={n} value={n}>
-                        {n === 1
-                          ? t('setup.playerOnly')
-                          : t('setup.playerPlusAi', { n, ai: n - 1 })}
-                      </option>
-                    ))}
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
+                      const coldWarBlocked = scenarioId === 'cold_war' && n < 3;
+                      return (
+                        <option key={n} value={n} disabled={coldWarBlocked}>
+                          {n === 1
+                            ? t('setup.playerOnly')
+                            : t('setup.playerPlusAi', { n, ai: n - 1 })}
+                          {coldWarBlocked ? ` (${t('setup.coldWarMinAi')})` : ''}
+                        </option>
+                      );
+                    })}
                   </select>
+                  {scenarioId === 'cold_war' && (
+                    <div className="text-[11px] text-amber-300/90 mt-1">
+                      ⚔️ {t('setup.coldWarMinAi')}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="text-xs md:text-sm font-semibold text-slate-300 flex items-center gap-1.5 mb-1.5">
@@ -799,13 +832,15 @@ export const GameSetup: React.FC<GameSetupProps> = ({
             )}
             <button
               type="button"
-              disabled={!archetypeUnlocked || !scenarioUnlocked}
+              disabled={!archetypeUnlocked || !scenarioUnlocked || Boolean(selectedScenario.mpOnly)}
               onClick={handleLaunch}
               className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-[#1a2233] disabled:text-slate-400 disabled:border disabled:border-[#243044] text-white font-extrabold text-sm md:text-base shadow-lg cursor-pointer disabled:cursor-not-allowed"
             >
-              {!archetypeUnlocked || !scenarioUnlocked
-                ? t('setup.launchLocked')
-                : t('setup.launchBtn')}
+              {selectedScenario.mpOnly
+                ? `🌐 ${t('setup.mpOnlyBadge')}`
+                : !archetypeUnlocked || !scenarioUnlocked
+                  ? t('setup.launchLocked')
+                  : t('setup.launchBtn')}
             </button>
           </div>
         </div>

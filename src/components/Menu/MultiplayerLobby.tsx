@@ -88,6 +88,8 @@ import { DarkToggle } from '../HUD/DarkControls';
 import { InfoTooltip } from '../HUD/InfoTooltip';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 import { MCoinIcon } from '../HUD/MCoinIcon';
+import { ReportModal } from './LegalAndReportModal';
+import { getProfanityErrorMessage, validateCleanText } from '../../utils/profanityFilter';
 
 interface MultiplayerLobbyProps {
   activeProfile: UserAccountProfile;
@@ -107,6 +109,7 @@ interface MultiplayerLobbyProps {
       playerCard?: PlayerCardProfile;
       isPublic?: boolean;
       roomName?: string;
+      roomPassword?: string;
     }
   ) => Promise<void>;
   onJoinRoom: (
@@ -114,7 +117,7 @@ interface MultiplayerLobbyProps {
     name: string,
     company: string,
     color: string,
-    options?: { archetype?: ArchetypeId; playerCard?: PlayerCardProfile }
+    options?: { archetype?: ArchetypeId; playerCard?: PlayerCardProfile; password?: string }
   ) => Promise<void>;
   onStartMatch: () => void;
   onOpenTutorial?: () => void;
@@ -162,6 +165,9 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   const supabaseReady = isSupabaseDirectoryConfigured();
   const [isPublicRoom, setIsPublicRoom] = useState(true);
   const [roomNameInput, setRoomNameInput] = useState('Liga Wall Street');
+  const [roomPasswordInput, setRoomPasswordInput] = useState('');
+  const [joinPasswordInput, setJoinPasswordInput] = useState('');
+  const [reportTarget, setReportTarget] = useState<{ targetName?: string; roomCode?: string } | null>(null);
   const [publicLobbies, setPublicLobbies] = useState<PublicLobbyListing[]>([]);
   const [directorySource, setDirectorySource] = useState<'supabase' | 'local'>('local');
   const [directoryError, setDirectoryError] = useState<string | null>(() =>
@@ -276,13 +282,31 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   const localPlayerCard = toPlayerCard(activeProfile);
 
   const handleCreate = async () => {
+    const nickCheck = validateCleanText(playerName, { minLen: 2, maxLen: 24 });
+    if (!nickCheck.ok) {
+      setError(getProfanityErrorMessage(nickCheck, lang, lang === 'en' ? 'Nickname' : 'Nick'));
+      return;
+    }
+    const compCheck = validateCleanText(companyName, { minLen: 2, maxLen: 36 });
+    if (!compCheck.ok) {
+      setError(getProfanityErrorMessage(compCheck, lang, lang === 'en' ? 'Company name' : 'Nazwa firmy'));
+      return;
+    }
+    if (isPublicRoom && roomNameInput.trim()) {
+      const roomCheck = validateCleanText(roomNameInput, { minLen: 2, maxLen: 42, checkReserved: false });
+      if (!roomCheck.ok) {
+        setError(getProfanityErrorMessage(roomCheck, lang, lang === 'en' ? 'Room name' : 'Nazwa pokoju'));
+        return;
+      }
+    }
     setBusy(true);
     setError(null);
     try {
-      await onCreateRoom(playerName, companyName, color, {
+      await onCreateRoom(nickCheck.sanitized, compCheck.sanitized, color, {
         playerCard: localPlayerCard,
         isPublic: isPublicRoom,
         roomName: roomNameInput,
+        roomPassword: roomPasswordInput.trim() || undefined,
       });
     } catch (e) {
       setError(
@@ -297,18 +321,29 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
     }
   };
 
-  const handleJoinCode = async (targetCode: string) => {
+  const handleJoinCode = async (targetCode: string, passwordOverride?: string) => {
     const clean = normalizeRoomCode(targetCode);
     if (!clean || clean.length < 5) {
       setError(lang === 'en' ? 'Enter a valid room code (e.g. MD-4821).' : 'Wpisz poprawny kod pokoju (np. MD-4821).');
+      return;
+    }
+    const nickCheck = validateCleanText(playerName, { minLen: 2, maxLen: 24 });
+    if (!nickCheck.ok) {
+      setError(getProfanityErrorMessage(nickCheck, lang, lang === 'en' ? 'Nickname' : 'Nick'));
+      return;
+    }
+    const compCheck = validateCleanText(companyName, { minLen: 2, maxLen: 36 });
+    if (!compCheck.ok) {
+      setError(getProfanityErrorMessage(compCheck, lang, lang === 'en' ? 'Company name' : 'Nazwa firmy'));
       return;
     }
     setRoomCodeInput(clean);
     setBusy(true);
     setError(null);
     try {
-      await onJoinRoom(clean, playerName, companyName, color, {
+      await onJoinRoom(clean, nickCheck.sanitized, compCheck.sanitized, color, {
         playerCard: localPlayerCard,
+        password: (passwordOverride ?? joinPasswordInput).trim() || undefined,
       });
     } catch (e) {
       setError(
@@ -323,7 +358,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
     }
   };
 
-  const handleJoin = () => handleJoinCode(roomCodeInput);
+  const handleJoin = () => handleJoinCode(roomCodeInput, joinPasswordInput);
 
   const handleTestNetwork = async () => {
     setP2pTesting(true);
@@ -471,7 +506,19 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   // Aktywny Pokój Lobby: 2 kolumny dopasowane do monitora (max-h-[95vh])
   if (lobbyState) {
     const allHumansReady = lobbyState.players.filter((p) => !p.isAI).every((p) => p.ready);
+    const humanCount = lobbyState.players.filter((p) => !p.isAI).length;
     const activeScenarioId = lobbyState.scenarioId ?? 'sandbox';
+    const isMissileWarfare = activeScenarioId === 'missile_warfare';
+    const isColdWar = activeScenarioId === 'cold_war';
+    const minPlayersOk = isMissileWarfare
+      ? humanCount >= 2
+      : isColdWar
+        ? lobbyState.players.length >= 2
+        : true;
+    const activeScenarioDef = localizeScenario(
+      SCENARIO_DEFINITIONS.find((s) => s.id === activeScenarioId) ?? SCENARIO_DEFINITIONS[0],
+      lang
+    );
     const hostScenarioOk = isScenarioUnlocked(
       activeProfile.unlockedCosmetics,
       activeScenarioId,
@@ -504,6 +551,14 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               </div>
               <h2 className="text-lg md:text-xl font-extrabold font-mono text-white tracking-wider flex items-center gap-2 flex-wrap">
                 <span>{lobbyState.roomCode}</span>
+                {lobbyState.hasPassword && (
+                  <span
+                    className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-300 font-sans text-[10px]"
+                    title={t('lobby.passwordProtected')}
+                  >
+                    🔒 PIN
+                  </span>
+                )}
                 {lobbyState.roomName && (
                   <span className="text-xs md:text-sm font-sans font-semibold text-slate-300">
                     · {lobbyState.roomName}
@@ -692,6 +747,22 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                         {t('lobby.hostSharesScenario')}
                       </div>
                     )}
+                    {activeScenarioDef.rulesPl && activeScenarioDef.rulesPl.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {activeScenarioDef.rulesPl.map((rule) => (
+                          <span
+                            key={rule}
+                            className={`px-1.5 py-0.5 rounded text-[10px] border ${
+                              isMissileWarfare
+                                ? 'bg-rose-500/12 border-rose-400/35 text-rose-200'
+                                : 'bg-sky-500/10 border-sky-400/30 text-sky-200'
+                            }`}
+                          >
+                            {rule}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -870,9 +941,10 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                     <div className="flex gap-1.5">
                       <button
                         type="button"
-                        disabled={lobbyState.players.length >= lobbyState.maxPlayers}
+                        disabled={isMissileWarfare || lobbyState.players.length >= lobbyState.maxPlayers}
                         onClick={() => multiplayerManager.toggleAISlot(true)}
-                        className="px-2 py-1 rounded bg-[#182235] border border-sky-500/40 text-sky-300 disabled:opacity-40"
+                        title={isMissileWarfare ? t('lobby.missileNoAi') : undefined}
+                        className="px-2 py-1 rounded bg-[#182235] border border-sky-500/40 text-sky-300 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                       >
                         {t('lobby.addAi')}
                       </button>
@@ -880,13 +952,18 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                         type="button"
                         disabled={!lobbyState.players.some((p) => p.isAI)}
                         onClick={() => multiplayerManager.toggleAISlot(false)}
-                        className="px-2 py-1 rounded bg-[#1c2434] text-rose-300 disabled:opacity-40"
+                        className="px-2 py-1 rounded bg-[#1c2434] text-rose-300 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                       >
                         {t('lobby.removeAi')}
                       </button>
                     </div>
                   )}
                 </div>
+                {isMissileWarfare && (
+                  <div className="px-2.5 py-1.5 rounded-lg bg-rose-950/55 border border-rose-500/45 text-[11px] text-rose-200">
+                    🚀 {t('lobby.missileNoAi')}
+                  </div>
+                )}
 
                 {!lobbyState.players.some((p) => p.isAI) && lobbyState.players.length <= 1 && (
                   <div className="text-[11px] text-slate-400 bg-[#0b0f17] border border-[#1e293b] rounded-lg px-2.5 py-1.5">
@@ -980,15 +1057,42 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                             </div>
                           </div>
                         </div>
-                        <span
-                          className={`px-1.5 py-0.5 rounded font-mono text-[9px] shrink-0 ${
-                            p.ready
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                              : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                          }`}
-                        >
-                          {p.ready ? t('lobby.ready') : t('lobby.waiting')}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-mono text-[9px] shrink-0 ${
+                              p.ready
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                            }`}
+                          >
+                            {p.ready ? t('lobby.ready') : t('lobby.waiting')}
+                          </span>
+                          {!p.isAI && p.id !== localPlayerId && (
+                            <button
+                              type="button"
+                              title={t('report.playerBtn')}
+                              onClick={() =>
+                                setReportTarget({
+                                  targetName: p.name,
+                                  roomCode: lobbyState.roomCode,
+                                })
+                              }
+                              className="px-1.5 py-0.5 rounded bg-[#151c28] hover:bg-rose-950/50 border border-[#243044] hover:border-rose-500/40 text-slate-400 hover:text-rose-300 text-[10px]"
+                            >
+                              🚩
+                            </button>
+                          )}
+                          {isHost && !p.isHost && !p.isAI && (
+                            <button
+                              type="button"
+                              title={t('lobby.kickPlayer')}
+                              onClick={() => multiplayerManager.kickPlayer(p.id)}
+                              className="px-1.5 py-0.5 rounded bg-rose-950/45 hover:bg-rose-600 border border-rose-500/40 text-rose-200 hover:text-white text-[10px] font-bold"
+                            >
+                              👢
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -1106,28 +1210,40 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               ) : (
                 <button
                   type="button"
-                  disabled={!allHumansReady || !hostScenarioOk}
+                  disabled={!allHumansReady || !hostScenarioOk || !minPlayersOk}
                   onClick={onStartMatch}
-                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold text-sm shadow-lg"
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold text-sm shadow-lg cursor-pointer disabled:cursor-not-allowed"
                 >
                   {!hostScenarioOk
                     ? t('lobby.scenarioNeedsShop')
-                    : allHumansReady
-                      ? lobbyState.victoryMode === 'billionaire'
-                        ? t('lobby.startMatchBillionaire', {
-                            target: formatBillionaireTargetLabel(
-                              lobbyState.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET,
-                              lang
-                            ),
-                          })
-                        : t('lobby.startMatch')
-                      : t('lobby.waitReady')}
+                    : !minPlayersOk
+                      ? isMissileWarfare
+                        ? t('lobby.missileMinHumans')
+                        : t('lobby.coldWarMinPlayers')
+                      : allHumansReady
+                        ? lobbyState.victoryMode === 'billionaire'
+                          ? t('lobby.startMatchBillionaire', {
+                              target: formatBillionaireTargetLabel(
+                                lobbyState.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET,
+                                lang
+                              ),
+                            })
+                          : t('lobby.startMatch')
+                        : t('lobby.waitReady')}
                 </button>
               )}
             </div>
           </div>
           {diagnosticsFooterBar}
         </div>
+        {reportTarget && (
+          <ReportModal
+            defaultCategory="player"
+            defaultTargetName={reportTarget.targetName}
+            defaultRoomCode={reportTarget.roomCode}
+            onClose={() => setReportTarget(null)}
+          />
+        )}
       </div>
     );
   }
@@ -1279,6 +1395,19 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                       />
                     </div>
                   )}
+                  <div>
+                    <label className="block text-slate-400 mb-1">
+                      🔒 {t('lobby.roomPasswordOptional')}
+                    </label>
+                    <input
+                      type="password"
+                      maxLength={24}
+                      value={roomPasswordInput}
+                      onChange={(e) => setRoomPasswordInput(e.target.value)}
+                      placeholder={t('lobby.roomPasswordPlaceholder')}
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-[#243044] text-slate-100"
+                    />
+                  </div>
                 </div>
               )}
 
@@ -1321,6 +1450,14 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                             <div className="min-w-0 space-y-0.5">
                               <div className="font-bold text-white flex items-center gap-1.5 flex-wrap">
                                 <span className="truncate">{rm.roomName}</span>
+                                {rm.hasPassword && (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[10px]"
+                                    title={t('lobby.passwordProtected')}
+                                  >
+                                    🔒
+                                  </span>
+                                )}
                                 <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 font-mono text-[10px] text-sky-300">
                                   {rm.roomCode}
                                 </span>
@@ -1352,7 +1489,19 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => void handleJoinCode(rm.roomCode)}
+                                onClick={() => {
+                                  if (rm.hasPassword && !joinPasswordInput.trim()) {
+                                    setRoomCodeInput(rm.roomCode);
+                                    selectModeTab('join');
+                                    setError(
+                                      lang === 'en'
+                                        ? 'This room requires a Password / PIN. Enter it below and join.'
+                                        : 'Ten pokój wymaga hasła / kodu PIN. Wpisz go poniżej i dołącz.'
+                                    );
+                                    return;
+                                  }
+                                  void handleJoinCode(rm.roomCode);
+                                }}
                                 className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold text-[11px]"
                               >
                                 {t('lobby.joinBtn')}
@@ -1377,15 +1526,30 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               )}
 
               {modeView === 'join' && (
-                <div className="p-3.5 rounded-xl bg-[#0b0f17] border border-[#243044]">
-                  <label className="block text-slate-400 mb-1.5">{t('lobby.roomCodeLabel')}</label>
-                  <input
-                    type="text"
-                    value={roomCodeInput}
-                    onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                    placeholder="np. MD-4821"
-                    className="w-full px-3 py-2.5 rounded-lg bg-[#111827] border border-sky-500/40 font-mono text-base text-amber-300 tracking-wider uppercase"
-                  />
+                <div className="p-3.5 rounded-xl bg-[#0b0f17] border border-[#243044] space-y-3">
+                  <div>
+                    <label className="block text-slate-400 mb-1.5">{t('lobby.roomCodeLabel')}</label>
+                    <input
+                      type="text"
+                      value={roomCodeInput}
+                      onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                      placeholder="np. MD-4821"
+                      className="w-full px-3 py-2.5 rounded-lg bg-[#111827] border border-sky-500/40 font-mono text-base text-amber-300 tracking-wider uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">
+                      🔒 {t('lobby.roomPasswordOptional')}
+                    </label>
+                    <input
+                      type="password"
+                      maxLength={24}
+                      value={joinPasswordInput}
+                      onChange={(e) => setJoinPasswordInput(e.target.value)}
+                      placeholder={t('lobby.roomPasswordPlaceholder')}
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-[#243044] text-slate-100"
+                    />
+                  </div>
                 </div>
               )}
 

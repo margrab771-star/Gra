@@ -23,6 +23,7 @@ interface LeaderboardPanelProps {
   gameState: GameState | null;
   activeProfile?: UserAccountProfile;
   onOpenAuth?: () => void;
+  onOpenRegister?: () => void;
   onClose: () => void;
 }
 
@@ -30,6 +31,7 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
   gameState,
   activeProfile,
   onOpenAuth,
+  onOpenRegister,
   onClose,
 }) => {
   const { t, lang } = useI18n();
@@ -141,12 +143,12 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
               {prof.isGuest && (
                 <div className="p-3 rounded-xl bg-amber-950/35 border border-amber-500/45 flex flex-wrap items-center justify-between gap-2">
                   <div className="text-amber-200">🔒 {t('lb.guestGate')}</div>
-                  {onOpenAuth && (
+                  {(onOpenRegister ?? onOpenAuth) && (
                     <button
                       type="button"
                       onClick={() => {
                         onClose();
-                        onOpenAuth();
+                        (onOpenRegister ?? onOpenAuth)?.();
                       }}
                       className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shrink-0"
                     >

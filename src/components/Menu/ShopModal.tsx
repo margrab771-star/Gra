@@ -4,6 +4,7 @@ import { purchaseShopItem, updateProfileCosmetics } from '../../engine/profileMa
 import type { UserAccountProfile } from '../../engine/types';
 import { localizeShopItem } from '../../i18n/dataTranslations';
 import { useI18n } from '../../i18n/useI18n';
+import { purchaseShopItemCloud } from '../../network/authManager';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 import { MCoinIcon } from '../HUD/MCoinIcon';
 
@@ -29,6 +30,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   onClose,
 }) => {
   const [category, setCategory] = useState<ShopCategory | 'all'>('all');
+  const [buyingId, setBuyingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const { lang, t } = useI18n();
 
@@ -42,24 +44,44 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
   const items = SHOP_ITEMS.filter((it) => category === 'all' || it.category === category);
 
-  const handleBuy = (itemId: string) => {
-    const res = purchaseShopItem(profile, itemId);
-    const rawItem = SHOP_ITEMS.find((it) => it.id === itemId);
-    const locName = rawItem ? localizeShopItem(rawItem, lang).name : '';
-    if (res.ok) {
-      onUpdateProfile(res.profile);
-      setFeedback({
-        ok: true,
-        text: lang === 'en' ? `Unlocked: ${locName}!` : res.message ?? 'Zakup zrealizowany!',
-      });
-    } else {
-      setFeedback({
-        ok: false,
-        text:
-          lang === 'en'
-            ? 'Insufficient M-Coins or item already owned.'
-            : res.error ?? 'Nie udało się odblokować.',
-      });
+  const handleBuy = async (itemId: string) => {
+    if (buyingId) return;
+    setBuyingId(itemId);
+    try {
+      const rawItem = SHOP_ITEMS.find((it) => it.id === itemId);
+      const locName = rawItem ? localizeShopItem(rawItem, lang).name : '';
+
+      if (!profile.isGuest && profile.isCloudVerified) {
+        const cloudProfile = await purchaseShopItemCloud(itemId);
+        if (cloudProfile) {
+          onUpdateProfile(cloudProfile);
+          setFeedback({
+            ok: true,
+            text: lang === 'en' ? `Unlocked: ${locName}!` : `Odblokowano w chmurze: ${locName}!`,
+          });
+          return;
+        }
+        // Check local validation message if RPC rejected (insufficient balance / owned)
+      }
+
+      const res = purchaseShopItem(profile, itemId);
+      if (res.ok) {
+        onUpdateProfile(res.profile);
+        setFeedback({
+          ok: true,
+          text: lang === 'en' ? `Unlocked: ${locName}!` : res.message ?? 'Zakup zrealizowany!',
+        });
+      } else {
+        setFeedback({
+          ok: false,
+          text:
+            lang === 'en'
+              ? 'Insufficient M-Coins or item already owned.'
+              : res.error ?? 'Nie udało się odblokować.',
+        });
+      }
+    } finally {
+      setBuyingId(null);
     }
   };
 

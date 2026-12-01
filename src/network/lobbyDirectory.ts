@@ -1,5 +1,6 @@
 import type { DifficultyPreset, PvPDivisionId, ScenarioId } from '../engine/types';
 import { getCurrentLanguage } from '../i18n';
+import { getSupabaseRealtimeClient } from './supabaseTransport';
 
 export interface PublicLobbyListing {
   roomCode: string;
@@ -14,15 +15,26 @@ export interface PublicLobbyListing {
   maxPlayers: number;
   rewardMultiplier: number;
   updatedAt: number;
+  hasPassword?: boolean;
   gameStarted?: boolean;
   transport?: 'supabase' | 'peerjs';
 }
 
 const LOCAL_LOBBIES_KEY = 'market_dominion_public_lobbies_v1';
 const BROADCAST_CHANNEL_NAME = 'market-dominion-public-lobbies-v1';
-export const PUBLIC_LOBBY_EXPIRY_MS = 90_000;
-export const PUBLIC_LOBBY_HEARTBEAT_MS = 18_000;
+// Automatic stale ghost-room expiration after 2 minutes (120,000 ms)
+export const PUBLIC_LOBBY_EXPIRY_MS = 120_000;
+export const PUBLIC_LOBBY_HEARTBEAT_MS = 20_000;
+const MIN_PUBLISH_INTERVAL_MS = 3_500;
+const MIN_BROWSE_INTERVAL_MS = 1_500;
 
+let lastPublishAt = 0;
+let lastBrowseAt = 0;
+let lastBrowseCache: {
+  lobbies: PublicLobbyListing[];
+  source: 'supabase' | 'local';
+  error: string | null;
+} | null = null;
 let lastDirectoryError: string | null = null;
 const dirErrorListeners = new Set<(err: string | null) => void>();
 
@@ -68,6 +80,7 @@ export interface SupabasePublicLobbyRow {
   player_count: number;
   max_players: number;
   reward_multiplier: number;
+  has_password: boolean;
   game_started: boolean;
   updated_at: number;
 }
@@ -87,6 +100,7 @@ export function buildPublicLobbyUpsertPayload(
     player_count: Math.max(1, Math.round(Number(listing.playerCount ?? 1))),
     max_players: Math.max(2, Math.round(Number(listing.maxPlayers ?? 8))),
     reward_multiplier: Number(Number(listing.rewardMultiplier ?? 1).toFixed(2)),
+    has_password: Boolean(listing.hasPassword),
     game_started: Boolean(listing.gameStarted),
     updated_at: Math.trunc(Number(listing.updatedAt || Date.now())),
   };
@@ -146,18 +160,20 @@ function saveLocalLobbiesRaw(items: PublicLobbyListing[]): void {
   try {
     storage.setItem(LOCAL_LOBBIES_KEY, JSON.stringify(items));
   } catch {
-    // ignoruj limit miejsca
+    // ignore storage quota errors
   }
 }
 
-function broadcastLocalSignal(payload: { kind: 'upsert'; listing: PublicLobbyListing } | { kind: 'remove'; roomCode: string }): void {
+function broadcastLocalSignal(
+  payload: { kind: 'upsert'; listing: PublicLobbyListing } | { kind: 'remove'; roomCode: string }
+): void {
   if (typeof BroadcastChannel === 'undefined') return;
   try {
     const bc = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
     bc.postMessage(payload);
     bc.close();
   } catch {
-    // bez błędu w środowiskach bez BroadcastChannel
+    // ignore if unsupported
   }
 }
 
@@ -174,11 +190,18 @@ export function applyLocalDirectoryEvent(
 }
 
 export async function publishOrHeartbeatPublicLobby(
-  listing: PublicLobbyListing
+  listing: PublicLobbyListing,
+  opts?: { force?: boolean }
 ): Promise<{ ok: boolean; status?: number; error?: string }> {
-  const stamped: PublicLobbyListing = { ...listing, updatedAt: Date.now() };
+  const now = Date.now();
+  const stamped: PublicLobbyListing = { ...listing, updatedAt: now };
   applyLocalDirectoryEvent({ kind: 'upsert', listing: stamped });
   broadcastLocalSignal({ kind: 'upsert', listing: stamped });
+
+  if (!opts?.force && now - lastPublishAt < MIN_PUBLISH_INTERVAL_MS) {
+    return { ok: true };
+  }
+  lastPublishAt = now;
 
   const sb = getSupabaseConfig();
   if (!sb) return { ok: true };
@@ -195,7 +218,6 @@ export async function publishOrHeartbeatPublicLobby(
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       const msg = `Supabase POST HTTP ${res.status}${errText ? `: ${errText.slice(0, 140)}` : ''}`;
-      console.error('[lobbyDirectory] Failed to upsert public lobby:', res.status, errText);
       setDirectoryError(msg);
       return { ok: false, status: res.status, error: msg };
     }
@@ -204,7 +226,6 @@ export async function publishOrHeartbeatPublicLobby(
   } catch (err) {
     const errText = err instanceof Error ? err.message : String(err);
     const msg = `Supabase POST network error: ${errText}`;
-    console.error('[lobbyDirectory] Network failure during public_lobbies upsert:', err);
     setDirectoryError(msg);
     return { ok: false, error: msg };
   }
@@ -219,7 +240,7 @@ export async function removePublicLobby(roomCode: string): Promise<void> {
   if (!sb) return;
 
   try {
-    const res = await fetch(
+    await fetch(
       `${sb.url}/rest/v1/public_lobbies?room_code=eq.${encodeURIComponent(roomCode)}`,
       {
         method: 'DELETE',
@@ -229,32 +250,44 @@ export async function removePublicLobby(roomCode: string): Promise<void> {
         },
       }
     );
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      console.error('[lobbyDirectory] Failed to delete public lobby:', res.status, errText);
-    }
-  } catch (err) {
-    console.error('[lobbyDirectory] Network failure deleting public lobby:', err);
+  } catch {
+    // Best-effort cleanup
   }
 }
 
-export async function fetchActivePublicLobbies(): Promise<{
+export async function fetchActivePublicLobbies(opts?: {
+  force?: boolean;
+}): Promise<{
   lobbies: PublicLobbyListing[];
   source: 'supabase' | 'local';
   error: string | null;
 }> {
+  const now = Date.now();
+  if (!opts?.force && lastBrowseCache && now - lastBrowseAt < MIN_BROWSE_INTERVAL_MS) {
+    return lastBrowseCache;
+  }
+  lastBrowseAt = now;
+
   const localRooms = loadLocalLobbiesRaw();
   const sb = getSupabaseConfig();
   if (!sb) {
-    return {
+    const result = {
       lobbies: localRooms.sort((a, b) => b.updatedAt - a.updatedAt),
-      source: 'local',
+      source: 'local' as const,
       error: null,
     };
+    lastBrowseCache = result;
+    return result;
   }
 
   try {
-    const cutoff = Date.now() - PUBLIC_LOBBY_EXPIRY_MS;
+    // Best-effort purge of stale rooms (> 2 minutes old) via SECURITY DEFINER RPC
+    const client = getSupabaseRealtimeClient();
+    if (client) {
+      void Promise.resolve(client.rpc('cleanup_stale_lobbies')).catch(() => undefined);
+    }
+
+    const cutoff = now - PUBLIC_LOBBY_EXPIRY_MS;
     const res = await fetch(
       `${sb.url}/rest/v1/public_lobbies?select=*&game_started=eq.false&updated_at=gt.${cutoff}&order=updated_at.desc&limit=40`,
       {
@@ -267,28 +300,32 @@ export async function fetchActivePublicLobbies(): Promise<{
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       const msg = `Supabase GET HTTP ${res.status}${errText ? `: ${errText.slice(0, 140)}` : ''}`;
-      console.error('[lobbyDirectory] Failed to fetch public lobbies:', res.status, errText);
       setDirectoryError(msg);
-      return {
+      const fallback = {
         lobbies: localRooms.sort((a, b) => b.updatedAt - a.updatedAt),
-        source: 'local',
+        source: 'local' as const,
         error: msg,
       };
+      lastBrowseCache = fallback;
+      return fallback;
     }
     const rows = (await res.json()) as Array<Record<string, unknown>>;
     const remote: PublicLobbyListing[] = rows.map((r) => ({
       roomCode: String(r.room_code ?? ''),
-      roomName: String(r.room_name ?? (getCurrentLanguage() === 'en' ? 'Public Room' : 'Pokój Publiczny')),
+      roomName: String(
+        r.room_name ?? (getCurrentLanguage() === 'en' ? 'Public Room' : 'Pokój Publiczny')
+      ),
       hostName: String(r.host_name ?? 'Host'),
-      hostDivision: (String(r.host_division ?? 'startup') as PvPDivisionId),
+      hostDivision: String(r.host_division ?? 'startup') as PvPDivisionId,
       hostPrestige: Number(r.host_prestige ?? 0),
-      scenarioId: (String(r.scenario_id ?? 'sandbox') as ScenarioId),
-      difficultyPreset: (String(r.difficulty_preset ?? 'standard') as DifficultyPreset),
+      scenarioId: String(r.scenario_id ?? 'sandbox') as ScenarioId,
+      difficultyPreset: String(r.difficulty_preset ?? 'standard') as DifficultyPreset,
       mapSize: Number(r.map_size ?? 24),
       playerCount: Number(r.player_count ?? 1),
       maxPlayers: Number(r.max_players ?? 8),
       rewardMultiplier: Number(r.reward_multiplier ?? 1.0),
       updatedAt: Number(r.updated_at ?? Date.now()),
+      hasPassword: Boolean(r.has_password),
       gameStarted: Boolean(r.game_started),
       transport:
         r.transport === 'supabase' || r.transport === 'peerjs'
@@ -305,21 +342,24 @@ export async function fetchActivePublicLobbies(): Promise<{
       }
     }
     setDirectoryError(null);
-    return {
+    const result = {
       lobbies: merged.sort((a, b) => b.updatedAt - a.updatedAt),
-      source: 'supabase',
+      source: 'supabase' as const,
       error: null,
     };
+    lastBrowseCache = result;
+    return result;
   } catch (err) {
     const errText = err instanceof Error ? err.message : String(err);
     const msg = `Supabase GET network error: ${errText}`;
-    console.error('[lobbyDirectory] Network failure fetching public_lobbies:', err);
     setDirectoryError(msg);
-    return {
+    const fallback = {
       lobbies: localRooms.sort((a, b) => b.updatedAt - a.updatedAt),
-      source: 'local',
+      source: 'local' as const,
       error: msg,
     };
+    lastBrowseCache = fallback;
+    return fallback;
   }
 }
 

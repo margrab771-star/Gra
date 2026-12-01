@@ -359,6 +359,10 @@ export interface ScenarioDefinition {
   tagline: string;
   description: string;
   recommendedPlayers: string;
+  mpOnly?: boolean;
+  minAiBotsSp?: number;
+  minPlayersMp?: number;
+  rulesPl: string[];
 }
 
 export const SCENARIO_DEFINITIONS: ScenarioDefinition[] = [
@@ -369,38 +373,56 @@ export const SCENARIO_DEFINITIONS: ScenarioDefinition[] = [
     tagline: 'Czysta rywalizacja na równych zasadach',
     description: 'Standardowy start bez narzuconych ograniczeń — wolna gra ekonomiczna, dyplomacja i budowa imperium.',
     recommendedPlayers: '1–8 graczy',
+    rulesPl: ['0% modyfikatorów startowych', 'Pełna swoboda strategii', 'Wszystkie warunki zwycięstwa'],
   },
   {
     id: 'fallen_giant',
     name: 'Upadek Giganta',
     icon: '🏛️',
-    tagline: 'Bankrutujący konglomerat w centrum mapy',
-    description: 'Pośrodku mapy dogasa dawny gigant z gotowymi fabrykami, elektrowniami i autostradami — komornik co kilka miesięcy wystawia jego aktywa na licytację.',
-    recommendedPlayers: '2–8 graczy',
+    tagline: 'Przejmij zadłużone 14-obiektowe imperium i wyjdź z kryzysu',
+    description: 'Odziedziczysz spójną dzielnicę z drogami, hutą, kopalniami i kredytem 1,8 mln zł oraz garścią przestarzałych obiektów. Odetnij balast w 4–6 minut i licytuj dodatkowe aktywa!',
+    recommendedPlayers: '1–8 graczy',
+    rulesPl: ['14 budynków + drogi na start', 'Kredyt 1,8 mln zł', 'Aukcje komornicze od 12. tury'],
   },
   {
     id: 'green_transition',
     name: 'Zielona Transformacja',
     icon: '🌿',
-    tagline: 'Surowy podatek CO₂ i zakaz spalarni w połowie gry',
-    description: 'Po ok. 2 latach gry wchodzi ostry podatek węglowy i zakaz nowych spalarni. Wygrywają OZE, recykling, lit, baterie i fuzja.',
+    tagline: 'Wysokie kary CO₂ i +28% premii dla OZE oraz recyklingu',
+    description: 'Od 40. tury wchodzi ostry podatek emisyjny i zakaz nowych spalarni. OZE, lit, baterie, oczyszczalnie i fuzja dostają -30% kosztów utrzymania.',
     recommendedPlayers: '1–8 graczy',
+    rulesPl: ['+28% przychodu i -30% utrzymania OZE', 'Kary CO₂ do 5 200 zł/t', 'Zakaz spalarni po 40. turze'],
   },
   {
     id: 'cold_war',
     name: 'Zimna Wojna Korporacji',
     icon: '⚔️',
-    tagline: '2 wrogie koalicje od 1. minuty z embargiem',
-    description: 'Podmioty na mapie startują podzielone między dwa rywalizujące bloki z aktywnym embargiem handlowym i wyścigiem zbrojeń oraz surowców.',
-    recommendedPlayers: '4–8 graczy',
+    tagline: '2 wrogie bloki NORD vs SUD z tańszym wywiadem i kryzysami',
+    description: 'Spółki startują w dwóch blokach z embargiem handlowym. Tańszy o 35% wywiad/sabotaż, wyższy popyt na Uran, Stal i Ropę oraz agresywne AI.',
+    recommendedPlayers: '3–8 graczy',
+    minAiBotsSp: 2,
+    minPlayersMp: 2,
+    rulesPl: ['Min. 2 boty AI (SP) / 2 graczy (MP)', 'Wywiad i sabotaż -35% kosztu, -40% CD', '+28% popytu: Uran, Stal, Ropa'],
   },
   {
     id: 'gold_rush',
     name: 'Gorączka Złota i Diamentów',
     icon: '💎',
-    tagline: 'Bogate ukryte złoża i gwałtowna giełda',
-    description: 'Znacznie więcej ukrytych złóż złota, diamentów i litu pod powierzchnią oraz podkręcona zmienność koniunktury i baniek rynkowych.',
+    tagline: 'Gęste żyły złota i diamentów, tańszy georadar oraz wielkie boom-y',
+    description: 'Znacznie gęstsze i bogatsze złoża złota, diamentów i litu, geologia tańsza o 45%, +22% tempa wydobycia kruszców oraz wyższa zmienność giełdy.',
     recommendedPlayers: '1–8 graczy',
+    rulesPl: ['Badania geologiczne i Georadar -45%', '+22% wydobycia Złota/Diamentów', 'Częstsze bańki cenowe +35%'],
+  },
+  {
+    id: 'missile_warfare',
+    name: 'Wojna Rakietowa (Online PvP)',
+    icon: '🚀',
+    tagline: 'Starcie rakietowe gracz kontra gracz — Silosy, Tarcze Antyrakietowe i Sankcje',
+    description: 'Ekskluzywny tryb Online PvP (bez botów AI!). Buduj Silosy Rakietowe i Tarcze Antyrakietowe w gospodarce wojennej, niszcz wrogą infrastrukturę i chroń swoją sieć.',
+    recommendedPlayers: '2–8 graczy (tylko Online)',
+    mpOnly: true,
+    minPlayersMp: 2,
+    rulesPl: ['Tylko Online PvP (0 botów AI)', 'Silosy Rakietowe & Tarcze 5-polowe', 'Surowcowe salwy EMP i Balistyczne'],
   },
 ];
 

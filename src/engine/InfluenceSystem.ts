@@ -6,7 +6,68 @@ import { arePlayersAllied, hasActiveNAP } from './CoalitionSystem';
 import { handleBuildingDestructionInsurance } from './BuildingSystem';
 import { getPlayerEntrepreneurModifiers, getPlayerGlobalTechModifiers } from './EconomyEngine';
 import { recalculateSpatialNetwork } from './PlotSystem';
-import type { GameState, Player } from './types';
+import type { GameState, Player, Plot, ResourceType } from './types';
+
+export const ANTI_MISSILE_SHIELD_RADIUS = 5.2;
+
+export interface SiloMissileSpec {
+  kind: 'tactical_emp' | 'strategic_ballistic';
+  cashCost: number;
+  resources: Partial<Record<ResourceType, number>>;
+  cooldownTicks: number;
+  cooldownKey: 'silo_tactical_emp' | 'silo_strategic_ballistic';
+  blastRadiusTiles: 1 | 2;
+  baseInterceptChance: number;
+}
+
+export const SILO_MISSILE_SPECS: Record<'tactical_emp' | 'strategic_ballistic', SiloMissileSpec> = {
+  tactical_emp: {
+    kind: 'tactical_emp',
+    cashCost: 950_000,
+    resources: { steel: 12, electronics: 6, fuel: 8 },
+    cooldownTicks: 26,
+    cooldownKey: 'silo_tactical_emp',
+    blastRadiusTiles: 1,
+    baseInterceptChance: 0.82,
+  },
+  strategic_ballistic: {
+    kind: 'strategic_ballistic',
+    cashCost: 2_800_000,
+    resources: { uranium: 10, steel: 24, electronics: 14 },
+    cooldownTicks: 54,
+    cooldownKey: 'silo_strategic_ballistic',
+    blastRadiusTiles: 2,
+    baseInterceptChance: 0.65,
+  },
+};
+
+export function computeShieldDefenseAtPlot(
+  state: GameState,
+  targetPlot: Plot,
+  attackerId: string,
+  missileKind: 'tactical_emp' | 'strategic_ballistic'
+): { interceptChance: number; activeShields: Plot[] } {
+  const activeShields = state.plots.filter((p) => {
+    if (!p.ownerId || p.ownerId === attackerId) return false;
+    if (!p.building || p.building.type !== 'antiMissileShield') return false;
+    if (!p.building.isActive || p.building.destroyedRuins) return false;
+    if (p.building.status.noPower || (p.building.blackoutTicks ?? 0) > 0) return false;
+    const dist = Math.hypot(p.gridX - targetPlot.gridX, p.gridY - targetPlot.gridY);
+    if (dist > ANTI_MISSILE_SHIELD_RADIUS) return false;
+    if (!targetPlot.ownerId) return true;
+    return p.ownerId === targetPlot.ownerId || arePlayersAllied(state, targetPlot.ownerId, p.ownerId);
+  });
+
+  if (activeShields.length === 0) {
+    return { interceptChance: 0, activeShields: [] };
+  }
+  const base = SILO_MISSILE_SPECS[missileKind].baseInterceptChance;
+  const stacked = 1 - Math.pow(1 - base, activeShields.length);
+  return {
+    interceptChance: Math.min(0.98, Number(stacked.toFixed(4))),
+    activeShields,
+  };
+}
 
 export function evaluateSecretNuclearUnlock(state: GameState, player: Player): boolean {
   if (player.secretNuclearRevealed) return true;
@@ -274,6 +335,287 @@ export function executeTacticalMissileStrike(
   };
 }
 
+export function executeSiloMissileStrike(
+  state: GameState,
+  player: Player,
+  missileKind: 'tactical_emp' | 'strategic_ballistic',
+  targetPlotId: string,
+  sourcePlotId?: string
+): { ok: boolean; message: string; intercepted?: boolean } {
+  const en = getCurrentLanguage() === 'en';
+  const spec = SILO_MISSILE_SPECS[missileKind];
+  if (!spec) {
+    return { ok: false, message: en ? 'Unknown missile type.' : 'Nieznany typ pocisku.' };
+  }
+
+  const cd = player.actionCooldowns[spec.cooldownKey] ?? 0;
+  if (cd > 0) {
+    return {
+      ok: false,
+      message: en
+        ? `Missile silo launcher reloading (${cd} ticks).`
+        : `Silos rakietowy ładuje się (${cd} tur).`,
+    };
+  }
+
+  const ownedSilos = state.plots.filter(
+    (p) =>
+      p.ownerId === player.id &&
+      p.building?.type === 'missileSilo' &&
+      !p.building.destroyedRuins &&
+      p.building.isActive &&
+      !p.building.status.noPower &&
+      (p.building.blackoutTicks ?? 0) <= 0
+  );
+  if (ownedSilos.length === 0) {
+    return {
+      ok: false,
+      message: en
+        ? 'Requires an active, powered Missile Silo.'
+        : 'Wymaga aktywnego, zasilanego Silosu Rakietowego.',
+    };
+  }
+  const sourceSilo =
+    (sourcePlotId ? ownedSilos.find((s) => s.id === sourcePlotId) : undefined) ?? ownedSilos[0];
+
+  const targetPlot = state.plots.find((p) => p.id === targetPlotId);
+  if (!targetPlot) {
+    return { ok: false, message: en ? 'Select a valid map target.' : 'Wybierz poprawne pole na mapie.' };
+  }
+  if (targetPlot.ownerId === player.id) {
+    return {
+      ok: false,
+      message: en ? 'Cannot target your own territory.' : 'Nie możesz celować we własną działkę.',
+    };
+  }
+
+  const blastZone = state.plots.filter(
+    (p) =>
+      Math.abs(p.gridX - targetPlot.gridX) <= spec.blastRadiusTiles &&
+      Math.abs(p.gridY - targetPlot.gridY) <= spec.blastRadiusTiles
+  );
+  for (const p of blastZone) {
+    if (
+      p.ownerId &&
+      p.ownerId !== player.id &&
+      (arePlayersAllied(state, player.id, p.ownerId) || hasActiveNAP(state, player.id, p.ownerId))
+    ) {
+      return {
+        ok: false,
+        message: en
+          ? 'Allied coalition or NAP partner territory lies within the blast zone!'
+          : 'W strefie rażenia znajduje się terytorium sojusznika lub partnera NAP!',
+      };
+    }
+  }
+
+  if (player.cash < spec.cashCost) {
+    return {
+      ok: false,
+      message: en
+        ? `Missile launch requires ${formatMoney(spec.cashCost)}.`
+        : `Odpalenie salwy wymaga ${formatMoney(spec.cashCost)}.`,
+    };
+  }
+
+  for (const [res, needed] of Object.entries(spec.resources) as Array<[ResourceType, number]>) {
+    const have = player.warehouseStockpile[res] ?? 0;
+    if (have < needed) {
+      return {
+        ok: false,
+        message: en
+          ? `Missing warehouse stock: ${have.toFixed(0)}/${needed} ${res}.`
+          : `Brak zapasów w magazynie: ${have.toFixed(0)}/${needed} (${res}).`,
+      };
+    }
+  }
+
+  // Zużyj gotówkę i zasoby magazynowe oraz ustaw cooldown silosu
+  player.cash -= spec.cashCost;
+  for (const [res, needed] of Object.entries(spec.resources) as Array<[ResourceType, number]>) {
+    const cur = player.warehouseStockpile[res] ?? 0;
+    player.warehouseStockpile[res] = Math.max(0, Number((cur - needed).toFixed(2)));
+  }
+  player.actionCooldowns[spec.cooldownKey] = spec.cooldownTicks;
+
+  const defense = computeShieldDefenseAtPlot(state, targetPlot, player.id, missileKind);
+  const intercepted = defense.interceptChance > 0 && Math.random() < defense.interceptChance;
+  const firstShield = defense.activeShields[0];
+
+  state.missileFlights = state.missileFlights ?? [];
+  state.missileFlights.push({
+    id: `mflight_${state.time.tick}_${Math.random().toString(36).slice(2, 6)}`,
+    kind: missileKind,
+    fromX: sourceSilo.gridX,
+    fromY: sourceSilo.gridY,
+    toX: targetPlot.gridX,
+    toY: targetPlot.gridY,
+    shieldX: firstShield?.gridX,
+    shieldY: firstShield?.gridY,
+    intercepted,
+    launcherId: player.id,
+    launcherCompany: player.companyName,
+    targetOwnerId: targetPlot.ownerId ?? undefined,
+    startedAtMs: Date.now(),
+    ticksRemaining: 12,
+  });
+
+  state.activeMissileAlert = {
+    id: `malert_${state.time.tick}_${Math.random().toString(36).slice(2, 6)}`,
+    kind: missileKind,
+    intercepted,
+    launcherCompany: player.companyName,
+    targetX: targetPlot.gridX,
+    targetY: targetPlot.gridY,
+    ticksRemaining: intercepted ? 14 : 16,
+  };
+
+  state.blastEffects = state.blastEffects ?? [];
+
+  if (intercepted) {
+    state.blastEffects.push({
+      id: `intercept_${state.time.tick}_${targetPlot.id}`,
+      kind: 'intercept',
+      centerX: targetPlot.gridX,
+      centerY: targetPlot.gridY,
+      radius: 1.5,
+      createdTick: state.time.tick,
+      ticksRemaining: 9,
+    });
+    pushInfluenceNews(
+      state,
+      `🛡️ PRZECHWYCONO RAKIETĘ! Obrona przeciwlotnicza zestrzeliła salwę ${player.companyName} nad (${targetPlot.gridX}, ${targetPlot.gridY})!`,
+      `Tarcza Antyrakietowa (${Math.round(defense.interceptChance * 100)}% skuteczności) zneutralizowała głowicę przed uderzeniem.`,
+      firstShield?.id ?? targetPlot.id
+    );
+    return {
+      ok: true,
+      intercepted: true,
+      message: en
+        ? `🛡️ Missile intercepted by enemy Anti-Missile Shield (${Math.round(defense.interceptChance * 100)}% defense)!`
+        : `🛡️ Pocisk przechwycony przez Tarczę Antyrakietową rywala (${Math.round(defense.interceptChance * 100)}% obrony)!`,
+    };
+  }
+
+  let impactedBuildings = 0;
+  let ruinedBuildings = 0;
+  if (missileKind === 'tactical_emp') {
+    for (const p of blastZone) {
+      if (p.building && !p.building.destroyedRuins) {
+        if (p.building.type === 'corporateHQ') {
+          p.building.damagePercent = Math.min(88, p.building.damagePercent + 28);
+        } else {
+          p.building.damagePercent = Math.min(96, p.building.damagePercent + 45);
+          if (p.id === targetPlot.id && !p.building.activeHazard) {
+            p.building.activeHazard = { kind: 'fire', severity: 1, ticksRemaining: 10, contained: false };
+          }
+        }
+        p.building.condition = Math.max(4, 100 - p.building.damagePercent);
+        p.building.blackoutTicks = Math.max(p.building.blackoutTicks ?? 0, 12);
+        p.building.efficiency = 0;
+        p.building.revenue = 0;
+        impactedBuildings++;
+      }
+    }
+    state.blastEffects.push({
+      id: `silo_emp_${state.time.tick}_${targetPlot.id}`,
+      kind: 'missile',
+      centerX: targetPlot.gridX,
+      centerY: targetPlot.gridY,
+      radius: 1.6,
+      createdTick: state.time.tick,
+      ticksRemaining: 12,
+    });
+    pushInfluenceNews(
+      state,
+      `⚡ UDERZENIE EMP (3×3)! ${player.companyName} sparaliżowała sektor (${targetPlot.gridX}, ${targetPlot.gridY})!`,
+      `Taktyczny impuls EMP uszkodził i odciął zasilanie w ${impactedBuildings} obiektach.`,
+      targetPlot.id
+    );
+  } else {
+    player.strategicStrikesFired = (player.strategicStrikesFired ?? 0) + 1;
+    player.influence.voterApproval = Math.max(0, player.influence.voterApproval - 18);
+    state.voterMood = Math.max(-100, state.voterMood - 12);
+
+    let sanctionsTriggered = false;
+    if (player.strategicStrikesFired >= 2) {
+      player.sanctionsTicksRemaining = Math.max(player.sanctionsTicksRemaining ?? 0, 60);
+      player.reputation = Math.max(0, player.reputation - 25);
+      sanctionsTriggered = true;
+    }
+
+    for (const p of blastZone) {
+      const cheb = Math.max(Math.abs(p.gridX - targetPlot.gridX), Math.abs(p.gridY - targetPlot.gridY));
+      const innerCore = cheb <= 1;
+      if (p.building && !p.building.destroyedRuins) {
+        if (innerCore && p.building.type !== 'corporateHQ') {
+          const tgtOwner = state.players.find((pl) => pl.id === p.building!.ownerId);
+          handleBuildingDestructionInsurance(p.building, tgtOwner, state);
+          p.building.destroyedRuins = true;
+          p.building.isActive = false;
+          p.building.damagePercent = 100;
+          p.building.condition = 0;
+          p.building.workers = 0;
+          p.building.efficiency = 0;
+          p.building.revenue = 0;
+          p.building.activeHazard = null;
+          ruinedBuildings++;
+        } else {
+          const cap = p.building.type === 'corporateHQ' ? 92 : 95;
+          p.building.damagePercent = Math.min(cap, p.building.damagePercent + (innerCore ? 60 : 48));
+          p.building.condition = Math.max(5, 100 - p.building.damagePercent);
+          impactedBuildings++;
+        }
+      }
+      if (innerCore) {
+        if (p.hasRoad && !p.building) {
+          p.hasRoad = false;
+          p.roadType = 'none';
+          p.isPlayerRoad = false;
+        }
+        if (p.terrain !== 'water') {
+          p.irradiatedTicks = Math.max(p.irradiatedTicks ?? 0, 40);
+          p.purchasable = false;
+        }
+      }
+    }
+
+    state.blastEffects.push({
+      id: `silo_strat_${state.time.tick}_${targetPlot.id}`,
+      kind: 'nuke',
+      centerX: targetPlot.gridX,
+      centerY: targetPlot.gridY,
+      radius: 2.6,
+      createdTick: state.time.tick,
+      ticksRemaining: 14,
+    });
+    pushInfluenceNews(
+      state,
+      `🚀 BALISTYCZNE UDERZENIE STRATEGICZNE (5×5)! ${player.companyName} zbombardowała (${targetPlot.gridX}, ${targetPlot.gridY})!`,
+      `Centrum 3×3 zamienione w skażone ruiny (${ruinedBuildings} zniszczonych, ${impactedBuildings} uszkodzonych obiektów).${
+        sanctionsTriggered ? ' NAŁOŻONO SANKCJE MIĘDZYNARODOWE (-12 000 zł/T)!' : ''
+      }`,
+      targetPlot.id
+    );
+  }
+
+  state.networkRevision = (state.networkRevision ?? 0) + 1;
+  recalculateSpatialNetwork(state.plots);
+
+  return {
+    ok: true,
+    intercepted: false,
+    message:
+      missileKind === 'tactical_emp'
+        ? en
+          ? `⚡ EMP strike landed at (${targetPlot.gridX}, ${targetPlot.gridY}) — disabled ${impactedBuildings} structures!`
+          : `⚡ Uderzenie EMP na (${targetPlot.gridX}, ${targetPlot.gridY}) — sparaliżowano ${impactedBuildings} obiektów!`
+        : en
+          ? `🚀 Strategic strike landed at (${targetPlot.gridX}, ${targetPlot.gridY})! Ruined ${ruinedBuildings}, damaged ${impactedBuildings}.`
+          : `🚀 Salwa strategiczna trafiła (${targetPlot.gridX}, ${targetPlot.gridY})! Ruiny: ${ruinedBuildings}, uszkodzone: ${impactedBuildings}.`,
+  };
+}
+
 export function executeNuclearStrike(
   state: GameState,
   player: Player,
@@ -442,10 +784,15 @@ export function executeInfluenceAction(
     ? state.stocks?.find((s) => s.companyId === targetPlayerId)?.holdings[player.id] ?? 0
     : 0;
   const majorityHostileDiscount = stockStake >= 50 ? 0.45 : 0;
+  const coldWarMult = state.settings.scenarioId === 'cold_war' ? 0.65 : 1.0;
+  const coldWarCdMult = state.settings.scenarioId === 'cold_war' ? 0.6 : 1.0;
+  const applyScenarioCooldown = (baseCd: number) => Math.max(4, Math.round(baseCd * coldWarCdMult));
+  const rawScenarioCost = Math.round(action.cost * coldWarMult);
+
   const effectiveCost =
     action.id === 'forced_buyout' || action.id === 'corporate_raid'
-      ? Math.round(action.cost * Math.max(0.2, 1 - entMods.buyoutDiscount - majorityHostileDiscount))
-      : action.cost;
+      ? Math.round(rawScenarioCost * Math.max(0.2, 1 - entMods.buyoutDiscount - majorityHostileDiscount))
+      : rawScenarioCost;
 
   if (player.cash < effectiveCost) {
     return {
@@ -617,7 +964,7 @@ export function executeInfluenceAction(
       player.spiedPlayers[targetPlayer.id] = 20;
       player.researchPoints += 15;
       player.influence.military += Math.round(14 * powerMult);
-      player.actionCooldowns[actionId] = action.cooldownTicks;
+      player.actionCooldowns[actionId] = applyScenarioCooldown(action.cooldownTicks);
       return {
         ok: true,
         message: en
@@ -664,7 +1011,7 @@ export function executeInfluenceAction(
       const successChance = Math.max(0.2, Math.min(0.95, 0.72 + techMods.sabotageAttack - enemyDefense));
 
       player.cash -= effectiveCost;
-      player.actionCooldowns[actionId] = action.cooldownTicks;
+      player.actionCooldowns[actionId] = applyScenarioCooldown(action.cooldownTicks);
       player.influence.military += Math.round(12 * powerMult);
 
       const targetBName = en
