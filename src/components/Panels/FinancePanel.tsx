@@ -15,6 +15,7 @@ import {
   getOverallDominanceScore,
   getResourcePrice,
 } from '../../engine/EconomyEngine';
+import { getTrainAllCrewsMaxSummary } from '../../engine/HRSystem';
 import type { BuildingCategory, GameState, Player, ResourceType } from '../../engine/types';
 import { BUILDINGS_EN } from '../../i18n/buildingsEn';
 import {
@@ -46,6 +47,7 @@ interface FinancePanelProps {
     actionId: 'black_arms' | 'black_fuel' | 'tax_shelter' | 'bribe_auditor'
   ) => void;
   onApplyAutoRepairTemplate: (enabled: boolean, threshold: number, setAsDefault: boolean) => void;
+  onTrainAllCrewsMax?: () => void;
   onClose: () => void;
 }
 
@@ -85,9 +87,10 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
   onIssueBond,
   onGreyMarketAction,
   onApplyAutoRepairTemplate,
+  onTrainAllCrewsMax,
   onClose,
 }) => {
-  const { lang } = useI18n();
+  const { t, lang } = useI18n();
   const [tab, setTab] = useState<
     'pnl' | 'balance' | 'stocks' | 'grey' | 'monopol' | 'warehouse' | 'maintenance' | 'loans'
   >(initialTab);
@@ -1332,6 +1335,58 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                 </button>
               </div>
 
+              {onTrainAllCrewsMax && (() => {
+                const trainAllSummary = getTrainAllCrewsMaxSummary(gameState, currentPlayer);
+                const disabled =
+                  trainAllSummary.buildingsCount === 0 ||
+                  currentPlayer.cash < trainAllSummary.totalCost;
+                return (
+                  <div className="p-3 rounded-lg bg-[#0b0f17] border border-sky-500/35 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-100 text-xs sm:text-sm">
+                        {lang === 'en'
+                          ? '🎓 Empire-Wide Crew Training (100%)'
+                          : '🎓 Masowe Szkolenie Załóg (100%)'}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {trainAllSummary.buildingsCount === 0
+                          ? t('bldg.hrTrainAllDoneTooltip')
+                          : lang === 'en'
+                            ? `${trainAllSummary.buildingsCount} facilities below 100% · Total cost: ${formatMoney(trainAllSummary.totalCost)}`
+                            : `${trainAllSummary.buildingsCount} obiektów poniżej 100% · Łączny koszt: ${formatMoney(trainAllSummary.totalCost)}`}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onTrainAllCrewsMax}
+                      disabled={disabled}
+                      title={
+                        trainAllSummary.buildingsCount === 0
+                          ? t('bldg.hrTrainAllDoneTooltip')
+                          : currentPlayer.cash < trainAllSummary.totalCost
+                            ? t('bldg.hrTrainAllNoCashTooltip', {
+                                count: trainAllSummary.buildingsCount,
+                                cost: formatMoney(trainAllSummary.totalCost),
+                                missing: formatMoney(trainAllSummary.totalCost - currentPlayer.cash),
+                              })
+                            : t('bldg.hrTrainAllTooltip', {
+                                count: trainAllSummary.buildingsCount,
+                                cost: formatMoney(trainAllSummary.totalCost),
+                              })
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs shrink-0 disabled:opacity-40 disabled:bg-slate-800 transition-colors"
+                    >
+                      {trainAllSummary.buildingsCount === 0
+                        ? t('bldg.hrTrainAllDoneBtn')
+                        : t('bldg.hrTrainAllBtn', {
+                            count: trainAllSummary.buildingsCount,
+                            cost: formatMoney(trainAllSummary.totalCost),
+                          })}
+                    </button>
+                  </div>
+                );
+              })()}
+
               <div className="space-y-1.5">
                 {ownedBuildings.map((b) => (
                   <div key={b.id} className="p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044] flex items-center justify-between gap-2">
@@ -1343,6 +1398,7 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                         </div>
                         <div className="text-[11px] text-slate-400 font-mono">
                           {lang === 'en' ? 'Wear:' : 'Zniszczenie:'} {Math.round(b.damagePercent)}% ·{' '}
+                          {lang === 'en' ? 'Crew:' : 'Kadra:'} {b.workerSkill}% ·{' '}
                           {lang === 'en' ? 'Threshold:' : 'Próg:'}{' '}
                           {b.autoRepairEnabled ? `${b.autoRepairThreshold}%` : lang === 'en' ? 'OFF' : 'WYŁ'}
                         </div>

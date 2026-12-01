@@ -69,10 +69,48 @@ export function calculateBuildingHRPayroll(
   };
 }
 
+function computeTrainingStepCost(workers: number, skill: number): number {
+  const nextTier = Math.min(100, skill + 12);
+  const diff = Math.max(1, nextTier - skill);
+  return Math.round((1_200 + workers * 420) * (1 + skill / 120) * (diff / 12));
+}
+
 export function getTrainingCost(building: Building): number {
-  const nextTier = Math.min(100, building.workerSkill + 12);
-  const diff = Math.max(1, nextTier - building.workerSkill);
-  return Math.round((1_200 + building.workers * 420) * (1 + building.workerSkill / 120) * (diff / 12));
+  return computeTrainingStepCost(building.workers, building.workerSkill);
+}
+
+export function getTrainToMaxCost(building: Building): { cost: number; steps: number } {
+  if (building.workers <= 0 || building.workerSkill >= 100) {
+    return { cost: 0, steps: 0 };
+  }
+  let skill = building.workerSkill;
+  let totalCost = 0;
+  let steps = 0;
+  while (skill < 100) {
+    totalCost += computeTrainingStepCost(building.workers, skill);
+    skill = Math.min(100, skill + 12);
+    steps++;
+  }
+  return { cost: totalCost, steps };
+}
+
+export function getTrainAllCrewsMaxSummary(
+  state: GameState,
+  player: Player
+): { buildingsCount: number; totalCost: number } {
+  let buildingsCount = 0;
+  let totalCost = 0;
+  for (const plot of state.plots) {
+    const b = plot.building;
+    if (!b || b.ownerId !== player.id || b.destroyedRuins) continue;
+    if (b.workers <= 0 || b.workerSkill >= 100) continue;
+    const { cost } = getTrainToMaxCost(b);
+    if (cost > 0) {
+      buildingsCount++;
+      totalCost += cost;
+    }
+  }
+  return { buildingsCount, totalCost };
 }
 
 export function hireWorkersForBuilding(
@@ -153,4 +191,65 @@ export function trainBuildingWorkers(
   player.cash -= cost;
   building.workerSkill = Math.min(100, building.workerSkill + 12);
   return { ok: true };
+}
+
+export function trainBuildingWorkersToMax(
+  building: Building,
+  player: Player
+): { ok: boolean; error?: string; totalCost?: number } {
+  const en = getCurrentLanguage() === 'en';
+  if (building.workers <= 0) {
+    return { ok: false, error: en ? 'Hire staff first.' : 'Zatrudnij najpierw pracowników.' };
+  }
+  if (building.workerSkill >= 100) {
+    return {
+      ok: false,
+      error: en ? 'Crew already reached 100% mastery.' : 'Załoga osiągnęła mistrzowski poziom 100%.',
+    };
+  }
+  const { cost } = getTrainToMaxCost(building);
+  if (player.cash < cost) {
+    return {
+      ok: false,
+      error: en
+        ? `Insufficient funds for full 100% training (${formatMoney(cost)}).`
+        : `Brak środków na pełne szkolenie do 100% (${formatMoney(cost)}).`,
+    };
+  }
+  player.cash -= cost;
+  building.workerSkill = 100;
+  return { ok: true, totalCost: cost };
+}
+
+export function trainAllCrewsToMax(
+  state: GameState,
+  player: Player
+): { ok: boolean; error?: string; trainedCount?: number; totalCost?: number } {
+  const en = getCurrentLanguage() === 'en';
+  const { buildingsCount, totalCost } = getTrainAllCrewsMaxSummary(state, player);
+  if (buildingsCount === 0) {
+    return {
+      ok: false,
+      error: en
+        ? 'All staffed facilities already reached 100% training.'
+        : 'Wszystkie zatrudniające obiekty mają już 100% wyszkolenia załogi.',
+    };
+  }
+  if (player.cash < totalCost) {
+    return {
+      ok: false,
+      error: en
+        ? `Insufficient funds to train all crews (${formatMoney(totalCost)}).`
+        : `Brak środków na przeszkolenie wszystkich załóg (${formatMoney(totalCost)}).`,
+    };
+  }
+  player.cash -= totalCost;
+  for (const plot of state.plots) {
+    const b = plot.building;
+    if (!b || b.ownerId !== player.id || b.destroyedRuins) continue;
+    if (b.workers > 0 && b.workerSkill < 100) {
+      b.workerSkill = 100;
+    }
+  }
+  return { ok: true, trainedCount: buildingsCount, totalCost };
 }

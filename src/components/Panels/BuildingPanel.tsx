@@ -11,7 +11,12 @@ import {
   getResourceStorageSplitPercent,
 } from '../../engine/BuildingSystem';
 import { getSafetyCoverageForPlot, getStationEffectiveMaxFleet } from '../../engine/HazardSystem';
-import { calculateZUSBreakdown, getTrainingCost } from '../../engine/HRSystem';
+import {
+  calculateZUSBreakdown,
+  getTrainAllCrewsMaxSummary,
+  getTrainingCost,
+  getTrainToMaxCost,
+} from '../../engine/HRSystem';
 import { ANTI_MISSILE_SHIELD_RADIUS, SILO_MISSILE_SPECS } from '../../engine/InfluenceSystem';
 import {
   getSuggestedPlotBuyoutValuation,
@@ -39,6 +44,8 @@ interface BuildingPanelProps {
   onHire: (buildingId: string, count: number) => void;
   onFire: (buildingId: string, count: number) => void;
   onTrain: (buildingId: string) => void;
+  onTrainMax?: (buildingId: string) => void;
+  onTrainAllMax?: () => void;
   onRepair: (buildingId: string) => void;
   onSetAutoRepair: (buildingId: string, enabled: boolean, threshold: number) => void;
   onApplyAutoRepairTemplate: (enabled: boolean, threshold: number, setAsDefault: boolean) => void;
@@ -92,6 +99,8 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
     onHire,
     onFire,
     onTrain,
+    onTrainMax,
+    onTrainAllMax,
     onRepair,
     onSetAutoRepair,
     onApplyAutoRepairTemplate,
@@ -190,6 +199,10 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
     const globalStorePct = currentPlayer.stockpileAllocation?.globalPercent ?? 30;
     const owner = gameState.players.find((p) => p.id === building.ownerId);
     const trainingCost = getTrainingCost(building);
+    const trainMaxInfo = getTrainToMaxCost(building);
+    const trainAllSummary = isMine
+      ? getTrainAllCrewsMaxSummary(gameState, currentPlayer)
+      : { buildingsCount: 0, totalCost: 0 };
     const zusDetails = calculateZUSBreakdown(building.costs.wages, gameState.zusMultiplier);
     const repairCost = getRepairCost(building);
     const safety = getSafetyCoverageForPlot(gameState, building.ownerId, plot);
@@ -1664,18 +1677,77 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
               </div>
               <p className="text-[11px] text-slate-400">{t('bldg.hrSkillDesc')}</p>
               {isMine && (
-                <button
-                  type="button"
-                  onClick={() => onTrain(building.id)}
-                  disabled={
-                    building.workerSkill >= 100 ||
-                    currentPlayer.cash < trainingCost ||
-                    building.workers === 0
-                  }
-                  className="w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold disabled:opacity-40"
-                >
-                  {t('bldg.hrTrainBtn', { cost: formatMoney(trainingCost) })}
-                </button>
+                <div className="space-y-1.5">
+                  <div className="flex items-stretch gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onTrain(building.id)}
+                      disabled={
+                        building.workerSkill >= 100 ||
+                        currentPlayer.cash < trainingCost ||
+                        building.workers === 0
+                      }
+                      className="flex-1 py-2 px-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold disabled:opacity-40"
+                    >
+                      {t('bldg.hrTrainBtn', { cost: formatMoney(trainingCost) })}
+                    </button>
+                    {building.workerSkill < 100 && onTrainMax && (
+                      <button
+                        type="button"
+                        onClick={() => onTrainMax(building.id)}
+                        disabled={
+                          building.workers === 0 ||
+                          currentPlayer.cash < trainMaxInfo.cost
+                        }
+                        title={
+                          building.workers === 0
+                            ? t('bldg.hrTrainMaxNoStaff')
+                            : currentPlayer.cash < trainMaxInfo.cost
+                              ? t('bldg.hrTrainMaxNoCash', {
+                                  cost: formatMoney(trainMaxInfo.cost),
+                                  missing: formatMoney(trainMaxInfo.cost - currentPlayer.cash),
+                                })
+                              : t('bldg.hrTrainMaxTooltip', { cost: formatMoney(trainMaxInfo.cost) })
+                        }
+                        className="px-2.5 py-2 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-400/50 text-white font-mono font-bold text-xs shrink-0 disabled:opacity-40 disabled:bg-slate-800 disabled:border-slate-700 disabled:text-slate-400 transition-colors"
+                      >
+                        {t('bldg.hrTrainMaxShort')}
+                      </button>
+                    )}
+                  </div>
+                  {onTrainAllMax && (
+                    <button
+                      type="button"
+                      onClick={onTrainAllMax}
+                      disabled={
+                        trainAllSummary.buildingsCount === 0 ||
+                        currentPlayer.cash < trainAllSummary.totalCost
+                      }
+                      title={
+                        trainAllSummary.buildingsCount === 0
+                          ? t('bldg.hrTrainAllDoneTooltip')
+                          : currentPlayer.cash < trainAllSummary.totalCost
+                            ? t('bldg.hrTrainAllNoCashTooltip', {
+                                count: trainAllSummary.buildingsCount,
+                                cost: formatMoney(trainAllSummary.totalCost),
+                                missing: formatMoney(trainAllSummary.totalCost - currentPlayer.cash),
+                              })
+                            : t('bldg.hrTrainAllTooltip', {
+                                count: trainAllSummary.buildingsCount,
+                                cost: formatMoney(trainAllSummary.totalCost),
+                              })
+                      }
+                      className="w-full py-1.5 px-2.5 rounded-lg bg-[#151e2e] hover:bg-[#1c283d] border border-[#2b3b55] text-sky-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:text-slate-500 transition-colors"
+                    >
+                      {trainAllSummary.buildingsCount === 0
+                        ? t('bldg.hrTrainAllDoneBtn')
+                        : t('bldg.hrTrainAllBtn', {
+                            count: trainAllSummary.buildingsCount,
+                            cost: formatMoney(trainAllSummary.totalCost),
+                          })}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 

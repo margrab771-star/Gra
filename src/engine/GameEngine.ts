@@ -94,7 +94,9 @@ import {
   computeLaborShortageIndex,
   fireWorkersFromBuilding,
   hireWorkersForBuilding,
+  trainAllCrewsToMax,
   trainBuildingWorkers,
+  trainBuildingWorkersToMax,
 } from './HRSystem';
 import {
   executeInfluenceAction,
@@ -1617,6 +1619,30 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       if (!b) return { ok: false, message: en ? 'Facility not found.' : 'Nie znaleziono budynku.' };
       const r = trainBuildingWorkers(b, player);
       return { ok: r.ok, message: r.error ?? (en ? 'Crew training complete!' : 'Załoga przeszkolona!') };
+    }
+    case 'trainWorkersMax': {
+      const b = findPlayerBuilding(state, player.id, action.buildingId);
+      if (!b) return { ok: false, message: en ? 'Facility not found.' : 'Nie znaleziono budynku.' };
+      const r = trainBuildingWorkersToMax(b, player);
+      return {
+        ok: r.ok,
+        message:
+          r.error ??
+          (en
+            ? `Crew trained to 100% (${formatMoney(r.totalCost ?? 0)})!`
+            : `Załoga wyszkolona do 100% (${formatMoney(r.totalCost ?? 0)})!`),
+      };
+    }
+    case 'trainAllCrewsMax': {
+      const r = trainAllCrewsToMax(state, player);
+      return {
+        ok: r.ok,
+        message:
+          r.error ??
+          (en
+            ? `Trained all ${r.trainedCount} facility crews to 100% (${formatMoney(r.totalCost ?? 0)})!`
+            : `Wyszkolono załogi do 100% w ${r.trainedCount} obiektach (${formatMoney(r.totalCost ?? 0)})!`),
+      };
     }
     case 'researchGlobalTech': {
       const rawDef = state.globalTechDefs.find((t) => t.id === action.nodeId);

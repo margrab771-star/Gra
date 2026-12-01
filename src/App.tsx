@@ -488,6 +488,8 @@ export function App() {
         onHire={actions.hireWorkers}
         onFire={actions.fireWorkers}
         onTrain={actions.trainWorkers}
+        onTrainMax={actions.trainWorkersMax}
+        onTrainAllMax={actions.trainAllCrewsMax}
         onRepair={actions.repairBuilding}
         onSetAutoRepair={actions.setAutoRepair}
         onApplyAutoRepairTemplate={actions.applyAutoRepairTemplate}
@@ -899,6 +901,7 @@ export function App() {
           onIssueBond={actions.issueBond}
           onGreyMarketAction={actions.greyMarketAction}
           onApplyAutoRepairTemplate={actions.applyAutoRepairTemplate}
+          onTrainAllCrewsMax={actions.trainAllCrewsMax}
           onClose={() => actions.setActiveModal('none')}
         />
       )}

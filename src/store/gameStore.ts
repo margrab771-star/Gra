@@ -254,6 +254,8 @@ interface GameStoreState {
   hireWorkers: (buildingId: string, count: number) => void;
   fireWorkers: (buildingId: string, count: number) => void;
   trainWorkers: (buildingId: string) => void;
+  trainWorkersMax: (buildingId: string) => void;
+  trainAllCrewsMax: () => void;
   researchGlobalTech: (nodeId: string) => void;
   unlockSkill: (nodeId: string) => void;
   takeLoan: (amount: number, months: number) => void;
@@ -1750,6 +1752,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         'respondPlotOffer',
         'takeLoan',
         'repayLoan',
+        'trainWorkers',
+        'trainWorkersMax',
+        'trainAllCrewsMax',
       ]);
       if (keyAutosaveTypes.has(action.type)) {
         saveGameToSlot('autosave', next);
@@ -1863,6 +1868,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
   trainWorkers: (buildingId) => {
     get().dispatchAction({ type: 'trainWorkers', playerId: get().localPlayerId, buildingId });
+  },
+  trainWorkersMax: (buildingId) => {
+    get().dispatchAction({ type: 'trainWorkersMax', playerId: get().localPlayerId, buildingId });
+  },
+  trainAllCrewsMax: () => {
+    get().dispatchAction({ type: 'trainAllCrewsMax', playerId: get().localPlayerId });
   },
   researchGlobalTech: (nodeId) => {
     get().dispatchAction({ type: 'researchGlobalTech', playerId: get().localPlayerId, nodeId });

@@ -1650,6 +1650,8 @@ export type PlayerAction =
   | { type: 'hireWorkers'; playerId: string; buildingId: string; count: number }
   | { type: 'fireWorkers'; playerId: string; buildingId: string; count: number }
   | { type: 'trainWorkers'; playerId: string; buildingId: string }
+  | { type: 'trainWorkersMax'; playerId: string; buildingId: string }
+  | { type: 'trainAllCrewsMax'; playerId: string }
   | { type: 'researchGlobalTech'; playerId: string; nodeId: string }
   | { type: 'unlockSkill'; playerId: string; nodeId: string }
   | { type: 'takeLoan'; playerId: string; amount: number; months: number }
