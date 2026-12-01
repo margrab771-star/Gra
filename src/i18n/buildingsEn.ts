@@ -614,26 +614,26 @@ export const BUILDINGS_EN: Record<BuildingType, BuildingTextEn> = {
     name: 'Water Treatment & Municipal Works',
     shortName: 'Water Treatment',
     description:
-      'High-capacity municipal & industrial treatment plant featuring twin filtration basins and a storage reservoir. Produces 5–6× more water than starter pumps and expands grid reach to 16 tiles.',
+      'Mid-game municipal & industrial water treatment plant with twin filtration basins. Produces +380 m³ grid water (16-tile reach), requiring Municipal Waterworks tech, waterfront adjacency, road access, and 75 MW power.',
     strategyHint:
-      'Build beside rivers, coasts, or city mains instead of spamming starter Water Stations — saves land and crew.',
+      'Worthwhile in growing cities instead of spanning multiple starter pumps — requires Municipal Waterworks tech, Steel, Prefabs, road connection, and 75 MW power.',
     specialEffects: [
-      'Supplies +480 m³ grid water (16-tile terrain reach)',
-      'Requires coastal/river adjacency or existing water grid + High School',
-      'Zero emissions — safe near residential & hotel zones',
+      'Supplies +380 m³ grid water (16-tile terrain reach)',
+      'Requires Municipal Waterworks tech, High School, Steel (18), Prefabs (22), waterfront & road',
+      'Substantial 75 MW power load — power shortages throttle water output',
     ],
   },
   desalinationPlant: {
     name: 'Desalination & Mega-Hydro Station',
     shortName: 'Desalination',
     description:
-      'Industrial-scale coastal reverse-osmosis & deep-aquifer mega-station delivering +1,150 m³ pure process water (22-tile reach) to power megacities, chip fabs, and nuclear reactors.',
+      'Late-game coastal reverse-osmosis & distillation megaplant delivering +900 m³ pure process water (22-tile reach), demanding a heavy 220 MW power grid, coastal waterfront, and end-game tech.',
     strategyHint:
-      'Unlocked by Retention & Closed Water Loops + University — a single station replaces a dozen small pumps.',
+      'Capital-intensive late-game utility comparable to Nuclear Power — requires Tier 5, Reverse-Osmosis Desalination tech, Steel/Prefabs/Electronics, and >=220 MW surplus power.',
     specialEffects: [
-      'Massive +1,150 m³ clean water output / tick (22-tile reach)',
-      'Unlocked via Retention & Closed Water Loops global tech',
-      'Zero pollution — ideal backbone for chip fabs, biotech & nuclear power',
+      'Massive +900 m³ clean water output / tick (22-tile reach)',
+      'Late-game unlock via Reverse-Osmosis Desalination (after Waterworks T2 & Nuclear Fission)',
+      'Heavy 220 MW power draw — grid shortages severely reduce desalination flow',
     ],
   },
   season1DominionSpire: {
@@ -1899,7 +1899,7 @@ const EXPLICIT_NODES_EN: Record<string, NodeTextEn> = {
   wtp_flagship: { name: 'Metropolitan Water Nexus (Flagship Project)', description: 'Regional clean-water backbone supplying heavy industry and city blocks.', tradeoffNote: '+28% water supply, -22% upkeep, drought shield & +25 influence.' },
 
   desal_t1: { name: 'High-Pressure Reverse Osmosis Membranes', description: 'Extracts greater freshwater yield from every cubic meter of brine.', tradeoffNote: '+15% water output.' },
-  desal_t2: { name: 'Pressure-Exchanger Energy Recovery', description: 'Reclaims hydraulic brine pressure to cut plant electricity draw.', tradeoffNote: '-30% power usage & -15% servicing.' },
+  desal_t2: { name: 'Pressure-Exchanger Energy Recovery', description: 'Reclaims hydraulic brine pressure to cut plant electricity draw.', tradeoffNote: '-25% power usage & -15% servicing.' },
   desal_t3: { name: 'Multi-Effect Vacuum Distillation', description: 'Delivers ultra-pure process water suited for semiconductor fabs and biotech.', tradeoffNote: '+20% water production and +18% tariff revenue.' },
   desal_t4: { name: 'AI Flow Control & Zero-Brine Loop', description: 'Automated telemetry shrinks crew size while shielding against droughts.', tradeoffNote: '-28% staffing, +20% water yield & full drought shield.' },
   desal_flagship: { name: 'National Hydro-Quantum Aqueduct (Flagship Project)', description: 'Monumental mega-hydro complex securing total empire water sovereignty.', tradeoffNote: '+30% water supply, -24% costs, drought/blackout shield & +40 influence.' },

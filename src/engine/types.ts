@@ -338,6 +338,8 @@ export interface NonFinancialRequirements {
   requiredResources?: Partial<Record<ResourceType, number>>;
   requiresPowerSurplus?: boolean;
   requiresWaterAccess?: boolean;
+  requiresAdjacentWaterTile?: boolean;
+  requiresRoadAccess?: boolean;
   requiredCorpLevel?: CorporationLevel;
   minVoterApproval?: number;
   requiredInfluenceScore?: number;

@@ -2387,6 +2387,16 @@ export function migrateGameStateInPlace(state: GameState): void {
   state.cashTransfers = state.cashTransfers ?? [];
   for (const p of state.players) {
     p.ownedPlotCount = getPlayerOwnedPlotCount(state, p.id);
+    // Uzupełnij nowe węzły technologiczne w starych zapisach
+    if (!state.globalTechDefs || state.globalTechDefs.length < DEFAULT_GLOBAL_TECH_TREE.length) {
+      state.globalTechDefs = DEFAULT_GLOBAL_TECH_TREE.map((t) => ({ ...t }));
+    }
+    for (const defNode of state.globalTechDefs) {
+      if (!p.globalTech[defNode.id]) {
+        const prereqsDone = defNode.prerequisites.every((pid) => p.globalTech[pid]?.status === 'done');
+        p.globalTech[defNode.id] = { status: prereqsDone ? 'available' : 'locked', progress: 0 };
+      }
+    }
     if (!p.stockpileAllocation) {
       const hasWh = state.plots.some(
         (pl) => pl.ownerId === p.id && pl.building?.type === 'warehouse' && !pl.building.destroyedRuins

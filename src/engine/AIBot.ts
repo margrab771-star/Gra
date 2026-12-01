@@ -1503,15 +1503,24 @@ function tryBuildSingleUtilityForKind(
   if (allowSmallRenewable || isGreenScenario) elecCandidates.push('renewableFarm');
   elecCandidates.push('hydroPowerPlant');
 
+  const elecHeadroomMW = util.electricityProduced - util.electricityConsumed;
   const waterCandidates: BuildingType[] = [];
-  if (ai.corporationLevel >= 4 && ai.globalTech['mod_hydro_shield']?.status === 'done') {
+  if (
+    ai.corporationLevel >= 5 &&
+    ai.globalTech['mod_desalination']?.status === 'done' &&
+    elecHeadroomMW >= 180
+  ) {
     waterCandidates.push('desalinationPlant');
   }
-  if (ai.corporationLevel >= 2) {
+  if (
+    ai.corporationLevel >= 3 &&
+    ai.globalTech['mod_water_works']?.status === 'done' &&
+    elecHeadroomMW >= 55
+  ) {
     waterCandidates.push('waterTreatmentPlant');
   }
   if (util.sewageNet < -4 && ai.corporationLevel >= 4) waterCandidates.push('closedLoopSewagePlant');
-  if (waterPlantCount < (ai.corporationLevel >= 2 ? 2 : 3) || waterTreatCount === 0) {
+  if (waterPlantCount < (ai.corporationLevel >= 3 ? 2 : 3) || waterTreatCount === 0) {
     waterCandidates.push('waterPlant');
   }
   waterCandidates.push('bioSewagePlant');
@@ -1589,10 +1598,20 @@ function tryBuildSingleUtilityForKind(
         })
         .sort((a, b) => rankUtilityPlot(b, bType) - rankUtilityPlot(a, bType));
       for (const plot of rankedEmpty) {
-        if (!checkBuildingRequirements(ai, plot, bType, state).ok) continue;
+        if (def.requirements?.requiredGlobalTech && ai.globalTech[def.requirements.requiredGlobalTech]?.status !== 'done') {
+          break;
+        }
+        if (
+          def.requirements?.requiresAdjacentWaterTile &&
+          plot.terrain !== 'coastal' &&
+          !ROAD_DIRS.some(([dx, dy]) => ctx.plotsByCoord.get(`${plot.gridX + dx}_${plot.gridY + dy}`)?.terrain === 'water')
+        ) {
+          continue;
+        }
         if (!isRoadExemptBuilding(bType) && !hasSelfRoadAccess(ctx, plot)) {
           connectPlotWithRoadPath(ctx, plot, 0);
         }
+        if (!checkBuildingRequirements(ai, plot, bType, state).ok) continue;
         if ((isRoadExemptBuilding(bType) || hasSelfRoadAccess(ctx, plot)) && constructBuildingOnPlot(state, ai, plot, bType).ok) {
           refreshOwnedSlice(ctx, true);
           return true;
@@ -1607,6 +1626,13 @@ function tryBuildSingleUtilityForKind(
           .filter((p) => {
             if (!p.purchasable || p.ownerId !== null || p.terrain === 'water' || (p.irradiatedTicks ?? 0) > 0) return false;
             if (!def.requiredTerrain.includes(p.terrain)) return false;
+            if (
+              def.requirements?.requiresAdjacentWaterTile &&
+              p.terrain !== 'coastal' &&
+              !ROAD_DIRS.some(([dx, dy]) => ctx.plotsByCoord.get(`${p.gridX + dx}_${p.gridY + dy}`)?.terrain === 'water')
+            ) {
+              return false;
+            }
             const d = getMinOwnedDistance(ctx, p);
             if (ctx.ownedPlots.length > 0 && d > maxBuyDist) return false;
             const roadOk = hasSelfRoadAccess(ctx, p);
@@ -2051,6 +2077,9 @@ function maintainUpgradeAndResearch(ctx: AITurnContext, allowDiscretionary: bool
         if (def.id === 'ind_automation') score += 58;
         if (def.id === 'ind_mega_extraction') score += 72;
         if (def.id === 'mod_semiconductors' || def.id === 'mod_ai_erp') score += 60;
+        if (def.id === 'mod_hydro_shield') score += 30;
+        if (def.id === 'mod_water_works') score += ai.corporationLevel >= 2 ? 42 : 18;
+        if (def.id === 'mod_desalination') score += ai.corporationLevel >= 4 ? 46 : 15;
         if (def.id === 'ind_recycling') score += ai.archetype === 'eco_innovator' ? 60 : 38;
         if (def.id === 'saf_fire_prevention' || def.id === 'saf_hazmat') score += 32;
         if (def.id === 'log_maritime' || def.id === 'log_air_cargo') score += ctx.clusters.clusterCount > 1 ? 45 : 14;

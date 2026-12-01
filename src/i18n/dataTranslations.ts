@@ -231,7 +231,23 @@ const GLOBAL_TECH_EN: Record<
     description: 'Shields plants and reactors against drought shortages.',
     effects: [
       '60% drought protection · -20% water usage',
-      'Unlocks Closed-Loop Sewage Plant & Desalination / Mega-Hydro Station',
+      'Unlocks Closed-Loop Sewage Plant & unlocks Municipal Waterworks tech',
+    ],
+  },
+  mod_water_works: {
+    name: 'Municipal Waterworks & Pressure Filtration',
+    description: 'Mid-game water treatment facilities, twin filtration basins, and urban booster stations.',
+    effects: [
+      'Unlocks Water Treatment Works (Tier 2 Utility)',
+      '+15% drought mitigation for water networks',
+    ],
+  },
+  mod_desalination: {
+    name: 'Reverse-Osmosis Desalination & Mega-Hydro',
+    description: 'Late-game coastal reverse-osmosis and distillation megaplants sustaining chip fabs and reactors.',
+    effects: [
+      'Unlocks Desalination & Mega-Hydro Station (Tier 3 Utility)',
+      'Sovereign water backbone for semiconductors & nuclear grids',
     ],
   },
   mod_semiconductors: {

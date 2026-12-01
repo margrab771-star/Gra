@@ -105,7 +105,7 @@ export const GUIDE_CHAPTERS_PL: GuideChapter[] = [
         heading: 'Nieliniowe kary deficytu, Wodociągi T2/T3 i Recykling',
         points: [
           'Kary za deficyt prądu lub wody rosną gwałtownie: przy 50% pokrycia prądu lub wody fabryki pracują ledwie na ~26% mocy, a poniżej 20% stają na 0% przy pełnych wypłatach płac HR!',
-          'Rozbudowa sieci wodnej ma 3 poziomy: tania Stacja Wody (+85 m³, Etap 1) → Stacja Uzdatniania Wody (+480 m³, Etap 2 nad rzeką/w mieście) → Zakład Odsalania / Mega-Hydrostacja (+1 150 m³, Etap 4 po badaniu Retencji) zasilająca całe dzielnice high-tech.',
+          'Rozbudowa sieci wodnej ma 3 wyraźne etapy: startowa Stacja Wody (+85 m³, 16 MW, Etap 1) → średnioetapowa Stacja Uzdatniania Wody (+380 m³, 75 MW, Etap 3, wymaga technologii „Magistrale Wodne”, Szkoły Średniej, rzeki/wybrzeża i drogi) → late-game Zakład Odsalania / Mega-Hydrostacja (+900 m³, aż 220 MW, Etap 5, wymaga „Odsalania RO” po Atomie oraz wybrzeża).',
           'Elektrownie Geotermalne są odporne na pogodę, a Zakład Recyklingu (od Poziomu/Uniwersytetu) zamienia odpady w cenną Stal, Miedź, Lit i Metale Rzadkie wprost do Twojego magazynu.',
         ],
       },
@@ -403,7 +403,7 @@ export const GUIDE_CHAPTERS_EN: GuideChapter[] = [
         heading: 'Non-Linear Deficit Curves, Tier 2/3 Water & Recycling',
         points: [
           'Utility deficits compound steeply: 50% power or water coverage throttles factory production down to ~26%, and dropping below 20% halts production (0% revenue) while payroll keeps ticking.',
-          'Water supply scales cleanly across 3 tiers: starter Water Station (+85 m³) → Tier 2 Water Treatment Works (+480 m³ beside rivers/coasts/city mains) → Tier 3 Desalination / Mega-Hydro Station (+1,150 m³ unlocked by Retention & Closed Water Loops) to sustain endgame chip & nuclear hubs.',
+          'Water infrastructure progresses across 3 balanced tiers: early-game Water Station (+85 m³, 16 MW, Tier 1) → mid-game Water Treatment Works (+380 m³, 75 MW, Tier 3, unlocked via Municipal Waterworks tech beside waterfront & road) → late-game Desalination / Mega-Hydro Station (+900 m³, heavy 220 MW load, Tier 5, unlocked via RO Desalination after Nuclear Fission & coastal access).',
           'Geothermal plants shrug off weather events, while University-tier Recycling Plants turn solid waste into Steel, Copper, Lithium, and Rare Earths straight into your warehouse.',
         ],
       },

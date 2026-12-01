@@ -9,6 +9,7 @@ import {
   localizeTechNode,
 } from '../i18n/dataTranslations';
 import { getResourcePrice } from './EconomyEngine';
+import { hasRoadAccess } from './TransportSystem';
 import type {
   Building,
   GameState,
@@ -169,6 +170,50 @@ export function evaluateNonFinancialRequirements(
         : en
           ? 'Pick a coastal/riverside/city tile or build a Water Station / Treatment Works.'
           : 'Wybierz działkę nad rzeką/wybrzeżem/w mieście lub postaw Stację Wody / Stację Uzdatniania.',
+    });
+  }
+
+  if (req.requiresAdjacentWaterTile) {
+    const touchesWater = Boolean(
+      plot &&
+        (plot.terrain === 'coastal' ||
+          state.plots.some(
+            (nb) =>
+              nb.terrain === 'water' &&
+              Math.abs(nb.gridX - plot.gridX) + Math.abs(nb.gridY - plot.gridY) <= 1
+          ))
+    );
+    items.push({
+      id: 'adj_water_tile',
+      label: en
+        ? 'Direct waterfront location (coastal / adjacent river)'
+        : 'Ścisłe sąsiedztwo wody (wybrzeże lub brzeg rzeki)',
+      met: touchesWater,
+      hint: touchesWater
+        ? en
+          ? 'Waterfront intake available'
+          : 'Ujęcie brzegowe dostępne'
+        : en
+          ? 'Must be built on a coastal plot or directly beside a water tile (N/S/E/W).'
+          : 'Obiekt musi stać na wybrzeżu lub bezpośrednio stykać się (N/S/E/W) z polem wody.',
+    });
+  }
+
+  if (req.requiresRoadAccess) {
+    const roadConnected = Boolean(plot && hasRoadAccess(state, plot, player.id));
+    items.push({
+      id: 'coherent_road_access',
+      label: en
+        ? 'Connected to coherent road network'
+        : 'Podłączenie do spójnej sieci drogowej',
+      met: roadConnected,
+      hint: roadConnected
+        ? en
+          ? 'Road connection active'
+          : 'Połączenie z siecią drogową aktywne'
+        : en
+          ? 'Build a road or highway linking this tile to the City Center or HQ before constructing.'
+          : 'Najpierw połącz działkę drogą z Centrum Miasta lub HQ.',
     });
   }
 

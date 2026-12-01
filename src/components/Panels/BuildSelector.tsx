@@ -438,6 +438,8 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
                         ` · 🚰 ${(def.sewageUsage ?? 0) < 0 ? `+${Math.abs(def.sewageUsage ?? 0)}` : `-${def.sewageUsage}`} m³`}
                       {(def.wasteUsage ?? 0) !== 0 &&
                         ` · 🗑️ ${(def.wasteUsage ?? 0) < 0 ? `+${Math.abs(def.wasteUsage ?? 0)}` : `-${def.wasteUsage}`} t`}
+                      {' · 🛠️ '}
+                      {formatMoney(def.baseMaintenance)}/T
                     </span>
                   </div>
 
@@ -559,9 +561,13 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
                       {constructionEntries.length > 0 && (
                         <div className="text-slate-300 pt-0.5">
                           <span className="text-sky-400 mr-1">🧱</span>
-                          {lang === 'en'
-                            ? 'Commodity build cost: none (only cash budget & tech required)'
-                            : 'Koszt surowcowy budowy: brak (wymagany tylko budżet i technologia)'}
+                          {lang === 'en' ? 'Build materials:' : 'Materiały budowlane:'}{' '}
+                          {constructionEntries
+                            .map(
+                              ([r, q]) =>
+                                `${localizeResourceName(r as ResourceType, RESOURCE_DEFINITIONS[r as ResourceType].name, lang)} (${q})`
+                            )
+                            .join(', ')}
                         </div>
                       )}
 
