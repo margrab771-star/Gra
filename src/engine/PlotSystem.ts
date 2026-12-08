@@ -685,14 +685,37 @@ export function getPlayerOwnedPlotCount(state: GameState, playerId: string): num
   return count;
 }
 
+export const EXPANSION_MULTIPLIER_CAP = 85;
+
+/**
+ * Progresywny mnożnik ekspansji gruntowej zależny od liczby posiadanych działek (`ownedCount`):
+ * - #1 (0 posiadanych): 1.00×
+ * - #15 (14): ~3.17×
+ * - #30 (29): ~9.81×
+ * - #60 (59): ~31.41×
+ * - #100 (99): ~61.6×
+ * - #140+ (139+): łagodne dążenie do miękkiego sufitu 85×
+ */
 export function getExpansionPriceMultiplier(ownedCount: number): number {
   const n = Math.max(0, ownedCount);
-  if (n <= 24) {
-    return Number((1 + n * 0.08 + n * n * 0.000833).toFixed(4));
+  if (n <= 14) {
+    return Number((1 + n * 0.085 + n * n * 0.005).toFixed(4));
   }
-  const base24 = 1 + 24 * 0.08 + 24 * 24 * 0.000833;
-  const excess = n - 24;
-  return Number(Math.min(13.5, base24 + 3.65 * Math.log1p(excess * 0.145)).toFixed(4));
+  const b14 = 1 + 14 * 0.085 + 14 * 14 * 0.005; // 3.17
+  if (n <= 29) {
+    const u = n - 14;
+    return Number((b14 + 0.225 * u + 0.0145 * u * u).toFixed(4));
+  }
+  const b29 = b14 + 0.225 * 15 + 0.0145 * 225; // 9.8075
+  if (n <= 59) {
+    const u = n - 29;
+    return Number((b29 + 0.66 * u + 0.002 * u * u).toFixed(4));
+  }
+  const b59 = b29 + 0.66 * 30 + 0.002 * 900; // 31.4075
+  const excess = n - 59;
+  const span = EXPANSION_MULTIPLIER_CAP - b59;
+  const value = b59 + span * (1 - Math.exp(-excess / 48));
+  return Number(Math.min(EXPANSION_MULTIPLIER_CAP, value).toFixed(4));
 }
 
 export function getPlotPurchasePrice(

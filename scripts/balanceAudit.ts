@@ -31,7 +31,14 @@ import {
   computeForcedBuyoutBreakdown,
   executeInfluenceAction,
 } from '../src/engine/InfluenceSystem';
-import { getExpansionPriceMultiplier, getPlotPurchasePrice, recalculateSpatialNetwork } from '../src/engine/PlotSystem';
+import {
+  batchBuyPlotsForPlayer,
+  estimateBatchPlotsPurchaseCost,
+  getExpansionPriceMultiplier,
+  getPlotPurchasePrice,
+  recalculateSpatialNetwork,
+  surveyPlotForPlayer,
+} from '../src/engine/PlotSystem';
 import {
   buyTreasuryBondForPlayer,
   issueCorporateBondForPlayer,
@@ -200,18 +207,75 @@ assert.equal(fastCount, 0, 'Zero profit buildings may pay back in <10 ticks');
 assert.equal(slowCount, 0, 'Zero profit buildings may pay back in >90 ticks');
 console.log(`   PASS: ${profitCount} profit buildings audited (<10t: 0, >90t: 0).`);
 
-console.log('2) Auditing Plot Price Soft Cap Curve...');
+console.log('2) Auditing Plot Price Soft Cap Curve (85x ceiling) & Progressive Bulk Buy...');
 const m1 = getExpansionPriceMultiplier(0);
-const m24 = getExpansionPriceMultiplier(24);
-const m80 = getExpansionPriceMultiplier(80);
-const m150 = getExpansionPriceMultiplier(150);
+const m15 = getExpansionPriceMultiplier(14);
+const m30 = getExpansionPriceMultiplier(29);
+const m60 = getExpansionPriceMultiplier(59);
+const m100 = getExpansionPriceMultiplier(99);
+const m140 = getExpansionPriceMultiplier(139);
+const m300 = getExpansionPriceMultiplier(300);
 assert.equal(m1, 1);
-assert.ok(m24 > 3.0 && m24 <= 4.0, `Plot #25 multiplier expected ~3.4x, got ${m24}`);
-assert.ok(m80 <= 12.5, `Plot #81 multiplier expected <=12.5x, got ${m80}`);
-assert.ok(m150 <= 13.5, `Plot #151 multiplier must cap at <=13.5x, got ${m150}`);
-const sampleUrban = baseState.plots.find((p) => p.terrain === 'urban')!;
-assert.ok(getPlotPurchasePrice(sampleUrban, 150) < 2_500_000, 'Large-map urban plot price must stay well below billions');
-console.log(`   PASS: Expansion curve 1x -> #25 ${m24}x -> #81 ${m80}x -> #151 ${m150}x.`);
+assert.ok(m15 >= 3.0 && m15 <= 3.5, `Plot #15 (owned=14) multiplier expected 3.0-3.5x, got ${m15}`);
+assert.ok(m30 >= 9.0 && m30 <= 11.0, `Plot #30 (owned=29) multiplier expected 9-11x, got ${m30}`);
+assert.ok(m60 >= 28.0 && m60 <= 34.0, `Plot #60 (owned=59) multiplier expected 28-34x, got ${m60}`);
+assert.ok(m100 >= 55.0 && m100 <= 65.0, `Plot #100 (owned=99) multiplier expected 55-65x, got ${m100}`);
+assert.ok(m140 > 70.0 && m140 <= 85.0, `Plot #140 (owned=139) expected approaching 85x, got ${m140}`);
+assert.ok(m300 <= 85.0 && m300 > m140, `Plot #300 must monotonically approach <=85x cap, got ${m300}`);
+
+// Verify geological survey does not inflate plot purchase price
+const sampleDesert = baseState.plots.find((p) => p.terrain === 'desert' && p.ownerId === null && !p.building)!;
+const sampleUrbanCenter =
+  [...baseState.plots]
+    .filter((p) => p.terrain === 'urban' && p.ownerId === null && !p.building)
+    .sort((a, b) => b.price - a.price)[0] ?? baseState.plots.find((p) => p.terrain === 'urban')!;
+const priceBeforeSurvey = getPlotPurchasePrice(sampleDesert, 29);
+basePlayer.cash = 10_000_000;
+const surveyRes = surveyPlotForPlayer(baseState, basePlayer, sampleDesert);
+assert.equal(surveyRes.ok, true);
+assert.equal(getPlotPurchasePrice(sampleDesert, 29), priceBeforeSurvey, 'Geological survey must NOT increase plot price');
+
+// Print exact map prices (Desert vs City Center) + asymptotic 85x check
+const checkpoints: Array<[number, string]> = [
+  [0, '#1'],
+  [14, '#15'],
+  [29, '#30'],
+  [59, '#60'],
+  [99, '#100'],
+  [139, '#140'],
+];
+console.log(
+  `   Base tiles -> Desert=${sampleDesert.price.toLocaleString('pl-PL')} zl | City Center=${sampleUrbanCenter.price.toLocaleString('pl-PL')} zl`
+);
+for (const [ownedN, label] of checkpoints) {
+  const mult = getExpansionPriceMultiplier(ownedN);
+  const dPrice = getPlotPurchasePrice(sampleDesert, ownedN);
+  const uPrice = getPlotPurchasePrice(sampleUrbanCenter, ownedN);
+  assert.ok(uPrice < 25_000_000, `Plot ${label} city center price must never explode into billions, got ${uPrice}`);
+  console.log(
+    `   ${label.padEnd(4)} (owned=${String(ownedN).padStart(3)}) mult=${mult.toFixed(2)}x | Pustkowia=${dPrice.toLocaleString('pl-PL')} zl | Centrum=${uPrice.toLocaleString('pl-PL')} zl`
+  );
+}
+console.log(
+  `   Cap 85x ceiling  | Pustkowia=${Math.round(sampleDesert.price * 85).toLocaleString('pl-PL')} zl | Centrum=${Math.round(sampleUrbanCenter.price * 85).toLocaleString('pl-PL')} zl`
+);
+
+// Verify progressive bulk pricing (each plot pays escalating ownedCount multiplier, not flat rate)
+const bulkState = initializeSinglePlayerGame(BASE_SETTINGS, 'Bulk', 'Bulk Corp', '#38bdf8');
+const bp = bulkState.players[0];
+bp.cash = 50_000_000;
+const bulkTargets = bulkState.plots.filter((p) => p.purchasable && p.ownerId === null && p.terrain !== 'water').slice(0, 6);
+assert.equal(bulkTargets.length, 6);
+const estBulk = estimateBatchPlotsPurchaseCost(bulkState, bp, bulkTargets);
+const flatSum = bulkTargets.reduce((sum, p) => sum + getPlotPurchasePrice(p, 0), 0);
+assert.ok(estBulk.totalCost > flatSum, `Progressive bulk price (${estBulk.totalCost}) must exceed flat price (${flatSum})`);
+const actualBulk = batchBuyPlotsForPlayer(bulkState, bp, bulkTargets.map((p) => p.id));
+assert.equal(actualBulk.ok, true);
+assert.equal(actualBulk.boughtCount, 6);
+assert.equal(actualBulk.totalSpent, estBulk.totalCost, 'Actual batchBuyPlots spent must match progressive estimate identically');
+console.log(
+  `   PASS: 85x curve (${m1}x -> #15 ${m15}x -> #30 ${m30}x -> #60 ${m60}x -> #100 ${m100}x -> #140 ${m140}x -> cap ${m300}x) & progressive bulk verified.`
+);
 
 console.log('3) Auditing Science Diminishing Returns (1 vs 3 vs 5 Schools)...');
 const testSci = (schoolCount: number): number => {
