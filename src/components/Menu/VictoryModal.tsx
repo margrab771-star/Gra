@@ -17,6 +17,8 @@ import { MCoinIcon } from '../HUD/MCoinIcon';
 interface VictoryModalProps {
   gameState: GameState;
   currentPlayer: Player;
+  isMultiplayer?: boolean;
+  isHost?: boolean;
   rewardSummary?: {
     xpEarned: number;
     mCoinsEarned?: number;
@@ -37,6 +39,8 @@ type ChartMetric = 'netWorth' | 'cash' | 'incomePerTick' | 'influence' | 'approv
 export const VictoryModal: React.FC<VictoryModalProps> = ({
   gameState,
   currentPlayer,
+  isMultiplayer = false,
+  isHost = true,
   rewardSummary,
   onContinueEndless,
   onOpenLeaderboard,
@@ -549,17 +553,28 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
         )}
 
         <div className="space-y-2 pt-1">
-          <button
-            type="button"
-            onClick={onContinueEndless}
-            className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm cursor-pointer"
-          >
-            {isChallengeDone
-              ? t('vic.continueEndless')
-              : lang === 'en'
-                ? '♾️ Keep Playing in Free Mode'
-                : '♾️ Graj Dalej w Trybie Wolnym'}
-          </button>
+          {!isMultiplayer || isHost ? (
+            <button
+              type="button"
+              onClick={onContinueEndless}
+              className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm cursor-pointer"
+            >
+              {isChallengeDone
+                ? t('vic.continueEndless')
+                : lang === 'en'
+                  ? '♾️ Keep Playing in Free Mode'
+                  : '♾️ Graj Dalej w Trybie Wolnym'}
+            </button>
+          ) : (
+            <div className="w-full py-2.5 px-3 rounded-xl bg-slate-900/90 border border-sky-500/35 text-sky-200 text-xs font-semibold flex items-center justify-center gap-2">
+              <span className="animate-pulse">⏳</span>
+              <span>
+                {lang === 'en'
+                  ? 'Waiting for Host decision (you may review charts or exit to menu)...'
+                  : 'Oczekiwanie na decyzję Hosta (możesz obejrzeć statystyki lub wyjść do menu)...'}
+              </span>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"

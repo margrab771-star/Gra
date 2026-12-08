@@ -429,67 +429,67 @@ const INFLUENCE_ACTIONS_EN: Record<
     name: 'Official Bribe',
     description:
       'Discreet payment to tax and building inspectors. Builds financial leverage and shields against environmental fines briefly.',
-    estimatedEffect: '+12 fin. influence, 10 ticks protection from fines & inspections',
+    estimatedEffect: '+10 fin. influence, 8 ticks protection from fines & inspections',
   },
   lobbying: {
     name: 'Tax & Payroll Lobbying',
-    description: 'Funds think-tanks and lobbyists to secure major CIT deductions for your group.',
-    estimatedEffect: '-40% corporate CIT tax for 20 ticks, +15 financial influence',
+    description: 'Funds think-tanks and lobbyists to secure CIT tax relief for your corporate group.',
+    estimatedEffect: '-25% corporate CIT tax for 14 ticks, +12 financial influence',
   },
   buy_law: {
     name: 'Pass Deregulation Act',
     description:
       'Enacts national deregulation cutting corporate CIT rates nationwide while boosting your market standing.',
-    estimatedEffect: 'Lowers national CIT by 2 pp, +25 fin. influence, boosts market share',
+    estimatedEffect: 'Lowers national CIT by 1 pp (min 13% floor), +20 fin. influence',
   },
   forced_buyout: {
     name: 'Forced Buyout Decree',
     description:
-      'At overwhelming scale (Tier 4+), forces a rival to sell a strategic plot. Can be blocked by Counterintel / Lobby Law Firms!',
-    estimatedEffect: 'Seizes target rival plot & facility (Counterintel/Lobby Firm can block)',
+      'At overwhelming scale (Tier 4+), compels a rival to sell a strategic plot. Requires 16M base fee + 235% of market asset value (plot + building + level + techs)!',
+    estimatedEffect: 'Expropriates rival plot & facility at 235% premium (Counterintel/Law Firm can block)',
   },
   espionage: {
     name: 'Industrial Espionage',
     description:
       'Steals rival ledgers, cash reserves, investment blueprints, and covert nuclear telemetry.',
-    estimatedEffect: 'Reveals full rival finances & covert projects for 20 ticks + 15 R&D pts',
+    estimatedEffect: 'Reveals full rival finances & covert projects for 20 ticks + 10 R&D pts',
   },
   sabotage: {
     name: 'Infrastructure Sabotage',
     description: 'Strikes a key rival facility (power plant or mill), damaging gear and halting runs.',
-    estimatedEffect: 'Damages target facility (-45% condition) and halts production for 8 ticks',
+    estimatedEffect: 'Damages target facility (-40% condition) and halts production for 6 ticks',
   },
   corporate_raid: {
     name: 'Corporate Raid',
     description: 'Forcible seizure of a rival facility using private tactical teams and legal writs.',
-    estimatedEffect: 'Transfers targeted rival building and plot straight to your ownership!',
+    estimatedEffect: 'Transfers targeted rival building and plot (cost scales with target facility value)!',
   },
   coup_attempt: {
     name: 'Corporate Coup d’État',
     description: 'Extreme corporate-military operation overthrowing the cabinet in your favor.',
-    estimatedEffect: 'Immediate seizure of state control (or huge dominance surge)',
+    estimatedEffect: 'Seizes cabinet control, cuts CIT (12% min floor) & expropriates up to 2 rival assets',
   },
   church_donation: {
     name: 'Clergy Alliance & Endowment',
     description:
       'Generous grants to clergy and civic foundations cultivate conservative voter trust and ward off boycotts.',
-    estimatedEffect: '+20 Church approval, +15 social influence, +8 voter mood',
+    estimatedEffect: '+16 Church approval, +12 social influence, +6 voter mood',
   },
   media_campaign: {
     name: 'Media & PR Blitz',
     description:
       'Shapes press and broadcast coverage to champion your brand and restore corporate reputation.',
-    estimatedEffect: '+20 Media control, +18 social influence, +10 reputation, +8 voter mood',
+    estimatedEffect: '+16 Media control, +14 social influence, +8 reputation',
   },
   voter_mobilization: {
     name: 'Grassroots Voter Mobilization',
     description: 'Rallies civic groups and unions to secure lower payroll overhead and pro-business rules.',
-    estimatedEffect: 'Softens government stance (-10% payroll ZUS) and +25 social influence',
+    estimatedEffect: 'Softens government stance (-10% payroll ZUS) and +18 social influence',
   },
   organize_boycott: {
     name: 'Rival Consumer Boycott',
     description: 'Covert media agitation ignites public boycotts across a target rival’s retail assets.',
-    estimatedEffect: 'Slashes revenue of all rival assets by 35% for 12 ticks!',
+    estimatedEffect: 'Slashes revenue of all rival assets by 25% for 10 ticks!',
   },
 };
 
@@ -609,12 +609,16 @@ const SCENARIOS_EN: Record<
     rulesPl: ['0% starting modifiers', 'Full strategic freedom', 'All victory modes'],
   },
   fallen_giant: {
-    name: 'Fall of a Giant',
-    tagline: 'Inherit a 14-building indebted conglomerate and engineer a turnaround',
+    name: 'Fallen Giant',
+    tagline: 'Race rivals in live Syndicate auctions for 4 unique Monopoly Mega-Structures',
     description:
-      'You take over a connected 14-building district with roads, mines, steelworks, a $1.8M restructuring loan, and unprofitable bloat. Cut losses within 4–6 min and bid on extra auctioned assets!',
+      'The old industrial titan has collapsed — 4 colossal unbuildable Mega-Structures stand connected in the map core. Grow your treasury fast and win the live Syndicate auctions starting Tick 12!',
     recommendedPlayers: '1–8 players',
-    rulesPl: ['14 buildings + connected roads', '$1.8M restructuring debt', 'Bailiff auctions from Tick 12'],
+    rulesPl: [
+      '4 unique Mega-Structures in the map center',
+      'Won exclusively via live Syndicate auctions (Tick 12+)',
+      'Unsold assets re-list at -12% lower reserve next cycle',
+    ],
   },
   green_transition: {
     name: 'Green Transition',

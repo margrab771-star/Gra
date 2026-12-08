@@ -68,6 +68,8 @@ interface TopTickerProps {
   onRequestSpeed: (speed: GameSpeed) => void;
   onAcceptSpeedRequest: (speed: GameSpeed) => void;
   onDismissSpeedRequest: () => void;
+  onStartSpeedVote?: (speed: GameSpeed) => void;
+  onCastSpeedVote?: (voteId: string, vote: 'for' | 'against') => void;
   onInspectResource: (res: ResourcePrice) => void;
   onSaveGame: () => void;
   onOpenMenu: () => void;
@@ -105,6 +107,8 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
     onRequestSpeed,
     onAcceptSpeedRequest,
     onDismissSpeedRequest,
+    onStartSpeedVote,
+    onCastSpeedVote,
     onInspectResource,
     onSaveGame,
     onOpenMenu,
@@ -143,6 +147,17 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
       !gameState.challengeCompleted;
 
     const canControlSpeed = !isMultiplayer || isHost;
+    const eligibleHumanVotersCount = useMemo(
+      () =>
+        gameState.players.filter(
+          (p) =>
+            !p.isAI &&
+            !p.isEliminated &&
+            p.connectionStatus !== 'ai_takeover' &&
+            p.connectionStatus !== 'disconnected'
+        ).length,
+      [gameState.players]
+    );
     const corpTier = localizeCorpLevel(CORPORATION_LEVELS[currentPlayer.corporationLevel], lang);
 
     const pendingOffersCount = gameState.plotOffers.filter(
@@ -261,6 +276,22 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             {opt.value === 0 ? '⏸' : opt.label}
           </button>
         ))}
+        {isMultiplayer && eligibleHumanVotersCount > 2 && onStartSpeedVote && !gameState.speedVote && (
+          <button
+            type="button"
+            onClick={() => onStartSpeedVote(gameState.speed === 0 ? 1 : 0)}
+            className={`${
+              compact ? 'px-1 py-0.5 text-[10px]' : 'px-1.5 py-0.5 text-[11px]'
+            } rounded font-semibold bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/35 transition-colors`}
+            title={
+              lang === 'en'
+                ? 'Call a 15s majority vote (pause / 1× resume)'
+                : 'Rozpisz 15-sekundowe głosowanie większościowe (pauza / wznowienie 1×)'
+            }
+          >
+            🗳️
+          </button>
+        )}
       </div>
     );
 
@@ -878,25 +909,36 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               </div>
             </div>
 
-            {onPlaceAuctionBid && (
-              <div className="grid grid-cols-3 gap-1.5">
-                {[25_000, 100_000, 250_000].map((inc) => {
-                  const bidAmt = liveAuction.currentBid + inc;
-                  const label = `+${formatCompactMoney(inc)}`;
-                  return (
+            {onPlaceAuctionBid && (() => {
+              const step1 = Math.max(25_000, liveAuction.minIncrement || 25_000);
+              const options =
+                liveAuction.bidsCount === 0
+                  ? [
+                      { bidAmt: liveAuction.startingBid, label: formatCompactMoney(liveAuction.startingBid) },
+                      { bidAmt: liveAuction.startingBid + step1, label: `+${formatCompactMoney(step1)}` },
+                      { bidAmt: liveAuction.startingBid + step1 * 2, label: `+${formatCompactMoney(step1 * 2)}` },
+                    ]
+                  : [
+                      { bidAmt: liveAuction.currentBid + step1, label: `+${formatCompactMoney(step1)}` },
+                      { bidAmt: liveAuction.currentBid + step1 * 2, label: `+${formatCompactMoney(step1 * 2)}` },
+                      { bidAmt: liveAuction.currentBid + step1 * 4, label: `+${formatCompactMoney(step1 * 4)}` },
+                    ];
+              return (
+                <div className="grid grid-cols-3 gap-1.5">
+                  {options.map((opt) => (
                     <button
-                      key={inc}
+                      key={opt.bidAmt}
                       type="button"
-                      disabled={currentPlayer.cash < bidAmt}
-                      onClick={() => onPlaceAuctionBid(liveAuction.id, bidAmt)}
+                      disabled={currentPlayer.cash < opt.bidAmt}
+                      onClick={() => onPlaceAuctionBid(liveAuction.id, opt.bidAmt)}
                       className="py-1.5 px-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-mono font-bold text-xs transition-colors"
                     >
-                      {label}
+                      {opt.label}
                     </button>
-                  );
-                })}
-              </div>
-            )}
+                  ))}
+                </div>
+              );
+            })()}
 
             {onFocusPlot && (
               <button
@@ -1198,11 +1240,80 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 onClick={onDismissSpeedRequest}
                 className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
               >
-                {lang === 'en' ? 'Dismiss' : 'Odrzuć'}
+                {eligibleHumanVotersCount > 2
+                  ? lang === 'en'
+                    ? 'Reject → Vote'
+                    : 'Odrzuć → Głosuj'
+                  : lang === 'en'
+                    ? 'Dismiss'
+                    : 'Odrzuć'}
               </button>
             </div>
           </div>
         )}
+
+        {/* Głosowanie większościowe o zmianę tempa (aktywne przy > 2 żywych graczach) */}
+        {isMultiplayer && gameState.speedVote && (() => {
+          const vote = gameState.speedVote;
+          const totalEligible = vote.eligibleVoterIds.length;
+          const needed = Math.floor(totalEligible / 2) + 1;
+          const forCount = vote.eligibleVoterIds.filter((id) => vote.votes[id] === 'for').length;
+          const againstCount = vote.eligibleVoterIds.filter((id) => vote.votes[id] === 'against').length;
+          const myVote = vote.votes[currentPlayer.id];
+          const canVote = vote.eligibleVoterIds.includes(currentPlayer.id);
+          const speedLabel =
+            vote.requestedSpeed === 0 ? (lang === 'en' ? 'Pause' : 'Pauza') : `${vote.requestedSpeed}×`;
+          return (
+            <div className="px-3 py-1 bg-indigo-950/60 border-b border-indigo-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-indigo-100">
+                <span>
+                  {lang === 'en' ? (
+                    <>
+                      🗳️ Majority Vote ({vote.secondsRemaining}s): <strong>{vote.proposerName}</strong>{' '}
+                      proposes speed <strong>{speedLabel}</strong>
+                    </>
+                  ) : (
+                    <>
+                      🗳️ Głosowanie większościowe ({vote.secondsRemaining} s):{' '}
+                      <strong>{vote.proposerName}</strong> proponuje tempo <strong>{speedLabel}</strong>
+                    </>
+                  )}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-slate-900/80 border border-indigo-400/30 font-mono text-[11px] text-indigo-200">
+                  {lang === 'en'
+                    ? `For ${forCount}/${needed} · Against ${againstCount}`
+                    : `Za ${forCount}/${needed} · Przeciw ${againstCount}`}
+                </span>
+              </div>
+              {canVote && onCastSpeedVote && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onCastSpeedVote(vote.id, 'for')}
+                    className={`px-2 py-0.5 rounded font-semibold transition-colors ${
+                      myVote === 'for'
+                        ? 'bg-emerald-600 text-white ring-1 ring-emerald-300'
+                        : 'bg-emerald-900/70 hover:bg-emerald-700 text-emerald-100'
+                    }`}
+                  >
+                    👍 {lang === 'en' ? 'For' : 'Za'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onCastSpeedVote(vote.id, 'against')}
+                    className={`px-2 py-0.5 rounded font-semibold transition-colors ${
+                      myVote === 'against'
+                        ? 'bg-rose-600 text-white ring-1 ring-rose-300'
+                        : 'bg-rose-900/70 hover:bg-rose-700 text-rose-100'
+                    }`}
+                  >
+                    👎 {lang === 'en' ? 'Against' : 'Przeciw'}
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Kompaktowy Live Ticker bez ucinania + przycisk Pełnego Rynku */}
         <div className="px-2 py-1 flex items-center gap-1.5 bg-[#0e1420] min-w-0">

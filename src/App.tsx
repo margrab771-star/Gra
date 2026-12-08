@@ -501,6 +501,7 @@ export function App() {
         onCancelContract={actions.cancelContract}
         onBuyServiceVehicle={actions.buyServiceVehicle}
         onDemolish={actions.demolishBuilding}
+        onRebuildRuins={actions.rebuildRuins}
         onCloneBuilding={(bType) => {
           actions.setCloneBuildingType(bType);
           actions.showToast(true, t('app.cloneToast'));
@@ -611,6 +612,8 @@ export function App() {
         onRequestSpeed={actions.requestSpeedChange}
         onAcceptSpeedRequest={actions.setSpeed}
         onDismissSpeedRequest={actions.dismissSpeedRequest}
+        onStartSpeedVote={actions.startSpeedVote}
+        onCastSpeedVote={actions.castSpeedVote}
         onInspectResource={(rp) => actions.setInspectedResource(rp)}
         onSaveGame={() => {
           actions.refreshSavesMeta();
@@ -899,6 +902,8 @@ export function App() {
           onBuyStock={actions.buyWarehouseStock}
           onTradeCorporateStock={actions.tradeStock}
           onIssueBond={actions.issueBond}
+          onBuyTreasuryBond={actions.buyTreasuryBond}
+          onRedeemTreasuryBond={actions.redeemTreasuryBond}
           onGreyMarketAction={actions.greyMarketAction}
           onApplyAutoRepairTemplate={actions.applyAutoRepairTemplate}
           onTrainAllCrewsMax={actions.trainAllCrewsMax}
@@ -999,6 +1004,8 @@ export function App() {
         <VictoryModal
           gameState={gameState}
           currentPlayer={currentPlayer}
+          isMultiplayer={isMultiplayer}
+          isHost={isHost}
           rewardSummary={lastMatchRewardSummary}
           onContinueEndless={actions.continueEndlessAfterVictory}
           onOpenLeaderboard={() => {

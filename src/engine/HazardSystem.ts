@@ -7,6 +7,7 @@ import { recalculateSpatialNetwork } from './PlotSystem';
 import { computeWeightedRoadRouteWithIndex } from './TransportSystem';
 import type {
   Building,
+  BuildingType,
   EmergencyServiceKind,
   GameState,
   HazardState,
@@ -14,6 +15,19 @@ import type {
   Plot,
   ServiceDispatch,
 } from './types';
+
+export const POLICE_PROTECTED_BUILDING_TYPES: ReadonlySet<BuildingType> = new Set([
+  'jewelryWorkshop',
+  'jewelryLuxury',
+  'investmentBank',
+  'casino',
+  'resort',
+  'shoppingMall',
+]);
+
+export function isPoliceProtectedBuildingType(type: BuildingType): boolean {
+  return POLICE_PROTECTED_BUILDING_TYPES.has(type);
+}
 
 export interface SafetyCoverage {
   hasFireStation: boolean;
@@ -27,6 +41,7 @@ export interface SafetyCoverage {
   hospitalEta?: number;
   hasPolice: boolean;
   policePlotId?: string;
+  policeEta?: number;
   policePatrolRatio: number;
 }
 
@@ -139,7 +154,7 @@ function getOrBuildHazardTickIndex(state: GameState): {
   plotsById: Map<string, Plot>;
   playersById: Map<string, Player>;
 } {
-  const key = `${state.time.tick}|${state.networkRevision ?? 0}|${state.plots.length}|${state.players.length}`;
+  const key = `${state.matchId ?? ''}|${state.time.tick}|${state.networkRevision ?? 0}|${state.plots.length}|${state.players.length}`;
   if (cachedHazardIndexKey === key && cachedHazardTickIndex && cachedHazardPlotsById && cachedHazardPlayersById) {
     return {
       tickIndex: cachedHazardTickIndex,
@@ -284,6 +299,8 @@ export function getSafetyCoverageForPlot(
 
   const polRes = findBestForKind('police');
   policePlotId = polRes.plotId;
+  const policeEta = polRes.eta;
+  const hasPoliceWithinReach = Boolean(policePlotId) && (policeEta ?? 99) <= 8;
 
   return {
     hasFireStation: Boolean(fireStationPlotId),
@@ -295,8 +312,9 @@ export function getSafetyCoverageForPlot(
     hasHospital: Boolean(hospitalPlotId),
     hospitalPlotId,
     hospitalEta,
-    hasPolice: Boolean(policePlotId),
+    hasPolice: hasPoliceWithinReach,
     policePlotId,
+    policeEta,
     policePatrolRatio: totalPoliceFleet > 0 ? Math.min(1.5, totalPoliceFleet / riskyCount) : 0,
   };
 }
@@ -327,7 +345,9 @@ export function triggerHazardForBuilding(
         ? coverage?.hazmatPlotId
         : serviceKind === 'medical'
           ? coverage?.hospitalPlotId
-          : coverage?.policePlotId;
+          : coverage?.hasPolice
+            ? coverage?.policePlotId
+            : undefined;
 
   const eta =
     serviceKind === 'fire'
@@ -336,7 +356,9 @@ export function triggerHazardForBuilding(
         ? coverage?.hazmatEta
         : serviceKind === 'medical'
           ? coverage?.hospitalEta
-          : undefined;
+          : serviceKind === 'police'
+            ? coverage?.policeEta
+            : undefined;
 
   let dispatchedStatus: ServiceDispatch['status'] = 'queued';
   let dispatchEta = eta ?? 6;
@@ -491,6 +513,10 @@ export function processHazardsTick(state: GameState): void {
           owner.cash -= stolen;
           owner.lastTickCostsByCategory['Utrzymanie i Kary'] =
             (owner.lastTickCostsByCategory['Utrzymanie i Kary'] ?? 0) + stolen;
+          b.damagePercent = Math.min(99, b.damagePercent + 16);
+          if (isPoliceProtectedBuildingType(b.type)) {
+            b.activeHazard.destructionProgress = Math.min(100, (b.activeHazard.destructionProgress ?? 0) + 28);
+          }
         }
       } else if (b.activeHazard.kind === 'medical_accident') {
         if (!b.activeHazard.contained) {
@@ -499,6 +525,15 @@ export function processHazardsTick(state: GameState): void {
       }
 
       if ((b.activeHazard.destructionProgress ?? 0) >= 100) {
+        const ruinKind = b.activeHazard.kind;
+        b.ruinsCause =
+          ruinKind === 'robbery'
+            ? 'robbery'
+            : ruinKind === 'fire'
+              ? 'fire'
+              : ruinKind === 'chemical_leak' || ruinKind === 'radiation'
+                ? 'hazmat'
+                : 'disaster';
         handleBuildingDestructionInsurance(b, owner, state);
         b.destroyedRuins = true;
         b.isActive = false;
@@ -514,14 +549,44 @@ export function processHazardsTick(state: GameState): void {
         state.networkRevision = (state.networkRevision ?? 0) + 1;
         recalculateSpatialNetwork(state.plots);
 
+        const en = getCurrentLanguage() === 'en';
+        const isRobberyRuin = ruinKind === 'robbery';
         state.news = [
           {
             id: `ruins_${state.time.tick}_${b.id}`,
-            headline: `💥 Obiekt obrócił się w RUINY: ${b.name} (${owner.companyName})`,
-            brief: `Nieugaszony incydent całkowicie zniszczył konstrukcję na działce (${plot.gridX}, ${plot.gridY}). Wymagane płatne uprzątnięcie gruzu.`,
-            fullText: `Brak sprawnej interwencji Straży Pożarnej lub HAZMAT doprowadził do całkowitej destrukcji obiektu "${b.name}". Kliknij alert, aby przejść na działkę i uprzątnąć gruz.`,
-            analysis: 'Zbuduj remizy lub bazy HAZMAT oraz inwestuj w drogi i śmigłowce ratownicze.',
-            hints: ['Użyj przycisku "Uprzątnij Ruiny" w panelu działki.'],
+            headline: isRobberyRuin
+              ? en
+                ? `🚨 Facility Looted to RUINS: ${b.name} (${owner.companyName})`
+                : `🚨 Obiekt Zrabowany i Obrócony w RUINY: ${b.name} (${owner.companyName})`
+              : en
+                ? `💥 Facility Reduced to RUINS: ${b.name} (${owner.companyName})`
+                : `💥 Obiekt obrócił się w RUINY: ${b.name} (${owner.companyName})`,
+            brief: isRobberyRuin
+              ? en
+                ? `Unchecked robbery without Police protection gutted ${b.name} at (${plot.gridX}, ${plot.gridY}). Insurance 0%; full rebuild or rubble clearing required.`
+                : `Napad bez ochrony Policji całkowicie zdewastował ${b.name} na (${plot.gridX}, ${plot.gridY}). Polisa nie obowiązuje (0%); wymagana pełna odbudowa lub rozbiórka.`
+              : en
+                ? `Uncontained hazard completely destroyed the structure at (${plot.gridX}, ${plot.gridY}).`
+                : `Nieugaszony incydent całkowicie zniszczył konstrukcję na działce (${plot.gridX}, ${plot.gridY}). Wymagane płatne uprzątnięcie gruzu lub odbudowa.`,
+            fullText: isRobberyRuin
+              ? en
+                ? `Absence of an active Police Station left "${b.name}" defenseless during a major heist. Insurance paid 0% due to missing security.`
+                : `Brak posterunku Policji pozostawił "${b.name}" bez ochrony podczas napadu. Ubezpieczyciel odmówił wypłaty (0%).`
+              : en
+                ? `Lack of emergency response led to the total loss of "${b.name}".`
+                : `Brak sprawnej interwencji doprowadził do całkowitej destrukcji obiektu "${b.name}".`,
+            analysis: isRobberyRuin
+              ? en
+                ? 'Build a Police Station covering jewelry, bank, casino, resort and mall districts.'
+                : 'Zbuduj Posterunek Policji w zasięgu jubilerów, banków, kasyn, kurortów i galerii.'
+              : en
+                ? 'Build Fire/HAZMAT stations and upgrade roads or rescue choppers.'
+                : 'Zbuduj remizy lub bazy HAZMAT oraz inwestuj w drogi i śmigłowce ratownicze.',
+            hints: [
+              en
+                ? 'Use "Rebuild (100%)" or "Clear Ruins" in the building panel.'
+                : 'Użyj przycisku "Odbuduj (100%)" lub "Uprzątnij Ruiny" w panelu działki.',
+            ],
             type: 'negative' as const,
             dateLabel: formatGameDate(state.time),
             tick: state.time.tick,
@@ -567,12 +632,7 @@ export function processHazardsTick(state: GameState): void {
       b.type === 'nuclearPowerPlant' ||
       b.type === 'fusionReactor' ||
       b.type === 'batteryFactory';
-    const heistProne =
-      b.type === 'casino' ||
-      b.type === 'jewelryWorkshop' ||
-      b.type === 'jewelryLuxury' ||
-      b.type === 'investmentBank' ||
-      b.type === 'resort';
+    const heistProne = isPoliceProtectedBuildingType(b.type);
 
     const techMods = getPlayerGlobalTechModifiers(state, owner);
     const safetyReduction = Math.max(0.2, 1 - techMods.safetyBonus * 0.5);
@@ -598,10 +658,12 @@ export function processHazardsTick(state: GameState): void {
         pushHazardNews(state, plot, owner, 'fire', Boolean(coverage.fireStationPlotId));
       }
     } else if (heistProne) {
+      const coverage = getSafetyCoverageForPlot(state, owner.id, plot, tickIndex);
       const crimeFactor = 0.4 + plot.crimeScore / 60;
-      const patrolShield = Math.max(0.18, 1 - (policePatrolRatioByOwner.get(owner.id) ?? 0) * 0.58);
+      const patrolShield = coverage.hasPolice
+        ? Math.max(0.18, 1 - (policePatrolRatioByOwner.get(owner.id) ?? 0) * 0.58)
+        : 1.35;
       if (Math.random() < 0.009 * crimeFactor * patrolShield) {
-        const coverage = getSafetyCoverageForPlot(state, owner.id, plot, tickIndex);
         triggerHazardForBuilding(b, 'robbery', coverage, state, plot);
         if (owner.id === state.currentPlayerId) {
           pushHazardNews(state, plot, owner, 'robbery', coverage.hasPolice);

@@ -25,6 +25,7 @@ import {
   addPlotWarehouseStock,
   canTransportGoodsBetweenPlots,
   computeNetworkClusters,
+  consumePlayerWarehouseStockAny,
   consumePlotWarehouseStock,
   consumeReachableWarehouseStock,
   evaluatePlotLogisticsMode,
@@ -77,12 +78,40 @@ function getPlotLocationStockUsed(player: Player, plotId: string): number {
   return sum;
 }
 
+export const BASE_CENTRAL_STORAGE_CAPACITY = 500;
+
+export function getPlayerTotalStockUsed(player: Player): number {
+  let total = 0;
+  for (const [k, v] of Object.entries(player.warehouseStockpile ?? {})) {
+    if (k === 'electricity' || k === 'water') continue;
+    if ((v ?? 0) > 0) total += v ?? 0;
+  }
+  return Number(total.toFixed(1));
+}
+
+export function getPlayerTotalStockCapacity(state: GameState, player: Player): number {
+  let extra = 0;
+  for (let i = 0; i < state.plots.length; i++) {
+    const p = state.plots[i];
+    if (
+      p.ownerId !== player.id ||
+      !p.building ||
+      p.building.destroyedRuins ||
+      (p.building.type !== 'warehouse' && p.building.type !== 'coldStorage')
+    ) {
+      continue;
+    }
+    extra += Math.max(1, p.building.storageCapacity || 600);
+  }
+  return BASE_CENTRAL_STORAGE_CAPACITY + extra;
+}
+
 export function getPlayerWarehouseCapacitySummary(
   state: GameState,
   player: Player
 ): PlayerWarehouseSummary {
   const warehouses: WarehousePlotSummary[] = [];
-  let totalCapacity = 0;
+  let builtCapacity = 0;
   let totalUsed = 0;
 
   for (let i = 0; i < state.plots.length; i++) {
@@ -91,13 +120,13 @@ export function getPlayerWarehouseCapacitySummary(
       p.ownerId !== player.id ||
       !p.building ||
       p.building.destroyedRuins ||
-      p.building.type !== 'warehouse'
+      (p.building.type !== 'warehouse' && p.building.type !== 'coldStorage')
     ) {
       continue;
     }
     const used = getPlotLocationStockUsed(player, p.id);
     const capacity = Math.max(1, p.building.storageCapacity || 600);
-    totalCapacity += capacity;
+    builtCapacity += capacity;
     totalUsed += used;
     warehouses.push({
       plot: p,
@@ -107,17 +136,13 @@ export function getPlayerWarehouseCapacitySummary(
     });
   }
 
-  let totalStockpileUsed = 0;
-  for (const [k, v] of Object.entries(player.warehouseStockpile ?? {})) {
-    if (k === 'electricity' || k === 'water') continue;
-    if ((v ?? 0) > 0) totalStockpileUsed += v ?? 0;
-  }
+  const totalStockpileUsed = getPlayerTotalStockUsed(player);
 
   return {
     warehouses,
-    totalCapacity,
+    totalCapacity: BASE_CENTRAL_STORAGE_CAPACITY + builtCapacity,
     totalUsed: Number(totalUsed.toFixed(1)),
-    totalStockpileUsed: Number(totalStockpileUsed.toFixed(1)),
+    totalStockpileUsed,
   };
 }
 
@@ -358,7 +383,7 @@ export function createScenarioPrebuiltBuilding(
     category: def.category,
     icon: def.icon,
     level: opts?.level ?? 1,
-    visualTier: buildingType === 'corporateHQ' ? 1 : 0,
+    visualTier: buildingType.startsWith('giant') ? 4 : buildingType === 'corporateHQ' ? 1 : 0,
     upgradeFlashTicks: 0,
     condition,
     damagePercent,
@@ -452,6 +477,14 @@ export function checkBuildingRequirements(
   const def = BUILDING_DEFINITIONS[buildingType];
   if (!def) return { ok: false, reason: en ? 'Unknown structure type.' : 'Nieznany typ struktury.' };
   const bName = en ? BUILDINGS_EN[buildingType]?.name ?? def.name : def.name;
+  if (def.hiddenFromBuildMenu) {
+    return {
+      ok: false,
+      reason: en
+        ? `"${bName}" is a unique Fallen Giant Mega-Structure acquired exclusively via Syndicate auctions.`
+        : `Obiekt "${bName}" jest unikatową Mega-Strukturą Upadłego Giganta zdobywaną wyłącznie na aukcjach Syndykatu.`,
+    };
+  }
   if (!isBuildingAllowedInScenario(buildingType, state.settings.scenarioId)) {
     return {
       ok: false,
@@ -650,10 +683,7 @@ export function constructBuildingOnPlot(
   for (const [resKey, qty] of Object.entries(def.buildConstructionInputs)) {
     const res = resKey as ResourceType;
     if (!qty) continue;
-    const stock = player.warehouseStockpile[res] ?? 0;
-    if (stock > 0) {
-      player.warehouseStockpile[res] = Math.max(0, stock - qty);
-    }
+    consumePlayerWarehouseStockAny(player, res, qty);
   }
 
   player.cash -= totalCost;
@@ -982,6 +1012,31 @@ export function handleBuildingDestructionInsurance(
   state: GameState
 ): number {
   if (!building.insured || !player || player.isEliminated) return 0;
+  if (building.ruinsCause === 'robbery') {
+    const en = getCurrentLanguage() === 'en';
+    state.news = [
+      {
+        id: `ins_deny_${state.time.tick}_${building.id}`,
+        headline: en
+          ? `⚠️ Insurance Claim Denied: ${building.name}`
+          : `⚠️ Odmowa Wypłaty Polisy: ${building.name}`,
+        brief: en
+          ? '0% payout — high-value facility was destroyed in a robbery without active Police protection.'
+          : '0% wypłaty — obiekt luksusowy/finansowy został obrabowany i zniszczony bez czynnej ochrony Policji.',
+        fullText: en
+          ? 'Corporate insurance excludes robbery destruction when no Police Station protects the precinct.'
+          : 'Polisa wyklucza wypłatę odszkodowania za rabunek i zniszczenie obiektu pozbawionego posterunku Policji.',
+        analysis: en ? 'Build a Police Station to protect high-risk venues.' : 'Zbuduj Posterunek Policji, aby chronić luksusowe obiekty.',
+        hints: [],
+        type: 'negative' as const,
+        dateLabel: formatGameDate(state.time),
+        tick: state.time.tick,
+        read: false,
+      },
+      ...state.news,
+    ].slice(0, 40);
+    return 0;
+  }
   const def = BUILDING_DEFINITIONS[building.type];
   const payout = Math.round(def.baseCost * 0.65);
   player.cash += payout;
@@ -1009,6 +1064,62 @@ export function getRepairCost(building: Building): number {
   const def = BUILDING_DEFINITIONS[building.type];
   const dmg = Math.max(0, building.damagePercent);
   return Math.max(1_500, Math.round(def.baseCost * 0.14 * (dmg / 100)));
+}
+
+export function getRebuildRuinsCost(
+  building: Building,
+  state: GameState,
+  player: Player
+): number {
+  const baseBuildCost = getBuildingConstructionCost(building.type, state, player);
+  const levelScale = 1 + Math.max(0, (building.level || 1) - 1) * 0.25;
+  return Math.max(baseBuildCost, Math.round(baseBuildCost * levelScale));
+}
+
+export function rebuildBuildingFromRuins(
+  state: GameState,
+  player: Player,
+  plot: Plot
+): { ok: boolean; error?: string; cost?: number } {
+  const en = getCurrentLanguage() === 'en';
+  const b = plot.building;
+  if (!b || plot.ownerId !== player.id) {
+    return { ok: false, error: en ? 'Building not found.' : 'Nie znaleziono budynku.' };
+  }
+  if (!b.destroyedRuins) {
+    return {
+      ok: false,
+      error: en ? 'This building is not in ruins.' : 'Ten obiekt nie jest w stanie ruiny.',
+    };
+  }
+  const cost = getRebuildRuinsCost(b, state, player);
+  if (player.cash < cost) {
+    return {
+      ok: false,
+      error: en
+        ? `Insufficient cash to rebuild (${formatMoney(cost)} required).`
+        : `Niewystarczająca gotówka na odbudowę (wymagane ${formatMoney(cost)}).`,
+    };
+  }
+  const def = BUILDING_DEFINITIONS[b.type];
+  player.cash -= cost;
+  b.destroyedRuins = false;
+  b.ruinsCause = undefined;
+  b.isActive = true;
+  b.damagePercent = 0;
+  b.condition = 100;
+  b.efficiency = 70;
+  b.workers = Math.max(1, Math.round(def.maxWorkers * 0.65));
+  b.activeHazard = null;
+  b.status.onFire = false;
+  b.status.hazmatIncident = false;
+  b.status.robberyActive = false;
+  b.status.breakdown = false;
+  state.networkRevision = (state.networkRevision ?? 0) + 1;
+  refreshBuildingsRoadStatus(state);
+  recalculateSpatialNetwork(state.plots);
+  recalculateSynergiesAndPassengerDemand(state);
+  return { ok: true, cost };
 }
 
 export function repairBuilding(
@@ -1439,6 +1550,7 @@ export function processBuildingTick(
           (p.building.type === 'waterPlant' ||
             p.building.type === 'waterTreatmentPlant' ||
             p.building.type === 'desalinationPlant' ||
+            p.building.type === 'giantUtilityCore' ||
             p.building.type === 'bioSewagePlant' ||
             p.building.type === 'closedLoopSewagePlant')
       ));
@@ -1644,7 +1756,7 @@ export function processBuildingTick(
     archetypeProdMult *= 1.22;
   }
 
-  const boycottFactor = building.boycottedTicks > 0 ? 0.65 : 1.0;
+  const boycottFactor = building.boycottedTicks > 0 ? 0.75 : 1.0;
   const disasterPlotFactor = (plot.disasterDamagedTicks ?? 0) > 0 ? 0.78 : 1.0;
 
   const techStackBonus = bMods.productionBonus + categoryBonus + entMods.profitBonus;
@@ -1774,14 +1886,6 @@ export function processBuildingTick(
         }
       }
     }
-    if (remainingNeed > 0.001 && (!player.stockLocations || Object.keys(player.stockLocations).length === 0)) {
-      const ownedStock = player.warehouseStockpile[res] ?? 0;
-      const fromStock = Math.min(ownedStock, remainingNeed);
-      if (fromStock > 0) {
-        player.warehouseStockpile[res] = ownedStock - fromStock;
-        remainingNeed -= fromStock;
-      }
-    }
     if (remainingNeed > 0.001) {
       if (isMpClosedEconomy || !hasExternalMarketAccess(state, plot, player.id)) {
         // Gospodarka zamknięta MP lub działka bez dostępu do rynku: brak zakupów spot z powietrza!
@@ -1874,7 +1978,7 @@ export function processBuildingTick(
       whPlot.ownerId === player.id &&
       whPlot.building &&
       !whPlot.building.destroyedRuins &&
-      whPlot.building.type === 'warehouse' &&
+      (whPlot.building.type === 'warehouse' || whPlot.building.type === 'coldStorage') &&
       (() => {
         const route = canTransportGoodsBetweenPlots(state, plot, whPlot, player.id);
         return route.reachable && route.mode !== 'blocked';
@@ -1934,51 +2038,32 @@ export function processBuildingTick(
       continue;
     }
 
-    if (building.stockpileOutput) {
-      const currentStorageTotal = Object.values(building.storage).reduce((a, b) => a + (b ?? 0), 0);
-      if (currentStorageTotal + produced <= building.storageCapacity) {
-        building.storage[res] = (building.storage[res] ?? 0) + produced;
-        building.status.storageFull = false;
+    const isPhysicalTradeable =
+      res !== 'electricity' && res !== 'water' && RESOURCE_DEFINITIONS[res]?.tradeable !== false;
+
+    if (building.stockpileOutput && isPhysicalTradeable) {
+      const centralCap = getPlayerTotalStockCapacity(state, player);
+      const centralUsed = getPlayerTotalStockUsed(player);
+      const centralFree = Math.max(0, centralCap - centralUsed);
+      const toStore = Number(Math.min(produced, centralFree).toFixed(2));
+      if (toStore > 0.001) {
+        const storedInWh = deliverToReachableWarehouses(res, toStore);
+        const remToCentral = Math.max(0, Number((toStore - storedInWh).toFixed(2)));
+        if (remToCentral > 0.001) {
+          addPlotWarehouseStock(player, plot.id, res, remToCentral);
+        }
+        building.status.storageFull = toStore < produced - 0.001;
         utilitySnapshot?.producedLots?.push({
           resource: res,
           plotId: plot.id,
           playerId: player.id,
-          qty: produced,
+          qty: toStore,
           unitPrice: 0,
           storedInWarehouse: true,
           revCat,
         });
       } else {
-        const overflowStored = deliverToReachableWarehouses(res, produced);
-        if (overflowStored > 0.001) {
-          building.status.storageFull = false;
-          utilitySnapshot?.producedLots?.push({
-            resource: res,
-            plotId: plot.id,
-            playerId: player.id,
-            qty: overflowStored,
-            unitPrice: 0,
-            storedInWarehouse: true,
-            revCat,
-          });
-        }
-        const marketRemainder = Math.max(0, Number((produced - overflowStored).toFixed(2)));
-        if (marketRemainder > 0.001) {
-          building.status.storageFull = true;
-          const utilScale = res === 'electricity' ? 0.32 : res === 'water' ? 0.36 : 1.0;
-          const unitPrice =
-            getResourcePrice(state, res) * (1 + entMods.sellPriceBonus + bMods.tariffBonus) * 0.85 * utilScale;
-          grossRevenue += marketRemainder * unitPrice;
-          utilitySnapshot?.producedLots?.push({
-            resource: res,
-            plotId: plot.id,
-            playerId: player.id,
-            qty: marketRemainder,
-            unitPrice,
-            storedInWarehouse: false,
-            revCat,
-          });
-        }
+        building.status.storageFull = true;
       }
     } else {
       building.status.storageFull = false;
@@ -2044,7 +2129,31 @@ export function processBuildingTick(
   }
   building.productionPerTick = productionPerTick;
 
-  // 8. Punkty badań (zrebalansowane pod realne placówki + Kampus Innowacji), nastroje i wpływy
+  // 8. Punkty badań i wpływów z mechaniką malejących przychodów (100% / 45% / 22% / 10% / 6%)
+  const getSameTypeDiminishingFactor = (): number => {
+    let priorActive = 0;
+    for (let idx = 0; idx < state.plots.length; idx++) {
+      const p = state.plots[idx];
+      if (p.id === plot.id) break;
+      if (
+        p.ownerId === player.id &&
+        p.building &&
+        p.building.type === building.type &&
+        p.building.isActive &&
+        !p.building.destroyedRuins &&
+        hasRoadAccess(state, p, player.id)
+      ) {
+        priorActive++;
+      }
+    }
+    if (priorActive === 0) return 1.0;
+    if (priorActive === 1) return 0.45;
+    if (priorActive === 2) return 0.22;
+    if (priorActive === 3) return 0.1;
+    return 0.06;
+  };
+  const dimFactor = getSameTypeDiminishingFactor();
+
   if (
     roadAccessOk &&
     (building.category === 'education' ||
@@ -2055,23 +2164,26 @@ export function processBuildingTick(
   ) {
     const baseRP =
       building.type === 'highSchool'
-        ? 2.2
+        ? 1.1
         : building.type === 'university'
-          ? 6.5
+          ? 2.8
           : building.type === 'rdLab'
-            ? 9.5
+            ? 4.2
             : building.type === 'dataCenter'
-              ? 7.2
-              : building.type === 'spaceCenter'
-                ? 4.0
-                : building.type === 'biotechLab'
-                  ? 3.0
-                  : 1.8;
+              ? 3.2
+              : building.type === 'giantResearchSpire'
+                ? 6.5
+                : building.type === 'spaceCenter'
+                  ? 2.2
+                  : building.type === 'biotechLab'
+                    ? 1.8
+                    : 1.0;
     const grantMult = state.activeEvents.some((e) => e.effects.some((ef) => ef.kind === 'researchBoost'))
-      ? 1.5
+      ? 1.4
       : 1;
     player.researchPoints +=
       baseRP *
+      dimFactor *
       (1 + bMods.researchBonus + synergyRes.researchClusterBonus) *
       archMods.researchSpeedMult *
       Math.min(1.5, rawEfficiency) *
@@ -2079,15 +2191,15 @@ export function processBuildingTick(
   }
 
   if (roadAccessOk && ((building.category === 'attractions' && building.type !== 'casino') || building.type === 'biotechLab' || building.type === 'verticalFarm')) {
-    state.voterMood = Math.min(100, state.voterMood + 0.18);
-    player.reputation = Math.min(100, player.reputation + 0.15);
+    state.voterMood = Math.min(100, state.voterMood + 0.18 * dimFactor);
+    player.reputation = Math.min(100, player.reputation + 0.15 * dimFactor);
   }
   if (roadAccessOk && building.type === 'wasteIncinerator' && archMods.incineratorApprovalPenalty > 0) {
     player.influence.voterApproval = Math.max(0, player.influence.voterApproval - archMods.incineratorApprovalPenalty);
   }
   if (roadAccessOk && building.type === 'hospital') {
-    state.voterMood = Math.min(100, state.voterMood + 0.22);
-    player.reputation = Math.min(100, player.reputation + 0.2);
+    state.voterMood = Math.min(100, state.voterMood + 0.22 * dimFactor);
+    player.reputation = Math.min(100, player.reputation + 0.2 * dimFactor);
   }
   if (roadAccessOk && building.type === 'casino') {
     player.influence.churchSupport = Math.max(0, player.influence.churchSupport - 0.35);
@@ -2106,38 +2218,43 @@ export function processBuildingTick(
     }
   }
   if (building.type === 'corporateHQ') {
-    // Drastycznie spowolnione pasywne punkty z centrali — wymagane są prawdziwe szkoły/uczelnie/Data Center!
-    player.researchPoints += 0.45 * archMods.researchSpeedMult;
-    player.influence.financial += 0.35;
+    player.researchPoints += 0.25 * archMods.researchSpeedMult;
+    player.influence.financial += 0.2;
   }
   if (roadAccessOk && (building.type === 'jewelryWorkshop' || building.type === 'jewelryLuxury')) {
-    player.reputation = Math.min(100, player.reputation + (building.type === 'jewelryLuxury' ? 0.25 : 0.12));
+    player.reputation = Math.min(100, player.reputation + (building.type === 'jewelryLuxury' ? 0.25 : 0.12) * dimFactor);
   }
   if (roadAccessOk && building.type === 'season1DominionSpire') {
     player.reputation = Math.min(100, player.reputation + 0.16);
-    player.influence.financial += 0.25;
-    player.influence.social += 0.22;
+    player.influence.financial += 0.2;
+    player.influence.social += 0.18;
   }
   if (roadAccessOk && building.type === 'coldStorage') {
     state.voterMood = Math.min(100, state.voterMood + 0.1);
   }
-  if (roadAccessOk && (building.type === 'lobbyOffice' || building.type === 'investmentBank')) {
-    player.influence.financial += 0.65 * Math.min(1.5, rawEfficiency);
+  if (
+    roadAccessOk &&
+    (building.type === 'lobbyOffice' ||
+      building.type === 'investmentBank' ||
+      building.type === 'giantConglomerateVault')
+  ) {
+    const finMult = building.type === 'giantConglomerateVault' ? 2.0 : 1.0;
+    player.influence.financial += 0.45 * finMult * dimFactor * Math.min(1.5, rawEfficiency);
   }
   if (roadAccessOk && building.type === 'mediaAgency') {
-    player.influence.mediaControl = Math.min(100, player.influence.mediaControl + 0.55);
-    player.influence.social += 0.5;
-    player.influence.voterApproval = Math.min(100, player.influence.voterApproval + 0.15);
+    player.influence.mediaControl = Math.min(100, player.influence.mediaControl + 0.4 * dimFactor);
+    player.influence.social += 0.38 * dimFactor;
+    player.influence.voterApproval = Math.min(100, player.influence.voterApproval + 0.15 * dimFactor);
   }
   if (roadAccessOk && building.type === 'churchFoundation') {
-    player.influence.churchSupport = Math.min(100, player.influence.churchSupport + 0.6);
-    player.influence.social += 0.55;
-    state.voterMood = Math.min(100, state.voterMood + 0.25);
+    player.influence.churchSupport = Math.min(100, player.influence.churchSupport + 0.45 * dimFactor);
+    player.influence.social += 0.42 * dimFactor;
+    state.voterMood = Math.min(100, state.voterMood + 0.2 * dimFactor);
   }
   if (roadAccessOk && (building.type === 'weaponsComplex' || building.type === 'intelligenceCenter' || building.type === 'militaryBase')) {
-    const milMult = building.type === 'militaryBase' ? 1.65 : 1.0;
-    player.influence.military += 0.65 * milMult * Math.min(1.5, rawEfficiency);
-    player.militaryPower = Math.min(350, player.militaryPower + 0.6 * milMult);
+    const milMult = building.type === 'militaryBase' ? 1.45 : 0.9;
+    player.influence.military += 0.45 * milMult * dimFactor * Math.min(1.5, rawEfficiency);
+    player.militaryPower = Math.min(350, player.militaryPower + 0.6 * milMult * dimFactor);
     if (building.type === 'militaryBase') {
       state.voterMood = Math.max(-100, state.voterMood - 0.08);
     }

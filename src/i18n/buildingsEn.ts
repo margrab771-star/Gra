@@ -675,6 +675,58 @@ export const BUILDINGS_EN: Record<BuildingType, BuildingTextEn> = {
       'Displays live defense perimeter dome when selected on the map',
     ],
   },
+  giantFoundry: {
+    name: 'Fallen Giant Mega-Foundry',
+    shortName: 'Giant Foundry',
+    description:
+      'Colossal multi-furnace metallurgical & prefabrication complex surviving from the fallen monopoly. Available exclusively via Syndicate live auctions.',
+    strategyHint:
+      'High coal, iron ore, and copper draw compensated by massive Steel & Prefabs output and industrial contract power.',
+    specialEffects: [
+      'Exclusive Fallen Giant Mega-Structure (Auction only — cannot be built manually)',
+      'Produces 36t Steel + 18t Prefabs per tick',
+      'Elevated maintenance — keep inputs fed via mines or B2B contracts!',
+    ],
+  },
+  giantUtilityCore: {
+    name: 'Fallen Giant Grid & Hydro Core',
+    shortName: 'Giant Hydro-Grid',
+    description:
+      'Integrated cogeneration, closed-loop desalination, and municipal treatment titan built by the Fallen Giant. Solves regional power, water & sanitation at once.',
+    strategyHint:
+      'Acquiring this Syndicate core instantly powers and irrigates an entire empire cluster.',
+    specialEffects: [
+      'Exclusive Fallen Giant Mega-Structure (Auction only)',
+      'Generates +420 MW Power, +480 m³ Water, -220 Sewage & -120 Waste capacity',
+      'Exports surplus electricity & water onto the national market',
+    ],
+  },
+  giantConglomerateVault: {
+    name: 'Fallen Giant Sovereign Vault',
+    shortName: 'Giant Vault',
+    description:
+      'Monumental basalt-and-gold reserve skyscraper housing clearinghouses and sovereign vaults of the defunct monopoly.',
+    strategyHint:
+      'Pure cashflow juggernaut — generates massive banking fees and steady Financial Influence every tick.',
+    specialEffects: [
+      'Exclusive Fallen Giant Mega-Structure (Auction only)',
+      'Huge sovereign clearinghouse cashflow (~115k/tick base revenue)',
+      '+0.9 Financial Influence per tick',
+    ],
+  },
+  giantResearchSpire: {
+    name: 'Fallen Giant Research Spire',
+    shortName: 'Giant Spire',
+    description:
+      'Ultra-modern monolithic R&D and orbital telemetry needle seized by Syndicate liquidators. Turbocharges tech discovery.',
+    strategyHint:
+      'Combines massive R&D research output (+6.5 pts/tick base) with high-value commercial licensing revenue.',
+    specialEffects: [
+      'Exclusive Fallen Giant Mega-Structure (Auction only)',
+      '+6.5 Base Research Points / tick + high licensing revenue',
+      'Grants strong Tech Tree momentum across late-game tiers',
+    ],
+  },
 };
 
 const MINING_CLEAN_FILTER_EN: Record<string, string> = {
@@ -1915,6 +1967,30 @@ const EXPLICIT_NODES_EN: Record<string, NodeTextEn> = {
   amshield_t3: { name: 'Quantum Trajectory Prediction', description: 'AI interception fire-control calculates optimal kinetic impact vectors.', tradeoffNote: '+15% sabotage defense & -20% wear rate.' },
   amshield_t4: { name: 'Automated Interceptor Magazines', description: 'Self-reloading turrets shrink continuous shift personnel.', tradeoffNote: '-28% required staff.' },
   amshield_flagship: { name: 'Aegis Laser Defense Dome (Flagship Project)', description: 'Apex metropolitan air-defense canopy built for sustained missile exchange.', tradeoffNote: '+25% sabotage shield, grid backup & +30 influence.' },
+
+  gf_t1: { name: 'Preheated Oxygen Lances', description: 'Accelerates twin-furnace molten steel refining yields.', tradeoffNote: '+14% production output.' },
+  gf_t2: { name: 'Blast-Furnace Heat Recovery', description: 'Reclaims furnace heat to lower power and cooling water draw.', tradeoffNote: '-20% electricity and water usage.' },
+  gf_t3: { name: 'Electrostatic Dust Scrubbers', description: 'Heavy industrial filtration shielding nearby city blocks from smog.', tradeoffNote: '-4 pollution & clean filter protection.' },
+  gf_t4: { name: 'Robotic Rolling Mill Lines', description: 'Autonomous steel rolling trims staffing and mechanical wear.', tradeoffNote: '-25% staffing & -18% maintenance cost.' },
+  gf_flagship: { name: 'Titanium Megacombine Retrofit (Flagship Project)', description: 'Flagship modernization of the Fallen Giant steel combine.', tradeoffNote: '+26% output, -20% costs & +30 financial influence.' },
+
+  guc_t1: { name: 'High-Efficiency Cogeneration Turbines', description: 'Extracts extra power and desalinated water per fuel burn.', tradeoffNote: '+14% utility production.' },
+  guc_t2: { name: 'Multi-Stage RO Cascades', description: 'Stabilizes municipal industrial water delivery during severe droughts.', tradeoffNote: '+15% tariff yield & full drought shield.' },
+  guc_t3: { name: 'Autonomous Blackout Isolators', description: 'Buffers central utility transformers against grid surges and storms.', tradeoffNote: 'Blackout immunity & -18% maintenance.' },
+  guc_t4: { name: 'Central SCADA Dispatch Grid', description: 'Automated grid monitoring trims crew headcount and component wear.', tradeoffNote: '-28% staffing & -20% structural wear.' },
+  guc_flagship: { name: 'Crystal Sovereign Hydro-Grid (Flagship Project)', description: 'Complete regional utility backbone securing power & water independence.', tradeoffNote: '+26% output, -22% costs, blackout & drought shields.' },
+
+  gcv_t1: { name: 'High-Frequency Clearing Engine', description: 'Accelerates institutional clearinghouse settlements across your conglomerate.', tradeoffNote: '+14% financial fee revenue.' },
+  gcv_t2: { name: 'Quantum Vault Cryptography', description: 'Hardens central ledgers against industrial espionage and buyouts.', tradeoffNote: '+22% sabotage shield & -15% upkeep.' },
+  gcv_t3: { name: 'Closed-Loop Server Chilling', description: 'Slashes auxiliary electrical and water cooling demands.', tradeoffNote: '-22% power & -20% water usage.' },
+  gcv_t4: { name: 'Sovereign Wealth Syndicate Desk', description: 'Attracts institutional sovereign liquidity and lobbying clout.', tradeoffNote: '+20% revenue & +25 influence.' },
+  gcv_flagship: { name: 'Imperial Reserve Bank Hub (Flagship Project)', description: 'Flagship upgrade transforming the Sovereign Vault into an unmatched money engine.', tradeoffNote: '+28% revenue, +35 influence & hostile takeover shield.' },
+
+  grs_t1: { name: 'Cluster Supercomputer Array', description: 'Accelerates R&D simulation runs across every tech discipline.', tradeoffNote: '+15% R&D research points.' },
+  grs_t2: { name: 'Global Patent Licensing Desk', description: 'Monetizes breakthrough discoveries through high-margin commercial royalties.', tradeoffNote: '+15% licensing revenue.' },
+  grs_t3: { name: 'ISO Cleanroom Recirculation', description: 'Lowers energy draw and delicate instrumentation upkeep costs.', tradeoffNote: '-20% power & -18% maintenance.' },
+  grs_t4: { name: 'Autonomous AI Lab Telemetry', description: 'Reduces manual lab staffing while accelerating R&D throughput.', tradeoffNote: '-25% staffing & +18% R&D speed.' },
+  grs_flagship: { name: 'Singularity Research Academy (Flagship Project)', description: 'Monumental scientific spire cementing permanent technological hegemony.', tradeoffNote: '+28% R&D speed, +24% revenue & +30 influence.' },
 };
 
 const MONUMENT_SUFFIX_MAP: Record<string, NodeTextEn> = {

@@ -2853,24 +2853,34 @@ function handleDiplomacyMarketAndFinance(ctx: AITurnContext): void {
   const auc = state.liveAuction;
   if (
     profile.allowsAuctions &&
-    revGenCount >= 3 &&
+    revGenCount >= 2 &&
     auc &&
     auc.status === 'active' &&
     auc.highestBidderId !== ai.id &&
     auc.secondsRemaining <= 25
   ) {
     const aucPlot = ctx.plotsById.get(auc.plotId);
+    const isGiantMega = Boolean(aucPlot?.building?.type.startsWith('giant'));
     if (
       aucPlot &&
       aucPlot.building &&
       !aucPlot.building.destroyedRuins &&
-      !isUtilityBuilding(aucPlot.building.type) &&
-      hasSelfRoadAccess(ctx, aucPlot)
+      (isGiantMega || (!isUtilityBuilding(aucPlot.building.type) && hasSelfRoadAccess(ctx, aucPlot)))
     ) {
-      const estValue = aucPlot.price + BUILDING_DEFINITIONS[aucPlot.building.type].baseCost * 0.92;
-      const wtpMult = profile.tier >= 4 ? 1.18 : profile.tier === 3 ? 1.02 : 0.85;
-      const nextBid = auc.currentBid + auc.minIncrement;
-      if (nextBid <= estValue * wtpMult && ai.cash - nextBid >= ctx.cashReserve) {
+      const bDef = BUILDING_DEFINITIONS[aucPlot.building.type];
+      const estValue = aucPlot.price + bDef.baseCost * (isGiantMega ? 1.25 : 0.92);
+      const wtpMult = isGiantMega
+        ? profile.tier >= 3
+          ? 1.28
+          : 1.08
+        : profile.tier >= 4
+          ? 1.18
+          : profile.tier === 3
+            ? 1.02
+            : 0.85;
+      const nextBid = auc.bidsCount === 0 ? auc.startingBid : auc.currentBid + auc.minIncrement;
+      const minKeep = isGiantMega ? Math.min(ctx.cashReserve, 220_000) : ctx.cashReserve;
+      if (nextBid <= estValue * wtpMult && ai.cash - nextBid >= minKeep) {
         placeLiveAuctionBid(state, ai, auc.id, nextBid);
       }
     }

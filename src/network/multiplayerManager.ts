@@ -109,6 +109,7 @@ export type NetworkMessage =
       startedAt: number;
     }
   | { kind: 'GAME_OVER'; victoryState: GameOverVictoryPayload }
+  | { kind: 'MP_CONTINUE_GAME'; continuedAt: number }
   | { kind: 'STATE_SYNC'; state: GameState }
   | { kind: 'STATE_DELTA'; delta: GameStateDelta }
   | {
@@ -131,7 +132,7 @@ const RELAY_CONNECTION_TIMEOUT_MS = 10_000;
 const SUPABASE_JOIN_TIMEOUT_MS = 8_500;
 const SUPABASE_HOST_PROBE_MS = 2_400;
 const FORCE_TURN_RELAY_STORAGE_KEY = 'market_dominion_force_turn_relay';
-const TRANSPORT_MODE_STORAGE_KEY = 'market_dominion_transport_mode_v1';
+const TRANSPORT_MODE_STORAGE_KEY = 'market_dominion_transport_mode_v2';
 
 export type NetworkTransportMode = 'supabase' | 'peerjs';
 // 1000 ms między tickami STATE_SYNC – nie zatykamy wolnych łączy TURN/komórkowych
@@ -185,19 +186,16 @@ export function setForceTurnRelay(enabled: boolean): void {
 }
 
 export function getPreferredTransportMode(): NetworkTransportMode {
-  if (!isSupabaseRealtimeConfigured()) {
-    return 'peerjs';
-  }
   try {
     if (typeof localStorage !== 'undefined') {
       const saved = localStorage.getItem(TRANSPORT_MODE_STORAGE_KEY);
+      if (saved === 'supabase' && isSupabaseRealtimeConfigured()) return 'supabase';
       if (saved === 'peerjs') return 'peerjs';
-      if (saved === 'supabase') return 'supabase';
     }
   } catch {
     // Ignoruj błąd odczytu w środowiskach bez localStorage
   }
-  return 'supabase';
+  return 'peerjs';
 }
 
 export function setPreferredTransportMode(mode: NetworkTransportMode): void {
@@ -1053,6 +1051,7 @@ export interface MultiplayerCallbacks {
   onLobbyChange: (lobby: LobbyState) => void;
   onGameStartSignal: (lobby: LobbyState, localPlayerId: string) => void;
   onGameOver?: (victoryFullState: GameState, localPlayerId: string) => void;
+  onContinueGame?: () => void;
   onStateSync: (state: GameState, localPlayerId: string) => void;
   onClientAction: (action: PlayerAction) => void;
   onRequestFullSync: () => GameState | null;
@@ -2450,6 +2449,27 @@ export class MultiplayerManager {
       } else {
         this.requestFullSync();
       }
+    } else if (msg.kind === 'MP_CONTINUE_GAME') {
+      if (this.lastClientState) {
+        this.lastClientState = {
+          ...this.lastClientState,
+          phase: 'Playing',
+          speed: 1,
+          settings: {
+            ...this.lastClientState.settings,
+            mode:
+              this.lastClientState.settings.mode === 'mp_fast'
+                ? 'mp_long'
+                : this.lastClientState.settings.mode,
+          },
+          challengeCompleted: true,
+          challengeTimeRemaining: 0,
+          winnerId: null,
+          winningCoalitionId: null,
+          victoryReason: null,
+        };
+      }
+      this.callbacks.onContinueGame?.();
     } else if (msg.kind === 'STATE_SYNC') {
       this.handleClientStateReceived(msg.state, true);
     } else if (msg.kind === 'STATE_DELTA') {
@@ -2912,6 +2932,23 @@ export class MultiplayerManager {
         if (conn.open) {
           this.sendMessagesToConn(conn, fullMessages);
         }
+      }
+    }
+  }
+
+  broadcastContinueGame(): void {
+    if (!this.isHostFlag) return;
+    const packet: NetworkMessage = {
+      kind: 'MP_CONTINUE_GAME',
+      continuedAt: Date.now(),
+    };
+    if (this.activeTransport === 'supabase' && this.supabaseRoom) {
+      this.supabaseRoom.broadcastToAll(packet);
+      return;
+    }
+    for (const conn of this.clientConns.values()) {
+      if (conn.open) {
+        conn.send(packet);
       }
     }
   }

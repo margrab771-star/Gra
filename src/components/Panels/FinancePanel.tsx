@@ -43,6 +43,8 @@ interface FinancePanelProps {
   onBuyStock: (resource: ResourceType, amount: number) => void;
   onTradeCorporateStock: (targetCompanyId: string, shareDeltaPercent: number) => void;
   onIssueBond: (amount: number) => void;
+  onBuyTreasuryBond?: (amount: number) => void;
+  onRedeemTreasuryBond?: (bondId: string) => void;
   onGreyMarketAction: (
     actionId: 'black_arms' | 'black_fuel' | 'tax_shelter' | 'bribe_auditor'
   ) => void;
@@ -85,6 +87,8 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
   onBuyStock,
   onTradeCorporateStock,
   onIssueBond,
+  onBuyTreasuryBond,
+  onRedeemTreasuryBond,
   onGreyMarketAction,
   onApplyAutoRepairTemplate,
   onTrainAllCrewsMax,
@@ -97,6 +101,7 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
   const [loanAmount, setLoanAmount] = useState(500_000);
   const [loanMonths, setLoanMonths] = useState(12);
   const [bondAmount, setBondAmount] = useState(500_000);
+  const [treasuryAmount, setTreasuryAmount] = useState(250_000);
 
   // Spot zakupy do magazynu
   const [spotRes, setSpotRes] = useState<ResourceType>('steel');
@@ -321,70 +326,188 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
               </div>
 
               {/* Emisja Obligacji Korporacyjnych */}
-              <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-amber-500/35 space-y-3">
-                <div className="font-semibold text-amber-300 text-sm">
-                  {lang === 'en'
-                    ? '📜 Corporate Bond Issuance (Tier 2+, lower coupon than bank)'
-                    : '📜 Emisja Obligacji Korporacyjnych (Etap 2+, niższy kupon niż bank)'}
-                </div>
-                {gameState.settings.mutators?.noLoans ? (
-                  <div className="p-2.5 rounded bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200">
-                    {lang === 'en' ? (
-                      <>
-                        🚫 Active mutator <strong>"No Bank Loans"</strong> disables corporate bond issuance in this match.
-                      </>
+              {(() => {
+                const activeBondDebt = (currentPlayer.bonds ?? []).reduce((s, b) => s + b.principal, 0);
+                const leverageMult =
+                  currentPlayer.corporationLevel >= 5
+                    ? 0.65
+                    : currentPlayer.corporationLevel >= 4
+                      ? 0.55
+                      : currentPlayer.corporationLevel >= 3
+                        ? 0.45
+                        : 0.35;
+                const maxDebtCap = Math.max(
+                  1_000_000,
+                  Math.round(Math.max(0, currentPlayer.netWorth) * leverageMult)
+                );
+                const nextCouponRate = Math.max(
+                  0.065,
+                  gameState.baseInterestRate * 1.45 + (currentPlayer.bonds?.length ?? 0) * 0.015
+                );
+                return (
+                  <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-amber-500/35 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-semibold text-amber-300 text-sm">
+                        {lang === 'en'
+                          ? `📜 Corporate Bond Issuance (Tier 2+, Coupon ~${(nextCouponRate * 100).toFixed(1)}% / 30T)`
+                          : `📜 Emisja Obligacji Korporacyjnych (Etap 2+, Kupon ~${(nextCouponRate * 100).toFixed(1)}% / 30T)`}
+                      </div>
+                      <span className="text-[11px] font-mono text-slate-400">
+                        {lang === 'en' ? 'Debt cap:' : 'Limit długu:'} {formatCompactMoney(activeBondDebt)} /{' '}
+                        {formatCompactMoney(maxDebtCap)}
+                      </span>
+                    </div>
+                    {gameState.settings.mutators?.noLoans ? (
+                      <div className="p-2.5 rounded bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200">
+                        {lang === 'en' ? (
+                          <>
+                            🚫 Active mutator <strong>"No Bank Loans"</strong> disables corporate bond issuance in this match.
+                          </>
+                        ) : (
+                          <>
+                            🚫 Aktywny mutator <strong>„Bez Kredytów”</strong> blokuje emisję obligacji korporacyjnych w tej partii.
+                          </>
+                        )}
+                      </div>
                     ) : (
-                      <>
-                        🚫 Aktywny mutator <strong>„Bez Kredytów”</strong> blokuje emisję obligacji korporacyjnych w tej partii.
-                      </>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {[500_000, 1_500_000, 3_000_000].map((amt) => (
+                          <button
+                            key={amt}
+                            type="button"
+                            onClick={() => setBondAmount(amt)}
+                            className={`px-3 py-1.5 rounded border font-mono ${
+                              bondAmount === amt
+                                ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                                : 'bg-[#151c28] border-[#243044] text-slate-300'
+                            }`}
+                          >
+                            {formatCompactMoney(amt)}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          disabled={
+                            currentPlayer.corporationLevel < 2 ||
+                            activeBondDebt + bondAmount > maxDebtCap ||
+                            (currentPlayer.bonds?.length ?? 0) >= 3
+                          }
+                          onClick={() => onIssueBond(bondAmount)}
+                          className="ml-auto px-4 py-1.5 rounded bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-bold"
+                        >
+                          {lang === 'en' ? 'Issue Bonds' : 'Wyemituj Obligacje'}
+                        </button>
+                      </div>
+                    )}
+
+                    {(currentPlayer.bonds ?? []).length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        {currentPlayer.bonds.map((bond) => (
+                          <div
+                            key={bond.id}
+                            className="p-2 rounded bg-[#151c28] border border-[#243044] flex justify-between font-mono"
+                          >
+                            <span className="text-slate-200">
+                              {lang === 'en' ? 'Bond' : 'Obligacja'} {formatCompactMoney(bond.principal)} (
+                              {lang === 'en' ? 'Coupon' : 'Kupon'} {(bond.couponRate * 100).toFixed(1)}%)
+                            </span>
+                            <span className="text-amber-300">
+                              {lang === 'en' ? 'Remaining' : 'Pozostało'} {formatMoney(bond.remainingAmount)} ({bond.remainingTicks}T)
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     )}
                   </div>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {[500_000, 1_500_000, 3_000_000].map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => setBondAmount(amt)}
-                        className={`px-3 py-1.5 rounded border font-mono ${
-                          bondAmount === amt
-                            ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-                            : 'bg-[#151c28] border-[#243044] text-slate-300'
-                        }`}
-                      >
-                        {formatCompactMoney(amt)}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      disabled={currentPlayer.corporationLevel < 2}
-                      onClick={() => onIssueBond(bondAmount)}
-                      className="ml-auto px-4 py-1.5 rounded bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-bold"
-                    >
-                      {lang === 'en' ? 'Issue Bonds' : 'Wyemituj Obligacje'}
-                    </button>
-                  </div>
-                )}
+                );
+              })()}
 
-                {(currentPlayer.bonds ?? []).length > 0 && (
-                  <div className="space-y-1.5 pt-1">
-                    {currentPlayer.bonds.map((bond) => (
-                      <div
-                        key={bond.id}
-                        className="p-2 rounded bg-[#151c28] border border-[#243044] flex justify-between font-mono"
-                      >
-                        <span className="text-slate-200">
-                          {lang === 'en' ? 'Bond' : 'Obligacja'} {formatCompactMoney(bond.principal)} (
-                          {lang === 'en' ? 'Coupon' : 'Kupon'} {(bond.couponRate * 100).toFixed(1)}%)
-                        </span>
-                        <span className="text-amber-300">
-                          {lang === 'en' ? 'Remaining' : 'Pozostało'} {formatMoney(bond.remainingAmount)} ({bond.remainingTicks}T)
-                        </span>
+              {/* Bezpieczne Obligacje Skarbowe Państwa */}
+              {onBuyTreasuryBond && (() => {
+                const activeTSum = (currentPlayer.treasuryBonds ?? []).reduce((s, b) => s + b.principal, 0);
+                const maxTCap = Math.max(2_500_000, Math.round(Math.max(0, currentPlayer.netWorth) * 0.3));
+                return (
+                  <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-emerald-500/35 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-emerald-300 text-sm">
+                          {lang === 'en'
+                            ? '🏛️ Sovereign Treasury Bonds (Safe 0.20%/tick yield · 30T maturity)'
+                            : '🏛️ Obligacje Skarbowe Państwa (Bezpieczny zysk 0,20%/T · 30 cykli)'}
+                        </div>
+                        <p className="text-[11px] text-slate-400">
+                          {lang === 'en'
+                            ? 'Low-risk liquidity reserve returning principal automatically at maturity (much lower yield than factories).'
+                            : 'Bezpieczna rezerwa kapitałowa zwracana po 30 cyklach (rentowność celowo niższa niż zakłady produkcyjne).'}
+                        </p>
                       </div>
-                    ))}
+                      <span className="text-[11px] font-mono text-slate-400">
+                        {lang === 'en' ? 'Cap (30% NW):' : 'Limit (30% NW):'} {formatCompactMoney(activeTSum)} /{' '}
+                        {formatCompactMoney(maxTCap)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {[250_000, 1_000_000, 2_500_000].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setTreasuryAmount(amt)}
+                          className={`px-3 py-1.5 rounded border font-mono ${
+                            treasuryAmount === amt
+                              ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                              : 'bg-[#151c28] border-[#243044] text-slate-300'
+                          }`}
+                        >
+                          {formatCompactMoney(amt)}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={
+                          currentPlayer.cash < treasuryAmount ||
+                          activeTSum + treasuryAmount > maxTCap ||
+                          (currentPlayer.treasuryBonds?.length ?? 0) >= 3
+                        }
+                        onClick={() => onBuyTreasuryBond(treasuryAmount)}
+                        className="ml-auto px-4 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold"
+                      >
+                        {lang === 'en' ? 'Buy Treasury Bond' : 'Kup Obligacje Skarbowe'}
+                      </button>
+                    </div>
+
+                    {(currentPlayer.treasuryBonds ?? []).length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        {currentPlayer.treasuryBonds!.map((tb) => (
+                          <div
+                            key={tb.id}
+                            className="p-2 rounded bg-[#151c28] border border-[#243044] flex flex-wrap items-center justify-between gap-2 font-mono text-xs"
+                          >
+                            <span className="text-slate-200">
+                              {lang === 'en' ? 'Treasury' : 'Skarbowa'} {formatCompactMoney(tb.principal)} · +
+                              {formatMoney(tb.yieldPerTick)}/T
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-emerald-300">
+                                {tb.remainingTicks}T (+{formatMoney(tb.totalYieldEarned)})
+                              </span>
+                              {onRedeemTreasuryBond && (
+                                <button
+                                  type="button"
+                                  onClick={() => onRedeemTreasuryBond(tb.id)}
+                                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[11px]"
+                                >
+                                  {lang === 'en' ? 'Redeem (-2%)' : 'Wykup (-2%)'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })()}
             </div>
           )}
 

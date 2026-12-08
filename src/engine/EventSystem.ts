@@ -3,6 +3,7 @@ import { BUILDING_DEFINITIONS } from '../data/buildings';
 import { EVENT_TEMPLATES } from '../data/events';
 import { RESOURCE_DEFINITIONS } from '../data/resources';
 import { getCurrentLanguage } from '../i18n';
+import { BUILDINGS_EN } from '../i18n/buildingsEn';
 import { localizeGovernment, localizeResourceName } from '../i18n/dataTranslations';
 import { formatGameDate, formatMoney } from '../utils/formatters';
 import { recalculateSpatialNetwork } from './PlotSystem';
@@ -888,39 +889,60 @@ export function processGreenTransitionScenarioTick(state: GameState): void {
   }
 }
 
+const FALLEN_GIANT_RESERVES: Record<string, number> = {
+  giantFoundry: 4_800_000,
+  giantUtilityCore: 3_800_000,
+  giantConglomerateVault: 5_800_000,
+  giantResearchSpire: 4_400_000,
+};
+
 export function processLiveAuctionTick(state: GameState): void {
-  // Scenariusz Upadek Giganta: okresowo wyprzedaje porzucone/upadające aktywa centralne na aukcji na żywo
+  // Scenariusz Upadek Giganta: sekwencyjne licytacje unikatowych Mega-Struktur Syndykatu (co 26 tur od 12. tury)
   if (
     state.settings.scenarioId === 'fallen_giant' &&
     !state.liveAuction &&
     state.time.tick >= 12 &&
-    state.time.tick % 32 === 12
+    state.time.tick % 26 === 12
   ) {
-    const giantAsset = state.plots.find(
+    const giantCandidates = state.plots.filter(
       (p) => p.ownerId === null && p.building?.ownerId === 'fallen_giant_pool'
     );
-    if (giantAsset && giantAsset.building) {
-      const startBid = Math.max(85_000, Math.round((giantAsset.price + 180_000) * 0.55));
-      const now = Date.now();
-      state.liveAuction = {
-        id: `fg_auc_${state.time.tick}_${giantAsset.id}`,
-        plotId: giantAsset.id,
-        gridX: giantAsset.gridX,
-        gridY: giantAsset.gridY,
-        title: `Upadek Giganta · Licytacja: ${giantAsset.building.name}`,
-        description: `Komornik wystawia gotowy majątek po dawnym monopolu w centrum (${giantAsset.gridX}, ${giantAsset.gridY})!`,
-        startingBid: startBid,
-        currentBid: startBid,
-        highestBidderId: null,
-        highestBidderName: null,
-        minIncrement: 25_000,
-        secondsRemaining: 30,
-        startedAtMs: now,
-        expiresAtMs: now + 30_000,
-        bidsCount: 0,
-        sellerPlayerId: null,
-        status: 'active',
-      };
+    if (giantCandidates.length > 0) {
+      const idx = Math.floor(state.time.tick / 26) % giantCandidates.length;
+      const giantAsset = giantCandidates[idx];
+      if (giantAsset && giantAsset.building) {
+        const def = BUILDING_DEFINITIONS[giantAsset.building.type];
+        const baseReserve =
+          FALLEN_GIANT_RESERVES[giantAsset.building.type] ??
+          Math.max(1_500_000, Math.round((def?.baseCost ?? 1_500_000) * 0.9));
+        const reserveMult = giantAsset.auctionReserveMult ?? 1.0;
+        const startBid = Math.max(950_000, Math.round((baseReserve * reserveMult) / 50_000) * 50_000);
+        const minInc = Math.max(100_000, Math.round((startBid * 0.05) / 25_000) * 25_000);
+        const en = getCurrentLanguage() === 'en';
+        const bNameEn = BUILDINGS_EN[giantAsset.building.type]?.name ?? giantAsset.building.name;
+        const now = Date.now();
+        state.liveAuction = {
+          id: `fg_auc_${state.time.tick}_${giantAsset.id}`,
+          plotId: giantAsset.id,
+          gridX: giantAsset.gridX,
+          gridY: giantAsset.gridY,
+          title: `Upadek Giganta · Licytacja: ${giantAsset.building.name}`,
+          description: en
+            ? `Syndicate liquidators open bidding on ${bNameEn} at (${giantAsset.gridX}, ${giantAsset.gridY})!`
+            : `Syndykat wystawia na licytację unikatowy obiekt ${giantAsset.building.name} (${giantAsset.gridX}, ${giantAsset.gridY})!`,
+          startingBid: startBid,
+          currentBid: startBid,
+          highestBidderId: null,
+          highestBidderName: null,
+          minIncrement: minInc,
+          secondsRemaining: 30,
+          startedAtMs: now,
+          expiresAtMs: now + 30_000,
+          bidsCount: 0,
+          sellerPlayerId: null,
+          status: 'active',
+        };
+      }
     }
   }
 
@@ -930,24 +952,25 @@ export function processLiveAuctionTick(state: GameState): void {
   const wallRemaining = Math.ceil((auc.expiresAtMs - Date.now()) / 1000);
   auc.secondsRemaining = Math.max(0, Math.min(auc.secondsRemaining - 3, wallRemaining));
 
-  // Proste przebijanie przez AI, jeśli cena atrakcyjna
-  if (auc.secondsRemaining > 4 && Math.random() < 0.38) {
+  // Konkurencyjne przebijanie przez AI w trakcie aukcji
+  if (auc.secondsRemaining > 4 && Math.random() < 0.42) {
     const aiBidders = state.players.filter(
       (p) =>
         p.isAI &&
         !p.isEliminated &&
         p.id !== auc.highestBidderId &&
-        p.cash > auc.currentBid + auc.minIncrement * 2 &&
-        auc.currentBid < auc.startingBid * 1.65
+        p.cash > auc.currentBid + auc.minIncrement + 350_000 &&
+        auc.currentBid < auc.startingBid * 1.45
     );
     if (aiBidders.length > 0) {
       const bidder = aiBidders[Math.floor(Math.random() * aiBidders.length)];
-      auc.currentBid += auc.minIncrement;
+      const nextBid = auc.bidsCount === 0 ? auc.startingBid : auc.currentBid + auc.minIncrement;
+      auc.currentBid = nextBid;
       auc.highestBidderId = bidder.id;
       auc.highestBidderName = bidder.companyName;
       auc.bidsCount += 1;
-      auc.expiresAtMs = Math.max(auc.expiresAtMs, Date.now() + 6_000);
-      auc.secondsRemaining = Math.max(auc.secondsRemaining, 6);
+      auc.expiresAtMs = Math.max(auc.expiresAtMs, Date.now() + 7_000);
+      auc.secondsRemaining = Math.max(auc.secondsRemaining, 7);
     }
   }
 
@@ -965,20 +988,57 @@ export function processLiveAuctionTick(state: GameState): void {
         }
         plot.ownerId = winner.id;
         plot.purchasable = false;
+        plot.auctionReserveMult = undefined;
+        plot.surveyedBy = { ...(plot.surveyedBy ?? {}), [winner.id]: true };
+        if (winner.id === state.currentPlayerId) plot.surveyed = true;
         if (plot.building) {
           plot.building.ownerId = winner.id;
-          plot.building.damagePercent = Math.min(plot.building.damagePercent, 25);
-          plot.building.condition = 100 - plot.building.damagePercent;
+          plot.building.isActive = true;
+          plot.building.damagePercent = 0;
+          plot.building.condition = 100;
+          plot.building.efficiency = 85;
+          plot.building.visualTier = plot.building.type.startsWith('giant') ? 4 : plot.building.visualTier;
         }
         state.news = [
           {
             id: `auc_win_${auc.id}`,
             headline: `🔨 Licytacja Zakończona: ${winner.companyName} przejmuje (${plot.gridX}, ${plot.gridY})!`,
             brief: `Wygrana aukcja na żywo za ${auc.currentBid.toLocaleString('pl-PL')} zł (${auc.bidsCount} ofert).`,
-            fullText: `Obiekt przeszedł na własność ${winner.companyName}.`,
-            analysis: 'Przejmowanie gotowych zakładów na licytacjach pozwala błyskawicznie zdobyć przewagę.',
+            fullText: `Mega-Struktura przeszła na własność ${winner.companyName}.`,
+            analysis: 'Przejmowanie unikatowych obiektów Giganta daje ogromną przewagę strategiczną.',
             hints: [],
             type: 'positive' as const,
+            dateLabel: formatGameDate(state.time),
+            tick: state.time.tick,
+            read: false,
+            focusPlotId: plot.id,
+          },
+          ...state.news,
+        ].slice(0, 40);
+      } else if (plot.building?.ownerId === 'fallen_giant_pool') {
+        // Nie sprzedano: aktywo NIE znika — wraca do puli Syndykatu z ceną wywoławczą niższą o 12%!
+        plot.ownerId = null;
+        plot.purchasable = false;
+        plot.auctionReserveMult = Math.max(
+          0.45,
+          Number(((plot.auctionReserveMult ?? 1.0) * 0.88).toFixed(3))
+        );
+        const en = getCurrentLanguage() === 'en';
+        state.news = [
+          {
+            id: `auc_unsold_${auc.id}`,
+            headline: en
+              ? `🏛️ Unsold Giant Asset Returns at -12% Reserve: (${plot.gridX}, ${plot.gridY})`
+              : `🏛️ Obiekt Giganta wraca na kolejną aukcję (-12% ceny): (${plot.gridX}, ${plot.gridY})`,
+            brief: en
+              ? 'No bids placed — Syndicate lowered starting reserve by 12% for the next auction round.'
+              : 'Brak chętnych — Syndykat obniżył cenę wywoławczą o 12% przed kolejną turą licytacji.',
+            fullText: en
+              ? `${plot.building.name} remains intact in the Syndicate pool and will be re-auctioned soon.`
+              : `${plot.building.name} pozostaje w puli Syndykatu i wróci pod młotek z niższą ceną wywoławczą.`,
+            analysis: en ? 'Save cash for the next Fallen Giant auction round.' : 'Zbierz gotówkę na kolejną licytację.',
+            hints: [],
+            type: 'neutral' as const,
             dateLabel: formatGameDate(state.time),
             tick: state.time.tick,
             read: false,

@@ -686,7 +686,13 @@ export function getPlayerOwnedPlotCount(state: GameState, playerId: string): num
 }
 
 export function getExpansionPriceMultiplier(ownedCount: number): number {
-  return Math.pow(1.075, Math.max(0, ownedCount));
+  const n = Math.max(0, ownedCount);
+  if (n <= 24) {
+    return Number((1 + n * 0.08 + n * n * 0.000833).toFixed(4));
+  }
+  const base24 = 1 + 24 * 0.08 + 24 * 24 * 0.000833;
+  const excess = n - 24;
+  return Number(Math.min(13.5, base24 + 3.65 * Math.log1p(excess * 0.145)).toFixed(4));
 }
 
 export function getPlotPurchasePrice(

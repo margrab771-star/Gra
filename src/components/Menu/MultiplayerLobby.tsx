@@ -194,15 +194,31 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   const [guestReady, setGuestReady] = useState(false);
   const [p2pTesting, setP2pTesting] = useState(false);
   const [p2pReport, setP2pReport] = useState<P2PReadinessReport | null>(null);
+  const [showDiagnosticsModal, setShowDiagnosticsModal] = useState(false);
   const [transportMode, setTransportModeState] = useState<NetworkTransportMode>(() =>
     getPreferredTransportMode()
   );
   const [forceTurnRelay, setForceTurnRelayState] = useState<boolean>(() => getForceTurnRelay());
 
-  const handleSelectTransportMode = (nextMode: NetworkTransportMode) => {
-    if (nextMode === 'supabase' && !supabaseReady) return;
-    setTransportModeState(nextMode);
-    setPreferredTransportMode(nextMode);
+  const isEmergencyConnection = transportMode === 'supabase' || forceTurnRelay;
+
+  const handleSelectConnectionMode = (mode: 'standard' | 'emergency') => {
+    if (mode === 'standard') {
+      setTransportModeState('peerjs');
+      setPreferredTransportMode('peerjs');
+      setForceTurnRelayState(false);
+      setForceTurnRelay(false);
+    } else if (supabaseReady) {
+      setTransportModeState('supabase');
+      setPreferredTransportMode('supabase');
+      setForceTurnRelayState(false);
+      setForceTurnRelay(false);
+    } else {
+      setTransportModeState('peerjs');
+      setPreferredTransportMode('peerjs');
+      setForceTurnRelayState(true);
+      setForceTurnRelay(true);
+    }
     setP2pReport(null);
   };
 
@@ -376,131 +392,175 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   };
 
   const diagnosticsFooterBar = (
-    <div className="px-3.5 sm:px-5 py-2 border-t border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 rounded-b-2xl">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-slate-400 font-medium">{t('lobby.turnStatusLabel')}</span>
-        <span
-          className={`px-2 py-0.5 rounded-lg border font-mono text-[11px] font-semibold ${
-            turnDiag.configured
-              ? 'bg-emerald-950/50 border-emerald-500/45 text-emerald-300'
-              : 'bg-amber-950/40 border-amber-500/40 text-amber-200'
-          }`}
-          title={turnDiag.urls.join(', ')}
-        >
-          {turnDiag.configured
-            ? `🟢 ${t('lobby.turnActive', { hosts: turnDiag.hostsLabel || 'TURN' })}`
-            : `🟡 ${t('lobby.turnFallback')}`}
-        </span>
-        <span className="text-slate-600 hidden sm:inline">|</span>
-        <span className="text-slate-400 font-medium">{t('lobby.supabaseStatusLabel')}</span>
-        <span
-          className={`px-2 py-0.5 rounded-lg border font-mono text-[11px] font-semibold ${
-            directoryError
-              ? 'bg-rose-950/50 border-rose-500/45 text-rose-300'
-              : supabaseReady
-                ? 'bg-sky-950/50 border-sky-500/45 text-sky-300'
-                : 'bg-[#151c28] border-[#243044] text-slate-300'
-          }`}
-          title={directoryError ?? undefined}
-        >
-          {directoryError
-            ? `⚠️ ${directoryError}`
-            : supabaseReady
-              ? `🌐 ${t('lobby.supabaseConnected')}`
-              : `📡 ${t('lobby.supabaseLocal')}`}
-        </span>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {p2pReport && (
-          <span
-            className={`px-2.5 py-1 rounded-lg border text-[11px] ${
-              p2pReport.ok
-                ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
-                : 'bg-rose-950/35 border-rose-500/40 text-rose-200'
-            }`}
-          >
-            {p2pReport.message} ({p2pReport.latencyMs} ms)
-          </span>
-        )}
-        {!lobbyState ? (
-          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#131b2b] border border-[#2d3b52] p-0.5">
-            <button
-              type="button"
-              disabled={busy || !supabaseReady}
-              onClick={() => handleSelectTransportMode('supabase')}
-              title={t('lobby.transportCloudHint')}
-              className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
-                transportMode === 'supabase'
-                  ? 'bg-sky-600/35 border border-sky-400/60 text-sky-100'
-                  : 'text-slate-300 hover:text-white border border-transparent'
-              }`}
-            >
-              {t('lobby.transportCloud')}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => handleSelectTransportMode('peerjs')}
-              title={t('lobby.transportP2PHint')}
-              className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
-                transportMode === 'peerjs'
-                  ? 'bg-emerald-600/30 border border-emerald-400/60 text-emerald-100'
-                  : 'text-slate-300 hover:text-white border border-transparent'
-              }`}
-            >
-              {t('lobby.transportP2P')}
-            </button>
-          </div>
-        ) : (
-          <span className="px-2.5 py-1 rounded-lg border border-[#2d3b52] bg-[#131b2b] text-[11px] font-semibold text-sky-200">
-            {multiplayerManager.currentTransport === 'supabase'
-              ? t('lobby.transportCloudShort')
-              : t('lobby.transportP2P')}
-          </span>
-        )}
-        {transportMode === 'peerjs' && !lobbyState && (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={forceTurnRelay}
-            disabled={busy}
-            onClick={toggleForceTurnRelay}
-            title={t('lobby.hotspotHint')}
-            className={`flex items-center gap-2 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
-              forceTurnRelay
-                ? 'bg-sky-950/55 border-sky-400/60 text-sky-200'
-                : 'bg-[#131b2b] hover:bg-[#1a253b] border-[#2d3b52] text-slate-300'
-            }`}
-          >
-            <span>{t('lobby.hotspotMode')}</span>
-            <span
-              className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors ${
-                forceTurnRelay
-                  ? 'bg-emerald-500/35 border-emerald-400'
-                  : 'bg-[#0b101b] border-[#334155]'
-              }`}
-            >
-              <span
-                className={`inline-block h-2.5 w-2.5 transform rounded-full transition-transform ${
-                  forceTurnRelay
-                    ? 'translate-x-3.5 bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.7)]'
-                    : 'translate-x-0.5 bg-slate-500'
+    <>
+      <div className="px-3.5 sm:px-5 py-2 border-t border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 rounded-b-2xl">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-slate-300 font-semibold">{t('lobby.transportLabel')}</span>
+          {!lobbyState ? (
+            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#131b2b] border border-[#2d3b52] p-0.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleSelectConnectionMode('standard')}
+                title={t('lobby.transportP2PHint')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
+                  !isEmergencyConnection
+                    ? 'bg-emerald-600/30 border border-emerald-400/60 text-emerald-100'
+                    : 'text-slate-300 hover:text-white border border-transparent'
                 }`}
-              />
+              >
+                {t('lobby.transportP2P')}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleSelectConnectionMode('emergency')}
+                title={t('lobby.transportCloudHint')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
+                  isEmergencyConnection
+                    ? 'bg-sky-600/35 border border-sky-400/60 text-sky-100'
+                    : 'text-slate-300 hover:text-white border border-transparent'
+                }`}
+              >
+                {t('lobby.transportCloud')}
+              </button>
+            </div>
+          ) : (
+            <span className="px-2.5 py-1 rounded-lg border border-[#2d3b52] bg-[#131b2b] text-[11px] font-semibold text-sky-200">
+              {multiplayerManager.currentTransport === 'supabase'
+                ? t('lobby.transportCloudShort')
+                : t('lobby.transportP2P')}
             </span>
-          </button>
-        )}
+          )}
+          <InfoTooltip
+            title={t('lobby.connectionHelpTitle')}
+            description={t('lobby.connectionHelpBody')}
+          />
+        </div>
+
         <button
           type="button"
-          disabled={p2pTesting}
-          onClick={handleTestNetwork}
-          className="px-3 py-1 rounded-lg bg-[#182235] hover:bg-[#22304a] border border-[#2d3b52] text-slate-200 font-semibold disabled:opacity-40 cursor-pointer"
+          onClick={() => setShowDiagnosticsModal(true)}
+          className="px-2.5 py-1 rounded-lg bg-[#131b2b] hover:bg-[#1a253b] border border-[#2d3b52] text-slate-400 hover:text-slate-200 text-[11px] font-medium transition-colors cursor-pointer"
         >
-          {p2pTesting ? t('lobby.p2pTesting') : t('lobby.p2pTest')}
+          {t('lobby.diagToggle')}
         </button>
       </div>
-    </div>
+
+      {showDiagnosticsModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowDiagnosticsModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-[#111827] border border-[#2d3b52] shadow-2xl p-4 space-y-3 text-xs"
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-[#243044] pb-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-100">{t('lobby.p2pDiag')}</h3>
+                <p className="text-[11px] text-slate-400">{t('lobby.diagModalDesc')}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDiagnosticsModal(false)}
+                className="w-7 h-7 rounded bg-[#1a2438] text-slate-400 hover:text-white flex items-center justify-center"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044]">
+                <span className="text-slate-400">{t('lobby.turnStatusLabel')}</span>
+                <span
+                  className={`px-2 py-0.5 rounded border font-mono text-[11px] font-semibold ${
+                    turnDiag.configured
+                      ? 'bg-emerald-950/50 border-emerald-500/45 text-emerald-300'
+                      : 'bg-amber-950/40 border-amber-500/40 text-amber-200'
+                  }`}
+                  title={turnDiag.urls.join(', ')}
+                >
+                  {turnDiag.configured
+                    ? `🟢 ${t('lobby.turnActive', { hosts: turnDiag.hostsLabel || 'TURN' })}`
+                    : `🟡 ${t('lobby.turnFallback')}`}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044]">
+                <span className="text-slate-400">{t('lobby.supabaseStatusLabel')}</span>
+                <span
+                  className={`px-2 py-0.5 rounded border font-mono text-[11px] font-semibold ${
+                    directoryError
+                      ? 'bg-rose-950/50 border-rose-500/45 text-rose-300'
+                      : supabaseReady
+                        ? 'bg-sky-950/50 border-sky-500/45 text-sky-300'
+                        : 'bg-[#151c28] border-[#243044] text-slate-300'
+                  }`}
+                  title={directoryError ?? undefined}
+                >
+                  {directoryError
+                    ? `⚠️ ${directoryError}`
+                    : supabaseReady
+                      ? `🌐 ${t('lobby.supabaseConnected')}`
+                      : `📡 ${t('lobby.supabaseLocal')}`}
+                </span>
+              </div>
+
+              {transportMode === 'peerjs' && !lobbyState && (
+                <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044]">
+                  <span className="text-slate-300">{t('lobby.hotspotMode')}</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={forceTurnRelay}
+                    disabled={busy}
+                    onClick={toggleForceTurnRelay}
+                    title={t('lobby.hotspotHint')}
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                      forceTurnRelay
+                        ? 'bg-emerald-500/35 border-emerald-400'
+                        : 'bg-[#131b2b] border-[#334155]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full transition-transform ${
+                        forceTurnRelay
+                          ? 'translate-x-4 bg-emerald-400'
+                          : 'translate-x-0.5 bg-slate-500'
+                      }`}
+                    />
+                  </button>
+                </div>
+              )}
+
+              {p2pReport && (
+                <div
+                  className={`p-2.5 rounded-lg border text-[11px] ${
+                    p2pReport.ok
+                      ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
+                      : 'bg-rose-950/35 border-rose-500/40 text-rose-200'
+                  }`}
+                >
+                  {p2pReport.message} ({p2pReport.latencyMs} ms)
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={p2pTesting}
+                onClick={handleTestNetwork}
+                className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                {p2pTesting ? t('lobby.p2pTesting') : t('lobby.p2pTest')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 
   // Aktywny Pokój Lobby: 2 kolumny dopasowane do monitora (max-h-[95vh])
@@ -1319,17 +1379,19 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               </div>
             </div>
 
-            {/* Krótka informacja o połączeniu P2P / Supabase WS */}
+            {/* Krótka, przyjazna informacja o wybranym trybie połączenia */}
             <div className="p-3.5 rounded-xl bg-[#0b0f17] border border-[#243044] space-y-1.5 text-xs">
-              <div className="font-semibold text-slate-200">
-                {transportMode === 'supabase'
-                  ? t('lobby.transportCloud')
-                  : t('lobby.p2pDiag')}
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-semibold text-slate-200">
+                  {isEmergencyConnection ? t('lobby.transportCloud') : t('lobby.transportP2P')}
+                </div>
+                <InfoTooltip
+                  title={t('lobby.connectionHelpTitle')}
+                  description={t('lobby.connectionHelpBody')}
+                />
               </div>
               <p className="text-slate-400 leading-relaxed">
-                {transportMode === 'supabase'
-                  ? t('lobby.transportCloudHint')
-                  : t('lobby.transportP2PHint')}
+                {isEmergencyConnection ? t('lobby.transportCloudHint') : t('lobby.transportP2PHint')}
               </p>
             </div>
           </div>

@@ -8,7 +8,12 @@ import {
   hasActiveEmbargo,
   hasActiveNAP,
 } from '../../engine/CoalitionSystem';
-import { ANTI_MISSILE_SHIELD_RADIUS, SILO_MISSILE_SPECS } from '../../engine/InfluenceSystem';
+import {
+  ANTI_MISSILE_SHIELD_RADIUS,
+  SILO_MISSILE_SPECS,
+  computeForcedBuyoutBreakdown,
+  getEffectiveInfluenceActionCost,
+} from '../../engine/InfluenceSystem';
 import { isPlotBuildingVisibleToViewer } from '../../engine/PlotSystem';
 import type { GameState, GovernmentKind, InfluencePillar, Player, ResourceType } from '../../engine/types';
 import { BUILDINGS_EN } from '../../i18n/buildingsEn';
@@ -945,8 +950,29 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                 const cd = currentPlayer.actionCooldowns[act.id] ?? 0;
                 const missingTech =
                   act.requiredTech && currentPlayer.globalTech[act.requiredTech]?.status !== 'done';
+                const targetPlayerObj = targetPlayerId
+                  ? gameState.players.find((p) => p.id === targetPlayerId)
+                  : undefined;
+                const targetPlotObj = targetPlotId
+                  ? gameState.plots.find((p) => p.id === targetPlotId)
+                  : undefined;
+                const targetBldgPlotObj = targetBuildingId
+                  ? gameState.plots.find((p) => p.building?.id === targetBuildingId)
+                  : undefined;
+                const liveCost = getEffectiveInfluenceActionCost(
+                  gameState,
+                  currentPlayer,
+                  act,
+                  targetPlayerObj,
+                  targetPlotObj,
+                  targetBldgPlotObj
+                );
+                const buyoutBreakdown =
+                  act.id === 'forced_buyout' && targetPlotObj
+                    ? computeForcedBuyoutBreakdown(gameState, currentPlayer, targetPlayerObj, targetPlotObj)
+                    : null;
                 const lowScore = pillarScore < act.requiredScore;
-                const noCash = currentPlayer.cash < act.cost;
+                const noCash = currentPlayer.cash < liveCost;
                 const missingTarget =
                   (act.requiresTargetPlayer && !targetPlayerId) ||
                   (act.requiresTargetPlot && !targetPlotId) ||
@@ -963,10 +989,17 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                       <div className="flex items-center justify-between gap-2">
                         <h4 className="font-semibold text-slate-100 text-sm">{act.name}</h4>
                         <span className="font-mono text-xs font-bold text-amber-300">
-                          {formatMoney(act.cost)}
+                          {formatMoney(liveCost)}
                         </span>
                       </div>
                       <p className="text-xs text-slate-400 leading-relaxed">{act.description}</p>
+                      {buyoutBreakdown && (
+                        <div className="text-[11px] text-amber-200 bg-amber-950/40 border border-amber-500/30 px-2 py-1 rounded font-mono">
+                          {lang === 'en'
+                            ? `Fee: ${formatCompactMoney(buyoutBreakdown.baseFee)} + 235% Asset (${formatCompactMoney(buyoutBreakdown.compensationCost)})`
+                            : `Opłata: ${formatCompactMoney(buyoutBreakdown.baseFee)} + 235% Aktywa (${formatCompactMoney(buyoutBreakdown.compensationCost)})`}
+                        </div>
+                      )}
                       <div className="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-1 rounded">
                         {act.estimatedEffect}
                       </div>
@@ -1010,8 +1043,8 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                                   ? 'Select target above'
                                   : 'Wybierz cel powyżej'
                                 : lang === 'en'
-                                  ? 'Execute Operation'
-                                  : 'Uruchom Operację'}
+                                  ? `Execute (${formatCompactMoney(liveCost)})`
+                                  : `Uruchom (${formatCompactMoney(liveCost)})`}
                       </button>
                     </div>
                   </div>

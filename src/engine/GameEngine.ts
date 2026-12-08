@@ -37,6 +37,7 @@ import {
   isBuildingAllowedInScenario,
   processBuildingTick,
   processPowerPlantFuelDeliveriesTick,
+  rebuildBuildingFromRuins,
   repairBuilding,
   startBuildingTechResearch,
   toggleBuildingInsurance,
@@ -126,9 +127,11 @@ import {
   surveyPlotForPlayer,
 } from './PlotSystem';
 import {
+  buyTreasuryBondForPlayer,
   executeGreyMarketActionForPlayer,
   issueCorporateBondForPlayer,
   processStockDividendsAndBondsTick,
+  redeemTreasuryBondForPlayer,
   syncCorporateStocks,
   tradeCorporateStock,
 } from './StockMarketSystem';
@@ -137,7 +140,7 @@ import {
   addPlotWarehouseStock,
   computeEmergencyResponseEtaGrid,
   computeNetworkClusters,
-  consumePlotWarehouseStock,
+  consumePlayerWarehouseStockAny,
   hasExternalMarketAccess,
   processTollsAndLogisticsTick,
   refreshBuildingsRoadStatus,
@@ -394,162 +397,112 @@ function applyScenarioSetup(state: GameState): void {
     const plotAt = (gx: number, gy: number) =>
       state.plots.find((p) => p.gridX === gx && p.gridY === gy) ?? null;
 
-    const placeDistressedDistrict = (player: Player, ax: number, ay: number) => {
-      const clampedX = Math.max(4, Math.min(size - 5, ax));
-      const clampedY = Math.max(2, Math.min(size - 3, ay));
-
-      // Droga główna przez oś dzielnicy (7 pól drogi pośrodku: clampedX-3 .. clampedX+3 na y=clampedY)
-      for (let dx = -3; dx <= 3; dx++) {
-        const rp = plotAt(clampedX + dx, clampedY);
-        if (!rp) continue;
-        if (rp.terrain === 'water') rp.terrain = 'urban';
-        rp.hasRoad = true;
-        rp.roadType = dx === -3 || dx === 3 ? 'local' : 'highway';
-        rp.building = null;
-        rp.tollRate = 'free';
-        if (dx === -3 || dx === 3) {
-          rp.ownerId = player.id;
-          rp.purchasable = false;
-          rp.isPlayerRoad = true;
-        }
-      }
-
-      // 14 spójnych budynków przylegających bezpośrednio do osi drogowej (po 7 z góry i z dołu)
-      const districtBlueprint: Array<{
-        dx: number;
-        dy: number;
-        type: Parameters<typeof createScenarioPrebuiltBuilding>[3];
-        condition: number;
-        deposit?: 'coal' | 'ironOre';
-        terrain?: 'urban' | 'grass' | 'coastal';
-      }> = [
-        // Północna strona alei (7 obiektów): rdzeń wydobywczo-energetyczny i ratowniczy
-        { dx: -3, dy: -1, type: 'corporateHQ', condition: 88, terrain: 'urban' },
-        { dx: -2, dy: -1, type: 'coalMine', condition: 76, deposit: 'coal', terrain: 'grass' },
-        { dx: -1, dy: -1, type: 'ironMine', condition: 74, deposit: 'ironOre', terrain: 'grass' },
-        { dx: 0, dy: -1, type: 'waterPlant', condition: 78, terrain: 'coastal' },
-        { dx: 1, dy: -1, type: 'sewagePlant', condition: 74, terrain: 'grass' },
-        { dx: 2, dy: -1, type: 'coalPowerPlant', condition: 70, terrain: 'grass' },
-        { dx: 3, dy: -1, type: 'fireStation', condition: 76, terrain: 'urban' },
-        // Południowa strona alei (7 obiektów): huta + zaplecze oraz zaniedbane „białe słonie”
-        { dx: -3, dy: 1, type: 'warehouse', condition: 85, terrain: 'urban' },
-        { dx: -2, dy: 1, type: 'steelMill', condition: 56, terrain: 'grass' },
-        { dx: -1, dy: 1, type: 'officeTower', condition: 68, terrain: 'urban' },
-        { dx: 0, dy: 1, type: 'coalPowerPlant', condition: 34, terrain: 'grass' },
-        { dx: 1, dy: 1, type: 'wasteIncinerator', condition: 36, terrain: 'grass' },
-        { dx: 2, dy: 1, type: 'shoppingMall', condition: 35, terrain: 'urban' },
-        { dx: 3, dy: 1, type: 'hotel', condition: 38, terrain: 'urban' },
-      ];
-
-      for (const item of districtBlueprint) {
-        const p = plotAt(clampedX + item.dx, clampedY + item.dy);
-        if (!p) continue;
-        p.terrain = item.terrain ?? 'grass';
-        if (item.type === 'waterPlant') {
-          p.hasWater = true;
-        }
-        p.ownerId = player.id;
-        p.purchasable = false;
-        p.hasRoad = false;
-        p.roadType = 'none';
-        p.isPlayerRoad = false;
-        p.surveyedBy = { ...(p.surveyedBy ?? {}), [player.id]: true };
-        if (player.id === state.currentPlayerId) {
-          p.surveyed = true;
-        }
-        if (item.deposit) {
-          p.deposits = [
-            {
-              type: item.deposit,
-              amount: 5500,
-              richness: 1.25,
-              discovered: true,
-            },
-          ];
-        }
-        const bld = createScenarioPrebuiltBuilding(state, p, player.id, item.type, {
-          condition: item.condition,
-          hqVariant: item.type === 'corporateHQ' ? player.hqVariant : undefined,
-          fuelLevelPercent: item.type === 'coalPowerPlant' ? 75 : undefined,
-        });
-        if (item.type === 'warehouse') {
-          player.stockpileAllocation = { globalPercent: 25, byResource: {} };
-          player.warehouseStockpile = {
-            ...player.warehouseStockpile,
-            coal: (player.warehouseStockpile.coal ?? 0) + 40,
-            ironOre: (player.warehouseStockpile.ironOre ?? 0) + 30,
-            steel: (player.warehouseStockpile.steel ?? 0) + 18,
-          };
-        }
-        if (item.condition < 40) {
-          // Przerośnięte i zaniedbane aktywa drenują budżet dopóki gracz ich nie odetnie lub nie naprawi
-          bld.workers = bld.maxWorkers;
-        }
-      }
-
-      player.corporationLevel = 2;
-      player.cash = Math.max(1_050_000, Math.round(1_380_000 * preset.startingCashMult));
-      player.loans = [
-        {
-          id: `fg_restruct_${player.id}`,
-          bankName: 'Bank Restrukturyzacji Przemysłowej',
-          principal: 1_800_000,
-          remainingAmount: 1_800_000,
-          interestRate: 6.8,
-          remainingTicks: 180,
-          paymentPerTick: 11_200,
-        },
-      ];
-    };
-
-    if (state.players.length === 1) {
-      placeDistressedDistrict(state.players[0], center, center);
-    } else {
-      const anchors = [
-        { x: Math.max(4, Math.floor(size * 0.28)), y: Math.max(2, Math.floor(size * 0.25)) },
-        { x: Math.min(size - 5, Math.floor(size * 0.72)), y: Math.min(size - 3, Math.floor(size * 0.75)) },
-        { x: Math.min(size - 5, Math.floor(size * 0.72)), y: Math.max(2, Math.floor(size * 0.25)) },
-        { x: Math.max(4, Math.floor(size * 0.28)), y: Math.min(size - 3, Math.floor(size * 0.75)) },
-      ];
-      state.players.slice(0, 4).forEach((pl, idx) => {
-        const a = anchors[idx % anchors.length];
-        placeDistressedDistrict(pl, a.x, a.y);
-      });
+    // 1. Wyrównany, dynamiczny start bez paraliżującego długu: gracze i boty budują zaplecze pod aukcje Syndykatu
+    for (const pl of state.players) {
+      pl.loans = [];
+      pl.cash = Math.max(1_250_000, Math.round(GAME_CONFIG.startingCash * preset.startingCashMult * 1.4));
     }
 
-    // Dodatkowo 3 porzucone obiekty giganta w pobliżu centrum pod aukcje komornicze
-    const auctionPoolTypes: Array<'solarFarm' | 'recyclingPlant' | 'officeTower'> = [
-      'solarFarm',
-      'recyclingPlant',
-      'officeTower',
+    // 2. Centralna Aleja Syndykatu w sercu mapy zapewniająca pełne połączenie drogowe dla obiektów z licytacji
+    for (let dx = -3; dx <= 3; dx++) {
+      const rp = plotAt(center + dx, center);
+      if (!rp) continue;
+      if (rp.terrain === 'water') rp.terrain = 'urban';
+      rp.hasRoad = true;
+      rp.roadType = 'highway';
+      rp.building = null;
+      rp.tollRate = 'free';
+      rp.ownerId = null;
+      rp.purchasable = false;
+      rp.isPlayerRoad = false;
+    }
+
+    // Upewnij się, że Aleja łączy się z główną siecią dróg mapy (łącznik pionowy do najbliższej drogi)
+    const centralRoadSample = plotAt(center, center);
+    if (centralRoadSample) {
+      let linkedToMain = false;
+      for (const p of state.plots) {
+        if (
+          p.hasRoad &&
+          Math.abs(p.gridX - center) <= 3 &&
+          p.gridY === center - 1
+        ) {
+          linkedToMain = true;
+          break;
+        }
+      }
+      if (!linkedToMain) {
+        for (let gy = 0; gy < size; gy++) {
+          const vp = plotAt(center, gy);
+          if (!vp) continue;
+          if (vp.terrain === 'water') vp.terrain = 'grass';
+          if (!vp.building) {
+            vp.hasRoad = true;
+            vp.roadType = 'local';
+            vp.tollRate = 'free';
+            vp.purchasable = false;
+          }
+        }
+      }
+    }
+
+    // 3. Umieść wszystkie 4 unikatowe Mega-Struktury Upadłego Giganta wokół centralnej Alei
+    const megaPlacements: Array<{
+      dx: number;
+      dy: number;
+      type: 'giantFoundry' | 'giantUtilityCore' | 'giantConglomerateVault' | 'giantResearchSpire';
+    }> = [
+      { dx: -2, dy: -1, type: 'giantFoundry' },
+      { dx: 2, dy: -1, type: 'giantUtilityCore' },
+      { dx: -2, dy: 1, type: 'giantConglomerateVault' },
+      { dx: 2, dy: 1, type: 'giantResearchSpire' },
     ];
-    let poolPlaced = 0;
-    const poolCandidates = state.plots.filter(
-      (p) => p.terrain !== 'water' && !p.building && !p.hasRoad && p.ownerId === null && Math.hypot(p.gridX - center, p.gridY - center) <= 5
-    );
-    for (const p of poolCandidates) {
-      if (poolPlaced >= auctionPoolTypes.length) break;
-      const bType = auctionPoolTypes[poolPlaced++];
-      createScenarioPrebuiltBuilding(state, p, 'fallen_giant_pool', bType, {
-        level: 2,
-        condition: 75,
+
+    for (const slot of megaPlacements) {
+      const mp = plotAt(center + slot.dx, center + slot.dy);
+      if (!mp) continue;
+      mp.terrain = 'urban';
+      mp.ownerId = null;
+      mp.purchasable = false;
+      mp.hasRoad = false;
+      mp.roadType = 'none';
+      mp.isPlayerRoad = false;
+      mp.auctionReserveMult = 1.0;
+      if (slot.type === 'giantUtilityCore') {
+        mp.hasWater = true;
+      }
+      createScenarioPrebuiltBuilding(state, mp, 'fallen_giant_pool', slot.type, {
+        level: 3,
+        condition: 100,
         isActive: false,
       });
     }
 
+    const en = getCurrentLanguage() === 'en';
     state.news.unshift({
       id: 'scn_fg_intro',
-      headline: '🏛️ Scenariusz: Upadek Giganta — Ratuj zadłużone imperium!',
-      brief:
-        'Odziedziczyłeś 14-obiektowy konglomerat z siecią dróg, lecz kredyt restrukturyzacyjny (1,8 mln zł) oraz przestarzałe bloki węglowe i spalarnia generują deficyt!',
-      fullText:
-        'Masz ~4–6 minut rezerwy gotówki na cięcie nierentownych kosztów, wyłączenie lub wyburzenie starych kolosów i naprawę Huty Stali oraz Biurowca.',
-      analysis: 'Wyłącz/wyburz zbędną elektrownię węglową #2, spalarnię oraz hotel w smogu i napraw Hutę Stali, aby wyjść na plus!',
-      hints: [
-        'Sprawdź bilans każdego budynku w swojej dzielnicy — zaniedbane (<40% stanu) ciągną budżet na dno.',
-        'Dodatkowe aktywa konglomeratu trafiają od 12. tury na licytacje komornicze na żywo.',
-      ],
-      type: 'negative',
+      headline: en
+        ? '🏛️ Scenario: Fallen Giant — Battle for 4 Unique Mega-Structures!'
+        : '🏛️ Scenariusz: Upadek Giganta — Wyścig o 4 Unikatowe Mega-Struktury!',
+      brief: en
+        ? 'The central monopoly collapsed! Four monumental Syndicate Mega-Structures (Foundry, Hydro-Grid Core, Sovereign Vault, Research Spire) await live auctions from Tick 12.'
+        : 'Dawny monopol upadł! W sercu mapy stoją 4 monumentalne Mega-Struktury Syndykatu (Odlewnia, Rdzeń Hydro-MW, Skarbiec, Iglica R&D) dostępne na aukcjach od 12. tury.',
+      fullText: en
+        ? 'Build your industrial cash engine fast to outbid rivals on 3.8M–5.8M Syndicate auctions. Unsold structures return next round at -12% reserve!'
+        : 'Rozwiń własną gospodarkę i gromadź kapitał na zacięte licytacje (3,8–5,8 mln zł). Niesprzedane kolosy wracają w kolejnej rundzie z ceną obniżoną o 12%!',
+      analysis: en
+        ? 'Securing even one Mega-Structure warps late-game industrial output, utilities, cashflow, or tech speed.'
+        : 'Przejęcie nawet jednej Mega-Struktury daje potężną przewagę przemysłową, energetyczną, finansową lub naukową.',
+      hints: en
+        ? [
+            'Fallen Giant Mega-Structures cannot be built manually — win them in live Syndicate auctions!',
+            'Check the Top Ticker every 26 ticks starting at Tick 12 to place bids.',
+          ]
+        : [
+            'Mega-Struktury nie pojawiają się w menu budowy — zdobądź je wyłącznie na żywo na aukcjach!',
+            'Śledź pasek aukcji na górnym tickerze od 12. tury (co 26 cykli).',
+          ],
+      type: 'opportunity',
       dateLabel: '01 Sty 2026',
       tick: 0,
       read: false,
@@ -1377,6 +1330,28 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
             : `Wyemitowano obligacje korporacyjne na ${formatMoney(action.amount)}!`),
       };
     }
+    case 'buyTreasuryBond': {
+      const r = buyTreasuryBondForPlayer(state, player, action.amount);
+      return {
+        ok: r.ok,
+        message:
+          r.error ??
+          (en
+            ? `Purchased ${formatMoney(action.amount)} Sovereign Treasury Bond (0.20%/tick for 30 ticks)!`
+            : `Zakupiono Obligacje Skarbowe za ${formatMoney(action.amount)} (0,20%/cykl przez 30 tur)!`),
+      };
+    }
+    case 'redeemTreasuryBond': {
+      const r = redeemTreasuryBondForPlayer(player, action.bondId);
+      return {
+        ok: r.ok,
+        message:
+          r.error ??
+          (en
+            ? `Redeemed Treasury Bond for ${formatMoney(r.payout ?? 0)}.`
+            : `Wykupiono Obligację Skarbową za ${formatMoney(r.payout ?? 0)}.`),
+      };
+    }
     case 'greyMarketAction': {
       return executeGreyMarketActionForPlayer(state, player, action.actionId);
     }
@@ -1445,6 +1420,24 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       }
       return { ok: r.ok, message: r.error ?? (en ? 'Facility demolished.' : 'Budynek wyburzony.') };
     }
+    case 'rebuildRuins': {
+      const plot = state.plots.find((p) => p.id === action.plotId);
+      if (!plot) return { ok: false, message: en ? 'Plot not found.' : 'Nie znaleziono działki.' };
+      const r = rebuildBuildingFromRuins(state, player, plot);
+      if (r.ok) {
+        computePlayerUtilityAndResourceBalance(state, player);
+        computeEmergencyResponseEtaGrid(state, state.currentPlayerId);
+        syncVehiclesForWorld(state);
+      }
+      return {
+        ok: r.ok,
+        message:
+          r.error ??
+          (en
+            ? `Facility rebuilt from ruins for ${formatMoney(r.cost ?? 0)}.`
+            : `Obiekt odbudowany z ruin za ${formatMoney(r.cost ?? 0)}.`),
+      };
+    }
     case 'repairBuilding': {
       const b = findPlayerBuilding(state, player.id, action.buildingId);
       if (!b) return { ok: false, message: en ? 'Facility not found.' : 'Nie znaleziono budynku.' };
@@ -1485,12 +1478,21 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       const b = findPlayerBuilding(state, player.id, action.buildingId);
       if (!b) return { ok: false, message: en ? 'Facility not found.' : 'Nie znaleziono budynku.' };
       b.stockpileOutput = !b.stockpileOutput;
+      if (!b.stockpileOutput && b.storage) {
+        for (const [rk, amt] of Object.entries(b.storage)) {
+          const q = amt ?? 0;
+          if (q > 0.001) {
+            addPlotWarehouseStock(player, b.plotId, rk as ResourceType, q);
+            delete b.storage[rk as ResourceType];
+          }
+        }
+      }
       return {
         ok: true,
         message: b.stockpileOutput
           ? en
-            ? 'Warehouse stockpile mode enabled.'
-            : 'Tryb magazynowania włączony.'
+            ? 'Stockpile mode ON — 100% routed to company central storage (0% market sell).'
+            : 'Magazynowanie WŁĄCZONE — 100% produkcji trafia do magazynu centralnego (0% na giełdę).'
           : en
             ? 'Spot market selling enabled.'
             : 'Tryb sprzedaży bieżącej włączony.',
@@ -1523,16 +1525,7 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       const qty = Math.min(stock, action.amount);
       if (qty <= 0) return { ok: false, message: en ? 'No stock in warehouse.' : 'Brak towaru w magazynie.' };
       const revenue = Math.round(qty * getResourcePrice(state, action.resource));
-      let rem = qty;
-      if (player.stockLocations) {
-        for (const locId of Object.keys(player.stockLocations)) {
-          if (rem <= 0.001) break;
-          rem -= consumePlotWarehouseStock(player, locId, action.resource, rem);
-        }
-      }
-      if (rem > 0) {
-        player.warehouseStockpile[action.resource] = Math.max(0, (player.warehouseStockpile[action.resource] ?? 0) - rem);
-      }
+      consumePlayerWarehouseStockAny(player, action.resource, qty);
       player.cash += revenue;
       return {
         ok: true,
@@ -1798,7 +1791,18 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
     }
     case 'cancelContract': {
       const r = cancelB2BContract(state, player, action.contractId);
-      return { ok: r.ok, message: r.error ?? (en ? 'Contract cancelled.' : 'Kontrakt anulowany.') };
+      return {
+        ok: r.ok,
+        message:
+          r.error ??
+          (r.wasStanding
+            ? en
+              ? 'Standing B2B order terminated (0 penalty).'
+              : 'Stałe zlecenie B2B wypowiedziane (0 kary).'
+            : en
+              ? 'Contract cancelled.'
+              : 'Kontrakt anulowany.'),
+      };
     }
     case 'transferCashB2B': {
       const r = executeCashTransferB2B(
@@ -1973,6 +1977,7 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
     case 'setSpeed': {
       state.speed = action.speed;
       state.speedRequest = null;
+      state.speedVote = null;
       state.lastSyncTimestamp = Date.now();
       return { ok: true };
     }
@@ -1991,8 +1996,140 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       };
     }
     case 'dismissSpeedRequest': {
+      const pendingReq = state.speedRequest;
       state.speedRequest = null;
+      const eligibleIds = getEligibleSpeedVoterIds(state);
+      const nowMs = Date.now();
+      if (pendingReq && eligibleIds.length > 2 && !state.speedVote) {
+        const lastVoteAt = state.lastSpeedVoteAtMs ?? 0;
+        const cooldownLeft = Math.ceil((SPEED_VOTE_COOLDOWN_MS - (nowMs - lastVoteAt)) / 1000);
+        if (lastVoteAt > 0 && cooldownLeft > 0) {
+          return {
+            ok: true,
+            message: en
+              ? `Request dismissed. Speed vote on cooldown (${cooldownLeft}s remaining).`
+              : `Odrzucono prośbę. Głosowanie tempa w trakcie odnowienia (pozostało ${cooldownLeft} s).`,
+          };
+        }
+        const initialVotes: Record<string, 'for' | 'against'> = {};
+        if (eligibleIds.includes(pendingReq.playerId)) {
+          initialVotes[pendingReq.playerId] = 'for';
+        }
+        if (eligibleIds.includes(player.id) && player.id !== pendingReq.playerId) {
+          initialVotes[player.id] = 'against';
+        }
+        state.speedVote = {
+          id: `svote_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+          proposerId: pendingReq.playerId,
+          proposerName: pendingReq.playerName,
+          requestedSpeed: pendingReq.requestedSpeed,
+          votes: initialVotes,
+          eligibleVoterIds: eligibleIds,
+          startedAtMs: nowMs,
+          expiresAtMs: nowMs + SPEED_VOTE_DURATION_MS,
+          secondsRemaining: Math.ceil(SPEED_VOTE_DURATION_MS / 1000),
+        };
+        const speedLabel =
+          pendingReq.requestedSpeed === 0 ? (en ? 'Pause' : 'Pauza') : `${pendingReq.requestedSpeed}×`;
+        pushNotification(
+          state,
+          en ? '🗳️ Speed vote called' : '🗳️ Rozpoczęto głosowanie tempa',
+          en
+            ? `Vote (${Math.ceil(SPEED_VOTE_DURATION_MS / 1000)}s): set simulation speed to ${speedLabel}.`
+            : `Głosowanie (${Math.ceil(SPEED_VOTE_DURATION_MS / 1000)} s): ustawić tempo symulacji na ${speedLabel}?`,
+          'info'
+        );
+        resolveSpeedVoteIfReadyOrExpired(state, nowMs);
+        return {
+          ok: true,
+          message: en
+            ? `Rejected by Host — 15s majority vote started for ${speedLabel}.`
+            : `Odrzucono przez Hosta — otwarto 15-sekundowe głosowanie większościowe (${speedLabel}).`,
+        };
+      }
       return { ok: true };
+    }
+    case 'startSpeedVote': {
+      const eligibleIds = getEligibleSpeedVoterIds(state);
+      if (eligibleIds.length <= 2) {
+        return {
+          ok: false,
+          message: en
+            ? 'Majority speed voting is only active with more than 2 human players.'
+            : 'Głosowanie większościowe nad tempem wymaga więcej niż 2 żywych graczy.',
+        };
+      }
+      if (state.speedVote) {
+        return {
+          ok: false,
+          message: en ? 'A speed vote is already in progress.' : 'Głosowanie nad tempem już trwa.',
+        };
+      }
+      const nowMs = Date.now();
+      const lastVoteAt = state.lastSpeedVoteAtMs ?? 0;
+      const cooldownLeft = Math.ceil((SPEED_VOTE_COOLDOWN_MS - (nowMs - lastVoteAt)) / 1000);
+      if (lastVoteAt > 0 && cooldownLeft > 0) {
+        return {
+          ok: false,
+          message: en
+            ? `Speed voting is on cooldown (${cooldownLeft}s left).`
+            : `Głosowanie nad tempem wymaga odczekania (${cooldownLeft} s).`,
+        };
+      }
+      state.speedRequest = null;
+      state.speedVote = {
+        id: `svote_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+        proposerId: player.id,
+        proposerName: player.name,
+        requestedSpeed: action.speed,
+        votes: { [player.id]: 'for' },
+        eligibleVoterIds: eligibleIds,
+        startedAtMs: nowMs,
+        expiresAtMs: nowMs + SPEED_VOTE_DURATION_MS,
+        secondsRemaining: Math.ceil(SPEED_VOTE_DURATION_MS / 1000),
+      };
+      const speedLabel = action.speed === 0 ? (en ? 'Pause' : 'Pauza') : `${action.speed}×`;
+      pushNotification(
+        state,
+        en ? '🗳️ Speed vote called' : '🗳️ Rozpoczęto głosowanie tempa',
+        en
+          ? `${player.name} proposes game speed ${speedLabel}. Cast your vote!`
+          : `${player.name} proponuje tempo gry ${speedLabel}. Oddaj głos!`,
+        'info'
+      );
+      resolveSpeedVoteIfReadyOrExpired(state, nowMs);
+      return {
+        ok: true,
+        message: en ? `Speed vote started (${speedLabel}).` : `Rozpoczęto głosowanie tempa (${speedLabel}).`,
+      };
+    }
+    case 'castSpeedVote': {
+      const vote = state.speedVote;
+      if (!vote || vote.id !== action.voteId) {
+        return {
+          ok: false,
+          message: en ? 'This speed vote has already ended.' : 'To głosowanie już się zakończyło.',
+        };
+      }
+      if (!vote.eligibleVoterIds.includes(player.id)) {
+        return {
+          ok: false,
+          message: en ? 'You are not eligible to vote here.' : 'Nie możesz głosować w tym głosowaniu.',
+        };
+      }
+      vote.votes[player.id] = action.vote;
+      resolveSpeedVoteIfReadyOrExpired(state, Date.now());
+      return {
+        ok: true,
+        message:
+          action.vote === 'for'
+            ? en
+              ? 'Voted FOR speed change.'
+              : 'Zagłosowano ZA zmianą tempa.'
+            : en
+              ? 'Voted AGAINST speed change.'
+              : 'Zagłosowano PRZECIW zmianie tempa.',
+      };
     }
     case 'batchBuyPlots': {
       const r = batchBuyPlotsForPlayer(state, player, action.plotIds);
@@ -2122,6 +2259,81 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       };
     }
   }
+}
+
+const SPEED_VOTE_DURATION_MS = 15_000;
+const SPEED_VOTE_COOLDOWN_MS = 30_000;
+
+export function getEligibleSpeedVoterIds(state: GameState): string[] {
+  return state.players
+    .filter(
+      (p) =>
+        !p.isAI &&
+        !p.isEliminated &&
+        p.connectionStatus !== 'ai_takeover' &&
+        p.connectionStatus !== 'disconnected'
+    )
+    .map((p) => p.id);
+}
+
+export function resolveSpeedVoteIfReadyOrExpired(state: GameState, nowMs = Date.now()): boolean {
+  const vote = state.speedVote;
+  if (!vote) return false;
+  const currentEligible = new Set(getEligibleSpeedVoterIds(state));
+  const eligibleIds = vote.eligibleVoterIds.filter((id) => currentEligible.has(id));
+  if (eligibleIds.length <= 2) {
+    state.speedVote = null;
+    return true;
+  }
+  vote.eligibleVoterIds = eligibleIds;
+  let forCount = 0;
+  let againstCount = 0;
+  for (const id of eligibleIds) {
+    if (vote.votes[id] === 'for') forCount++;
+    else if (vote.votes[id] === 'against') againstCount++;
+  }
+  const needed = Math.floor(eligibleIds.length / 2) + 1;
+  const maxPossibleFor = eligibleIds.length - againstCount;
+  const nextSeconds = Math.max(0, Math.ceil((vote.expiresAtMs - nowMs) / 1000));
+  const secondsChanged = vote.secondsRemaining !== nextSeconds;
+  vote.secondsRemaining = nextSeconds;
+
+  const en = getCurrentLanguage() === 'en';
+  const speedLabel = vote.requestedSpeed === 0 ? (en ? 'Pause' : 'Pauza') : `${vote.requestedSpeed}×`;
+
+  if (forCount >= needed) {
+    state.speed = vote.requestedSpeed;
+    state.speedVote = null;
+    state.speedRequest = null;
+    state.lastSpeedVoteAtMs = nowMs;
+    state.lastSyncTimestamp = nowMs;
+    pushNotification(
+      state,
+      en ? '🗳️ Speed vote passed' : '🗳️ Głosowanie tempa przyjęte',
+      en
+        ? `Majority (${forCount}/${eligibleIds.length}) approved speed ${speedLabel}.`
+        : `Większość (${forCount}/${eligibleIds.length}) zatwierdziła tempo ${speedLabel}.`,
+      'success'
+    );
+    return true;
+  }
+
+  if (maxPossibleFor < needed || nowMs >= vote.expiresAtMs) {
+    state.speedVote = null;
+    state.lastSpeedVoteAtMs = nowMs;
+    state.lastSyncTimestamp = nowMs;
+    pushNotification(
+      state,
+      en ? '🗳️ Speed vote rejected' : '🗳️ Głosowanie tempa odrzucone',
+      en
+        ? `Proposal for ${speedLabel} failed to reach >50% majority (${forCount}/${eligibleIds.length}).`
+        : `Propozycja tempa ${speedLabel} nie uzyskała większości >50% (${forCount}/${eligibleIds.length}).`,
+      'info'
+    );
+    return true;
+  }
+
+  return secondsChanged;
 }
 
 function findPlayerBuilding(state: GameState, playerId: string, buildingId: string) {

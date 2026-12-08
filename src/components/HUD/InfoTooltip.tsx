@@ -116,7 +116,9 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({
   cons,
   ariaLabel = 'Więcej informacji',
 }) => {
-  const [open, setOpen] = useState(false);
+  const [hoverOpen, setHoverOpen] = useState(false);
+  const [pinnedOpen, setPinnedOpen] = useState(false);
+  const open = hoverOpen || pinnedOpen;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const closeTimerRef = useRef<number | null>(null);
@@ -130,27 +132,31 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({
 
   const handleMouseEnter = () => {
     clearCloseTimer();
-    setOpen(true);
+    setHoverOpen(true);
   };
 
   const handleMouseLeave = () => {
     clearCloseTimer();
     closeTimerRef.current = window.setTimeout(() => {
-      setOpen(false);
+      setHoverOpen(false);
     }, 110);
   };
 
   useEffect(() => {
     if (!open) return;
+    const closeAll = () => {
+      setHoverOpen(false);
+      setPinnedOpen(false);
+    };
     const onOutside = (e: PointerEvent) => {
       const target = e.target as Node | null;
       if (!target || wrapRef.current?.contains(target)) return;
-      setOpen(false);
+      closeAll();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') closeAll();
     };
-    const onScrollOrResize = () => setOpen(false);
+    const onScrollOrResize = () => closeAll();
 
     document.addEventListener('pointerdown', onOutside);
     window.addEventListener('keydown', onKey);
@@ -180,7 +186,12 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({
           e.preventDefault();
           e.stopPropagation();
           clearCloseTimer();
-          setOpen((v) => !v);
+          if (pinnedOpen) {
+            setPinnedOpen(false);
+            setHoverOpen(false);
+          } else {
+            setPinnedOpen(true);
+          }
         }}
         className="w-4 h-4 rounded-full inline-flex items-center justify-center text-[12px] leading-none text-slate-400 hover:text-sky-400 focus:text-sky-400 focus:outline-none transition-colors cursor-help select-none"
       >

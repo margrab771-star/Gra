@@ -10,8 +10,27 @@ import {
   canTransportGoodsBetweenPlots,
   consumeReachableWarehouseStock,
   getCargoTransportModeBetweenPlayers,
+  getPlayerUnlocatedStock,
 } from './TransportSystem';
 import type { B2BContract, CashTransferRecord, GameState, Player, ResourceType } from './types';
+
+function pushContractNotif(
+  state: GameState,
+  title: string,
+  message: string,
+  severity: 'info' | 'success' | 'warning' | 'danger'
+): void {
+  state.notifications = [
+    {
+      id: `ctr_notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      message,
+      severity,
+      tick: state.time.tick,
+    },
+    ...state.notifications,
+  ].slice(0, 6);
+}
 
 export interface B2BFuelReceipt {
   contractId: string;
@@ -24,7 +43,7 @@ export interface B2BFuelReceipt {
 }
 
 export interface ProposeContractOptions {
-  kind?: 'recurring' | 'spot' | 'barter';
+  kind?: 'recurring' | 'spot' | 'barter' | 'standing';
   barterResource?: ResourceType;
   barterQtyPerTick?: number;
   openListing?: boolean;
@@ -53,7 +72,8 @@ export function proposeB2BContract(
   }
 
   const kind = opts.kind ?? 'recurring';
-  const effectiveDuration = kind === 'spot' ? 1 : durationTicks;
+  const effectiveDuration =
+    kind === 'spot' ? 1 : kind === 'standing' ? 999_999 : durationTicks;
   if (quantityPerTick <= 0 || effectiveDuration <= 0) {
     return {
       ok: false,
@@ -214,7 +234,7 @@ function evaluateAIContractAcceptance(
   offeredPrice: number,
   quantityPerTick: number,
   playerIsSelling: boolean,
-  kind: 'recurring' | 'spot' | 'barter',
+  kind: 'recurring' | 'spot' | 'barter' | 'standing',
   barterResource?: ResourceType,
   barterQtyPerTick?: number
 ): 'active' | 'cancelled' {
@@ -381,19 +401,42 @@ export function cancelB2BContract(
   state: GameState,
   player: Player,
   contractId: string
-): { ok: boolean; error?: string } {
+): { ok: boolean; error?: string; wasStanding?: boolean; zeroPenalty?: boolean } {
   const en = getCurrentLanguage() === 'en';
   const c = state.contracts.find((ct) => ct.id === contractId);
   if (!c) return { ok: false, error: en ? 'Contract not found.' : 'Nie znaleziono kontraktu.' };
   if (c.sellerId !== player.id && c.buyerId !== player.id) {
     return { ok: false, error: en ? 'Not authorized to cancel this contract.' : 'Brak uprawnień do zerwania umowy.' };
   }
-  if (c.status === 'active' && c.kind !== 'spot') {
+  const wasActive = c.status === 'active';
+  const zeroPenalty = !wasActive || c.kind === 'spot' || c.kind === 'standing';
+  if (wasActive && c.kind !== 'spot' && c.kind !== 'standing') {
     const penalty = Math.round(c.quantityPerTick * Math.max(100, c.pricePerUnit) * 2.5);
     player.cash -= penalty;
   }
   c.status = 'cancelled';
-  return { ok: true };
+  if (wasActive) {
+    const rd = RESOURCE_DEFINITIONS[c.resource];
+    const rName = rd ? rd.name : c.resource;
+    const isSeller = c.sellerId === player.id;
+    const actorName = player.companyName;
+    const otherName = isSeller ? c.buyerName : c.sellerName;
+    pushContractNotif(
+      state,
+      c.kind === 'standing'
+        ? en
+          ? '♾️ Standing B2B Order Terminated'
+          : '♾️ Wypowiedziano Stałe Zlecenie B2B'
+        : en
+          ? '📄 B2B Contract Cancelled'
+          : '📄 Rozwiązano Kontrakt B2B',
+      en
+        ? `${actorName} terminated B2B deal (${c.quantityPerTick}/T ${c.resource}) with ${otherName}${c.kind === 'standing' ? ' (0 penalty)' : ''}.`
+        : `${actorName} zakończył umowę B2B (${c.quantityPerTick}/T ${rName}) z ${otherName}${c.kind === 'standing' ? ' (0 kary)' : ''}.`,
+      'info'
+    );
+  }
+  return { ok: true, wasStanding: c.kind === 'standing', zeroPenalty };
 }
 
 export function executeCashTransferB2B(
@@ -485,21 +528,18 @@ function executeContractSettlement(
     const buyerStock = buyer.warehouseStockpile[c.barterResource] ?? 0;
     const giveRatio = Math.min(sellerStock / c.quantityPerTick, buyerStock / (c.barterQtyPerTick ?? 1), 1);
     if (giveRatio <= 0.01) {
+      c.blockedReason = en
+        ? 'Insufficient barter stock on seller or buyer side.'
+        : 'Brak wystarczającego towaru do wymiany barterowej po jednej ze stron.';
       return { settled: false, qty: 0, arrivalPlotId: '', fromPlotId: '', mode: 'road' };
     }
     const qtyA = Number((c.quantityPerTick * giveRatio).toFixed(2));
     const qtyB = Number(((c.barterQtyPerTick ?? 1) * giveRatio).toFixed(2));
 
     consumeReachableWarehouseStock(state, seller, arrivalPlot, c.resource, qtyA, buyer.id);
-    if ((seller.warehouseStockpile[c.resource] ?? 0) >= qtyA && (!seller.stockLocations || Object.keys(seller.stockLocations).length === 0)) {
-      seller.warehouseStockpile[c.resource] = Math.max(0, (seller.warehouseStockpile[c.resource] ?? 0) - qtyA);
-    }
     addPlotWarehouseStock(buyer, arrivalPlot.id, c.resource, qtyA);
 
     consumeReachableWarehouseStock(state, buyer, departurePlot, c.barterResource, qtyB, seller.id);
-    if ((buyer.warehouseStockpile[c.barterResource] ?? 0) >= qtyB && (!buyer.stockLocations || Object.keys(buyer.stockLocations).length === 0)) {
-      buyer.warehouseStockpile[c.barterResource] = Math.max(0, (buyer.warehouseStockpile[c.barterResource] ?? 0) - qtyB);
-    }
     addPlotWarehouseStock(seller, departurePlot.id, c.barterResource, qtyB);
 
     c.totalValueDelivered += Math.round(qtyA * getResourcePrice(state, c.resource));
@@ -515,9 +555,8 @@ function executeContractSettlement(
     return { settled: true, qty: qtyA, arrivalPlotId: arrivalPlot.id, fromPlotId: departurePlot.id, mode: route.mode };
   }
 
-  // Wyłącznie realny, fizyczny towar znajdujący się w magazynach lub dedykowanym składowisku budynków (zero dublowania sprzedaży rynkowej!)
+  // Wyłącznie realny, fizyczny towar znajdujący się w magazynach (zlokalizowanych + nieprzypisanej puli) lub w składowiskach budynków
   let reachableWarehouseStock = 0;
-  const hasLocMap = Boolean(seller.stockLocations && Object.keys(seller.stockLocations).length > 0);
   if (seller.stockLocations) {
     for (const [locId, map] of Object.entries(seller.stockLocations)) {
       const amt = map[c.resource] ?? 0;
@@ -528,9 +567,8 @@ function executeContractSettlement(
       }
     }
   }
-  if (!hasLocMap) {
-    reachableWarehouseStock = seller.warehouseStockpile[c.resource] ?? 0;
-  }
+  const unlocatedStock = getPlayerUnlocatedStock(seller, c.resource);
+  reachableWarehouseStock += unlocatedStock;
 
   const reachableBuildingStoragePlots = state.plots.filter(
     (p) =>
@@ -546,22 +584,33 @@ function executeContractSettlement(
   );
 
   const maxAvailable = reachableWarehouseStock + reachableBuildingStorage;
-  const deliverable = Number(Math.min(c.quantityPerTick, maxAvailable).toFixed(2));
-  const value = Math.round(deliverable * c.pricePerUnit);
+  let deliverable = Number(Math.min(c.quantityPerTick, maxAvailable).toFixed(2));
+  if (deliverable <= 0.001) {
+    const rd = RESOURCE_DEFINITIONS[c.resource];
+    c.blockedReason = en
+      ? `Seller has no ${c.resource} in warehouse stockpile.`
+      : `Sprzedawca nie ma ${rd?.genitiveName ?? c.resource} w magazynach.`;
+    return { settled: false, qty: 0, arrivalPlotId: '', fromPlotId: '', mode: 'road' };
+  }
+
+  let value = Math.round(deliverable * c.pricePerUnit);
+  if (buyer.cash < value) {
+    const affordableQty = Math.floor((buyer.cash / Math.max(1, c.pricePerUnit)) * 100) / 100;
+    if (affordableQty >= 1) {
+      deliverable = Math.min(deliverable, affordableQty);
+      value = Math.round(deliverable * c.pricePerUnit);
+    } else {
+      c.blockedReason = en
+        ? `Buyer lacks cash (${Math.round(value)} required).`
+        : `Kupujący nie ma wystarczającej gotówki (${Math.round(value)} wymagane).`;
+      return { settled: false, qty: 0, arrivalPlotId: '', fromPlotId: '', mode: 'road' };
+    }
+  }
 
   if (deliverable > 0 && buyer.cash >= value) {
     let remainingToDeduct = deliverable;
-    if (hasLocMap) {
-      const taken = consumeReachableWarehouseStock(state, seller, arrivalPlot, c.resource, remainingToDeduct, buyer.id);
-      remainingToDeduct = Math.max(0, Number((remainingToDeduct - taken.consumed).toFixed(2)));
-    } else if (reachableWarehouseStock > 0) {
-      const legacyTake = Math.min(remainingToDeduct, seller.warehouseStockpile[c.resource] ?? 0);
-      seller.warehouseStockpile[c.resource] = Math.max(
-        0,
-        Number(((seller.warehouseStockpile[c.resource] ?? 0) - legacyTake).toFixed(2))
-      );
-      remainingToDeduct = Math.max(0, Number((remainingToDeduct - legacyTake).toFixed(2)));
-    }
+    const taken = consumeReachableWarehouseStock(state, seller, arrivalPlot, c.resource, remainingToDeduct, buyer.id);
+    remainingToDeduct = Math.max(0, Number((remainingToDeduct - taken.consumed).toFixed(2)));
 
     for (const bp of reachableBuildingStoragePlots) {
       if (remainingToDeduct <= 0.001 || !bp.building) break;
@@ -575,6 +624,9 @@ function executeContractSettlement(
 
     const actuallyDelivered = Number((deliverable - remainingToDeduct).toFixed(2));
     if (actuallyDelivered <= 0.001) {
+      c.blockedReason = en
+        ? 'No deliverable stock along reachable routes.'
+        : 'Brak towaru osiągalnego po aktywnych trasach dostaw.';
       return { settled: false, qty: 0, arrivalPlotId: '', fromPlotId: '', mode: 'road' };
     }
     const settledValue = Math.round(actuallyDelivered * c.pricePerUnit);
@@ -605,6 +657,7 @@ function executeContractSettlement(
 export function processContractsTick(state: GameState): B2BFuelReceipt[] {
   state.b2bRoutes = [];
   const receipts: B2BFuelReceipt[] = [];
+  const en = getCurrentLanguage() === 'en';
 
   for (const c of state.contracts) {
     if (c.status !== 'active') continue;
@@ -617,6 +670,8 @@ export function processContractsTick(state: GameState): B2BFuelReceipt[] {
 
     const res = executeContractSettlement(state, c, seller, buyer);
     if (res.settled && res.qty > 0) {
+      c.missedTicks = 0;
+      c.blockedReason = undefined;
       receipts.push({
         contractId: c.id,
         buyerId: buyer.id,
@@ -626,16 +681,49 @@ export function processContractsTick(state: GameState): B2BFuelReceipt[] {
         fromPlotId: res.fromPlotId,
         mode: res.mode,
       });
-    }
 
-    c.remainingTicks -= 1;
-    if (c.remainingTicks <= 0) {
-      c.status = 'completed';
-      if (seller.statsAccum) {
-        seller.statsAccum.b2bContractsCompleted = (seller.statsAccum.b2bContractsCompleted ?? 0) + 1;
+      if (c.kind !== 'standing') {
+        c.remainingTicks -= 1;
+        if (c.remainingTicks <= 0) {
+          c.status = 'completed';
+          if (seller.statsAccum) {
+            seller.statsAccum.b2bContractsCompleted = (seller.statsAccum.b2bContractsCompleted ?? 0) + 1;
+          }
+          if (buyer.statsAccum) {
+            buyer.statsAccum.b2bContractsCompleted = (buyer.statsAccum.b2bContractsCompleted ?? 0) + 1;
+          }
+        }
       }
-      if (buyer.statsAccum) {
-        buyer.statsAccum.b2bContractsCompleted = (buyer.statsAccum.b2bContractsCompleted ?? 0) + 1;
+    } else {
+      c.missedTicks = (c.missedTicks ?? 0) + 1;
+      c.lastMissedTick = state.time.tick;
+      const reasonText =
+        c.blockedReason ??
+        (en ? 'Delivery conditions not met.' : 'Warunki realizacji dostawy nie zostały spełnione.');
+      c.blockedReason = reasonText;
+
+      if (c.missedTicks === 1 && (!seller.isAI || !buyer.isAI)) {
+        pushContractNotif(
+          state,
+          en ? '⚠️ B2B Delivery Paused' : '⚠️ Wstrzymano dostawę B2B',
+          en
+            ? `${c.sellerName} → ${c.buyerName} (${c.resource}): ${reasonText}`
+            : `${c.sellerName} → ${c.buyerName} (${RESOURCE_DEFINITIONS[c.resource]?.name ?? c.resource}): ${reasonText}`,
+          'warning'
+        );
+      }
+      if (c.missedTicks >= 6) {
+        c.status = 'cancelled';
+        if (!seller.isAI || !buyer.isAI) {
+          pushContractNotif(
+            state,
+            en ? '❌ B2B Contract Auto-Cancelled' : '❌ Kontrakt B2B wygasł automatycznie',
+            en
+              ? `${c.sellerName} → ${c.buyerName} (${c.resource}) cancelled after 6 consecutive missed cycles: ${reasonText}`
+              : `${c.sellerName} → ${c.buyerName} (${RESOURCE_DEFINITIONS[c.resource]?.name ?? c.resource}) anulowany po 6 niewykonanych cyklach: ${reasonText}`,
+            'danger'
+          );
+        }
       }
     }
   }

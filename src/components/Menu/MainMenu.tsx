@@ -495,7 +495,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               🚩 {t('report.footerBtn')}
             </button>
           </div>
-          <span className="font-mono text-slate-500">Market Dominion v1.3 Online</span>
+          <span className="font-mono text-slate-500">Market Dominion v1.4 Online</span>
         </div>
       </div>
 

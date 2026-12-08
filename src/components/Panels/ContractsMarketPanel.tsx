@@ -21,7 +21,7 @@ interface ContractsMarketPanelProps {
     duration: number,
     isSelling: boolean,
     opts?: {
-      kind?: 'recurring' | 'spot' | 'barter';
+      kind?: 'recurring' | 'spot' | 'barter' | 'standing';
       barterResource?: ResourceType;
       barterQtyPerTick?: number;
       openListing?: boolean;
@@ -90,7 +90,7 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
   );
   const [counterDrafts, setCounterDrafts] = useState<Record<string, number>>({});
   const [partnerId, setPartnerId] = useState(rivals[0]?.id ?? 'OPEN');
-  const [kind, setKind] = useState<'recurring' | 'spot' | 'barter'>('recurring');
+  const [kind, setKind] = useState<'recurring' | 'standing' | 'spot' | 'barter'>('recurring');
   const [resource, setResource] = useState<ResourceType>('steel');
   const [barterResource, setBarterResource] = useState<ResourceType>('coal');
   const [barterQty, setBarterQty] = useState(10);
@@ -723,7 +723,13 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
                                   ? `For ${c.barterQtyPerTick} ${brUnit} ${brName}`
                                   : `Za ${c.barterQtyPerTick} ${brd.unit} ${brd.genitiveName}`
                                 : `${formatMoney(c.pricePerUnit)}/${lang === 'en' ? 'u' : 'j'} · ${
-                                    c.kind === 'spot' ? 'Spot (1×)' : `${c.durationTicks}T`
+                                    c.kind === 'spot'
+                                      ? 'Spot (1×)'
+                                      : c.kind === 'standing'
+                                        ? lang === 'en'
+                                          ? '♾️ Standing'
+                                          : '♾️ Bezterminowy'
+                                        : `${c.durationTicks}T`
                                   }`}
                             </div>
                           </div>
@@ -757,10 +763,11 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
                   <div className="font-semibold text-slate-100 text-sm">
                     {lang === 'en' ? 'B2B Contract Builder' : 'Kreator Kontraktu B2B'}
                   </div>
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {(
                       [
-                        { k: 'recurring', l: lang === 'en' ? '🔄 Recurring Supply' : '🔄 Stała Dostawa' },
+                        { k: 'recurring', l: lang === 'en' ? '🔄 Fixed Term' : '🔄 Na czas określony' },
+                        { k: 'standing', l: lang === 'en' ? '♾️ Standing Order (No End)' : '♾️ Stałe zlecenie (Bezterminowe)' },
                         { k: 'spot', l: lang === 'en' ? '⚡ Spot (One-off)' : '⚡ Spot (Jednorazowy)' },
                         { k: 'barter', l: lang === 'en' ? '⚖️ Barter (Good↔Good)' : '⚖️ Barter (Surowiec↔Surowiec)' },
                       ] as const
@@ -771,7 +778,9 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
                         onClick={() => setKind(tabKind.k)}
                         className={`px-2.5 py-1 rounded border text-[11px] font-semibold ${
                           kind === tabKind.k
-                            ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                            ? tabKind.k === 'standing'
+                              ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                              : 'bg-sky-500/20 border-sky-400 text-sky-200'
                             : 'bg-[#151c28] border-[#243044] text-slate-400'
                         }`}
                       >
@@ -781,127 +790,199 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
-                  <select
-                    value={partnerId}
-                    onChange={(e) => setPartnerId(e.target.value)}
-                    className="bg-[#151c28] border border-[#2d3b52] rounded px-2 py-2 text-slate-100"
-                  >
-                    <option value="OPEN">
-                      {lang === 'en' ? '📋 Open Board (Everyone)' : '📋 Tablica Otwarta (Wszyscy)'}
-                    </option>
-                    {rivals.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.companyName}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={isSelling ? 'sell' : 'buy'}
-                    onChange={(e) => setIsSelling(e.target.value === 'sell')}
-                    className="bg-[#151c28] border border-[#2d3b52] rounded px-2 py-2 text-slate-100"
-                  >
-                    <option value="sell">
-                      {lang === 'en' ? 'Delivering (Sell)' : 'Dostarczam (Sprzedaż)'}
-                    </option>
-                    <option value="buy">
-                      {lang === 'en' ? 'Ordering (Buy)' : 'Zamawiam (Zakup)'}
-                    </option>
-                  </select>
-                  <select
-                    value={resource}
-                    onChange={(e) => {
-                      const r = e.target.value as ResourceType;
-                      setResource(r);
-                      setPrice(gameState.resourcePrices.find((p) => p.type === r)?.price ?? 200);
-                    }}
-                    className="bg-[#151c28] border border-[#2d3b52] rounded px-2 py-2 text-slate-100"
-                  >
-                    {TRADEABLE_RESOURCE_LIST.map((rk) => {
-                      const rd = RESOURCE_DEFINITIONS[rk];
-                      return (
-                        <option key={rd.type} value={rd.type}>
-                          {rd.emoji} {localizeResourceName(rd.type, rd.name, lang)}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <DarkNumberInput value={qty} onChange={setQty} min={1} step={1} />
-                  {kind === 'barter' ? (
-                    <select
-                      value={barterResource}
-                      onChange={(e) => setBarterResource(e.target.value as ResourceType)}
-                      className="bg-[#151c28] border border-[#2d3b52] rounded px-2 py-2 text-slate-100"
-                    >
-                      {TRADEABLE_RESOURCE_LIST.map((rk) => {
-                        const rd = RESOURCE_DEFINITIONS[rk];
-                        return (
-                          <option key={rd.type} value={rd.type}>
-                            {lang === 'en' ? 'For:' : 'Za:'} {rd.emoji}{' '}
-                            {localizeResourceName(rd.type, rd.name, lang)}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  ) : (
-                    <DarkNumberInput value={price} onChange={setPrice} min={10} step={10} />
-                  )}
-                </div>
+                {(() => {
+                  const selResDef = RESOURCE_DEFINITIONS[resource];
+                  const selUnit = localizeResourceUnit(selResDef.unit, lang);
+                  const mktPrice =
+                    gameState.resourcePrices.find((rp) => rp.type === resource)?.price ?? 200;
+                  const pctVsMkt =
+                    mktPrice > 0 ? Math.round(((price - mktPrice) / mktPrice) * 100) : 0;
+                  const cycleVal = Math.round(qty * price);
+                  return (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                            {lang === 'en' ? 'Counterparty / Board' : 'Partner B2B / Tablica'}
+                          </label>
+                          <select
+                            value={partnerId}
+                            onChange={(e) => setPartnerId(e.target.value)}
+                            className="bg-[#151c28] border border-[#2d3b52] rounded px-2 py-2 text-slate-100"
+                          >
+                            <option value="OPEN">
+                              {lang === 'en' ? '📋 Open Board (Everyone)' : '📋 Tablica Otwarta (Wszyscy)'}
+                            </option>
+                            {rivals.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.companyName}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  {kind === 'barter' ? (
-                    <div className="flex items-center gap-2 text-slate-400">
-                      <span>{lang === 'en' ? 'Barter quantity:' : 'Ilość wzajemna:'}</span>
-                      <DarkNumberInput
-                        value={barterQty}
-                        onChange={setBarterQty}
-                        min={1}
-                        step={1}
-                        className="w-28"
-                      />
-                    </div>
-                  ) : kind === 'spot' ? (
-                    <span className="text-slate-400">
-                      {lang === 'en'
-                        ? 'Instant one-off warehouse settlement'
-                        : 'Natychmiastowa jednorazowa wymiana magazynowa'}
-                    </span>
-                  ) : (
-                    <div className="flex items-center gap-2 text-slate-400">
-                      <span>{lang === 'en' ? 'Duration:' : 'Czas trwania:'}</span>
-                      <DarkNumberInput
-                        value={duration}
-                        onChange={setDuration}
-                        min={5}
-                        max={150}
-                        step={5}
-                        className="w-28"
-                      />
-                      <span>{lang === 'en' ? 'ticks' : 'cykli'}</span>
-                    </div>
-                  )}
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                            {lang === 'en' ? 'Your Side' : 'Strona Umowy'}
+                          </label>
+                          <select
+                            value={isSelling ? 'sell' : 'buy'}
+                            onChange={(e) => setIsSelling(e.target.value === 'sell')}
+                            className="bg-[#151c28] border border-[#2d3b52] rounded px-2 py-2 text-slate-100"
+                          >
+                            <option value="sell">
+                              {lang === 'en' ? 'Delivering (Sell)' : 'Dostarczam (Sprzedaż)'}
+                            </option>
+                            <option value="buy">
+                              {lang === 'en' ? 'Ordering (Buy)' : 'Zamawiam (Zakup)'}
+                            </option>
+                          </select>
+                        </div>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onPropose(partnerId, resource, qty, price, duration, isSelling, {
-                        kind,
-                        barterResource: kind === 'barter' ? barterResource : undefined,
-                        barterQtyPerTick: kind === 'barter' ? barterQty : undefined,
-                        openListing: partnerId === 'OPEN',
-                      })
-                    }
-                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
-                  >
-                    {partnerId === 'OPEN'
-                      ? lang === 'en'
-                        ? '📢 Post on B2B Board'
-                        : '📢 Wystaw na Tablicę B2B'
-                      : lang === 'en'
-                        ? '📤 Send Offer for Approval'
-                        : '📤 Wyślij Ofertę do Akceptacji'}
-                  </button>
-                </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                            {lang === 'en' ? 'Resource / Good' : 'Surowiec / Towar'}
+                          </label>
+                          <select
+                            value={resource}
+                            onChange={(e) => {
+                              const r = e.target.value as ResourceType;
+                              setResource(r);
+                              setPrice(gameState.resourcePrices.find((p) => p.type === r)?.price ?? 200);
+                            }}
+                            className="bg-[#151c28] border border-[#2d3b52] rounded px-2 py-2 text-slate-100"
+                          >
+                            {TRADEABLE_RESOURCE_LIST.map((rk) => {
+                              const rd = RESOURCE_DEFINITIONS[rk];
+                              return (
+                                <option key={rd.type} value={rd.type}>
+                                  {rd.emoji} {localizeResourceName(rd.type, rd.name, lang)}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                            {lang === 'en' ? `Qty / tick (${selUnit})` : `Ilość / cykl (${selUnit})`}
+                          </label>
+                          <DarkNumberInput value={qty} onChange={setQty} min={1} step={1} />
+                        </div>
+
+                        {kind === 'barter' ? (
+                          <div className="flex flex-col gap-1">
+                            <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                              {lang === 'en' ? 'Counter-resource' : 'Surowiec wzajemny'}
+                            </label>
+                            <select
+                              value={barterResource}
+                              onChange={(e) => setBarterResource(e.target.value as ResourceType)}
+                              className="bg-[#151c28] border border-[#2d3b52] rounded px-2 py-2 text-slate-100"
+                            >
+                              {TRADEABLE_RESOURCE_LIST.map((rk) => {
+                                const rd = RESOURCE_DEFINITIONS[rk];
+                                return (
+                                  <option key={rd.type} value={rd.type}>
+                                    {lang === 'en' ? 'For:' : 'Za:'} {rd.emoji}{' '}
+                                    {localizeResourceName(rd.type, rd.name, lang)}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                                {lang === 'en' ? `Price / 1 ${selUnit}` : `Cena za 1 ${selUnit}`}
+                              </label>
+                              <span
+                                className={`text-[10px] font-mono ${
+                                  pctVsMkt > 0
+                                    ? 'text-amber-300'
+                                    : pctVsMkt < 0
+                                      ? 'text-emerald-300'
+                                      : 'text-slate-400'
+                                }`}
+                              >
+                                {lang === 'en' ? 'Mkt:' : 'Ryn:'} {formatMoney(mktPrice)} (
+                                {pctVsMkt > 0 ? `+${pctVsMkt}%` : `${pctVsMkt}%`})
+                              </span>
+                            </div>
+                            <DarkNumberInput value={price} onChange={setPrice} min={10} step={10} />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        {kind === 'barter' ? (
+                          <div className="flex items-center gap-2 text-slate-400">
+                            <span>{lang === 'en' ? 'Barter quantity / tick:' : 'Ilość wzajemna / cykl:'}</span>
+                            <DarkNumberInput
+                              value={barterQty}
+                              onChange={setBarterQty}
+                              min={1}
+                              step={1}
+                              className="w-28"
+                            />
+                          </div>
+                        ) : kind === 'spot' ? (
+                          <span className="text-slate-400 text-xs">
+                            ⚡{' '}
+                            {lang === 'en'
+                              ? `Instant 1-tick warehouse settlement · Value: ${formatMoney(cycleVal)}`
+                              : `Natychmiastowa 1-cyklowa dostawa magazynowa · Wartość: ${formatMoney(cycleVal)}`}
+                          </span>
+                        ) : kind === 'standing' ? (
+                          <span className="px-2.5 py-1 rounded bg-emerald-950/40 border border-emerald-500/35 text-emerald-200 text-xs">
+                            {lang === 'en'
+                              ? `♾️ Standing contract (${formatMoney(cycleVal)}/tick) · 0 termination penalty · auto-cancels after 6 missed cycles`
+                              : `♾️ Zlecenie bezterminowe (${formatMoney(cycleVal)}/cykl) · 0 kary za wypowiedzenie · wygasa po 6 pustych cyklach`}
+                          </span>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-2 text-slate-400 text-xs">
+                            <span>{lang === 'en' ? 'Duration:' : 'Czas trwania:'}</span>
+                            <DarkNumberInput
+                              value={duration}
+                              onChange={setDuration}
+                              min={5}
+                              max={150}
+                              step={5}
+                              className="w-24"
+                            />
+                            <span>{lang === 'en' ? 'ticks' : 'cykli'}</span>
+                            <span className="text-sky-300 font-mono">
+                              · {formatMoney(cycleVal)}/{lang === 'en' ? 'T' : 'cykl'} (
+                              {formatMoney(cycleVal * duration)} {lang === 'en' ? 'total' : 'łącznie'})
+                            </span>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onPropose(partnerId, resource, qty, price, kind === 'standing' ? 999_999 : duration, isSelling, {
+                              kind,
+                              barterResource: kind === 'barter' ? barterResource : undefined,
+                              barterQtyPerTick: kind === 'barter' ? barterQty : undefined,
+                              openListing: partnerId === 'OPEN',
+                            })
+                          }
+                          className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                        >
+                          {partnerId === 'OPEN'
+                            ? lang === 'en'
+                              ? '📢 Post on B2B Board'
+                              : '📢 Wystaw na Tablicę B2B'
+                            : lang === 'en'
+                              ? '📤 Send Offer for Approval'
+                              : '📤 Wyślij Ofertę do Akceptacji'}
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Przelew Gotówki B2B między graczami */}
@@ -1037,11 +1118,18 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
                         className="p-3 rounded-lg bg-[#0b0f17] border border-[#243044] flex flex-wrap items-center justify-between gap-2"
                       >
                         <div>
-                          <div className="font-semibold text-slate-100">
-                            {rd.emoji} {rName} · {c.quantityPerTick} {rUnit}/T{' '}
-                            {c.kind === 'barter' && brd
-                              ? `↔ ${c.barterQtyPerTick} ${brUnit} ${brName}`
-                              : `× ${formatMoney(c.pricePerUnit)}`}
+                          <div className="font-semibold text-slate-100 flex flex-wrap items-center gap-1.5">
+                            <span>
+                              {rd.emoji} {rName} · {c.quantityPerTick} {rUnit}/T{' '}
+                              {c.kind === 'barter' && brd
+                                ? `↔ ${c.barterQtyPerTick} ${brUnit} ${brName}`
+                                : `× ${formatMoney(c.pricePerUnit)}`}
+                            </span>
+                            {c.kind === 'standing' && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold">
+                                {lang === 'en' ? '♾️ Standing (0 penalty)' : '♾️ Stałe zlecenie (0 kary)'}
+                              </span>
+                            )}
                           </div>
                           <div className="text-slate-400 flex flex-wrap items-center gap-2">
                             <span>
@@ -1075,20 +1163,39 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
                               </span>
                             )}
                           </div>
-                          {c.transportMode === 'blocked' && c.blockedReason && (
-                            <div className="text-[10px] text-rose-300 mt-0.5">{c.blockedReason}</div>
+                          {c.blockedReason && (
+                            <div className="text-[11px] text-amber-300 mt-0.5">
+                              ⚠️ {c.blockedReason}
+                              {(c.missedTicks ?? 0) > 0 && (
+                                <span className="ml-1.5 font-mono text-rose-300">
+                                  ({lang === 'en' ? `Missed ${c.missedTicks}/6` : `Puste cykle: ${c.missedTicks}/6`})
+                                </span>
+                              )}
+                            </div>
                           )}
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="font-mono text-sky-300">
-                            {c.remainingTicks} {lang === 'en' ? 'ticks' : 'cykli'}
+                            {c.kind === 'standing'
+                              ? '♾️'
+                              : `${c.remainingTicks} ${lang === 'en' ? 'ticks' : 'cykli'}`}
                           </span>
                           <button
                             type="button"
                             onClick={() => onCancel(c.id)}
-                            className="px-2.5 py-1 rounded bg-rose-950/40 hover:bg-rose-900/60 border border-rose-500/30 text-rose-300"
+                            className={`px-2.5 py-1 rounded border text-xs font-semibold ${
+                              c.kind === 'standing'
+                                ? 'bg-slate-800 hover:bg-slate-700 border-emerald-500/40 text-emerald-200'
+                                : 'bg-rose-950/40 hover:bg-rose-900/60 border-rose-500/30 text-rose-300'
+                            }`}
                           >
-                            {lang === 'en' ? 'Break Deal' : 'Zerwij'}
+                            {c.kind === 'standing'
+                              ? lang === 'en'
+                                ? 'Terminate (0 penalty)'
+                                : 'Zakończ (0 kary)'
+                              : lang === 'en'
+                                ? 'Break Deal'
+                                : 'Zerwij'}
                           </button>
                         </div>
                       </div>

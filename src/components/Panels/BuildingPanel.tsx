@@ -5,12 +5,19 @@ import { BUILDING_DEFINITIONS } from '../../data/buildings';
 import {
   getInsurancePremiumPerTick,
   getPhysicalInputSpecsForBuilding,
+  getPlayerTotalStockCapacity,
+  getPlayerTotalStockUsed,
   getPlayerWarehouseCapacitySummary,
   getPowerPlantFuelSpec,
+  getRebuildRuinsCost,
   getRepairCost,
   getResourceStorageSplitPercent,
 } from '../../engine/BuildingSystem';
-import { getSafetyCoverageForPlot, getStationEffectiveMaxFleet } from '../../engine/HazardSystem';
+import {
+  getSafetyCoverageForPlot,
+  getStationEffectiveMaxFleet,
+  isPoliceProtectedBuildingType,
+} from '../../engine/HazardSystem';
 import {
   calculateZUSBreakdown,
   getTrainAllCrewsMaxSummary,
@@ -61,6 +68,7 @@ interface BuildingPanelProps {
   onCancelContract?: (contractId: string) => void;
   onBuyServiceVehicle?: (buildingId: string) => void;
   onDemolish: (plotId: string) => void;
+  onRebuildRuins?: (plotId: string) => void;
   onCloneBuilding?: (buildingType: BuildingType) => void;
   onStartCloneBlueprint?: (buildingId: string, buildingType: BuildingType) => void;
   onToggleInsurance?: (buildingId: string) => void;
@@ -112,6 +120,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
     onCancelContract,
     onBuyServiceVehicle,
     onDemolish,
+    onRebuildRuins,
     onCloneBuilding,
     onStartCloneBlueprint,
     onToggleInsurance,
@@ -395,26 +404,59 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
             );
           })()}
 
-        {/* Widok RUIN po pożarze lub katastrofie */}
+        {/* Widok RUIN po pożarze, rabunku lub katastrofie */}
         {building.destroyedRuins && (
           <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-500/60 space-y-2 text-xs">
             <div className="font-bold text-rose-200 flex items-center gap-1.5">
               <span>{t('bldg.ruinsTitle')}</span>
+              {building.ruinsCause === 'robbery' && (
+                <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-100 text-[10px]">
+                  {lang === 'en' ? '🚨 Destroyed by Robbery (0% ins.)' : '🚨 Zniszczony przez Napad (0% polisy)'}
+                </span>
+              )}
             </div>
             <p className="text-rose-200/80 leading-relaxed">{t('bldg.ruinsDesc')}</p>
             {isMine && (
-              <button
-                type="button"
-                onClick={() => onDemolish(plot.id)}
-                className="w-full py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold"
-              >
-                {t('bldg.clearRuinsBtn', {
-                  cost: formatMoney(Math.max(5000, Math.round(BUILDING_DEFINITIONS[building.type].baseCost * 0.12))),
-                })}
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {onRebuildRuins && (
+                  <button
+                    type="button"
+                    onClick={() => onRebuildRuins(plot.id)}
+                    className="w-full py-2 px-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold"
+                  >
+                    {lang === 'en'
+                      ? `🔨 Rebuild 100% (${formatMoney(getRebuildRuinsCost(building, gameState, currentPlayer))})`
+                      : `🔨 Odbuduj 100% (${formatMoney(getRebuildRuinsCost(building, gameState, currentPlayer))})`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onDemolish(plot.id)}
+                  className="w-full py-2 px-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold"
+                >
+                  {t('bldg.clearRuinsBtn', {
+                    cost: formatMoney(Math.max(5000, Math.round(BUILDING_DEFINITIONS[building.type].baseCost * 0.12))),
+                  })}
+                </button>
+              </div>
             )}
           </div>
         )}
+
+        {/* Ostrzeżenie przed brakiem ochrony Policji dla obiektów wysokiego ryzyka */}
+        {!building.destroyedRuins &&
+          isMine &&
+          isPoliceProtectedBuildingType(building.type) &&
+          !safety.hasPolice && (
+            <div className="p-2.5 rounded-xl bg-amber-950/60 border border-amber-500/55 text-amber-200 text-xs flex items-center gap-2 font-semibold">
+              <span className="text-base shrink-0">🚓</span>
+              <span>
+                {lang === 'en'
+                  ? '⚠️ No Police protection — risk of robbery, 0% robbery insurance & destruction!'
+                  : '⚠️ Brak ochrony Policji — ryzyko napadu, 0% polisy i zniszczenia obiektu!'}
+              </span>
+            </div>
+          )}
 
         {/* Alerty statusowe i zagrożenia */}
         {!building.destroyedRuins &&
@@ -1145,47 +1187,91 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
             </div>
 
             {/* Produkcja i magazynowanie */}
-            {Object.keys(building.productionPerTick).length > 0 && (
-              <div className="p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-300 font-medium">{t('bldg.productionVolume')}</span>
-                  {isMine && (
-                    <button
-                      type="button"
-                      onClick={() => onToggleStockpile(building.id)}
-                      className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
-                        building.stockpileOutput
-                          ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                          : 'bg-[#182130] border-[#2d3b52] text-slate-300'
-                      }`}
-                    >
-                      {building.stockpileOutput ? t('bldg.stockpileBtn') : t('bldg.sellSpotBtn')}
-                    </button>
+            {(() => {
+              const defOut = BUILDING_DEFINITIONS[building.type]?.outputs ?? {};
+              const outputEntries =
+                Object.keys(building.productionPerTick).length > 0
+                  ? Object.entries(building.productionPerTick)
+                  : Object.keys(defOut).map((k) => [k, 0] as [string, number]);
+              if (outputEntries.length === 0) return null;
+              const isStockpileCapable =
+                isMine &&
+                (building.category === 'mining' || building.category === 'processing') &&
+                building.type !== 'waterPlant' &&
+                building.type !== 'waterTreatmentPlant' &&
+                building.type !== 'desalinationPlant';
+              const whUsed = getPlayerTotalStockUsed(currentPlayer);
+              const whCap = getPlayerTotalStockCapacity(gameState, currentPlayer);
+              return (
+                <div className="p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-300 font-medium">{t('bldg.productionVolume')}</span>
+                    {isStockpileCapable && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleStockpile(building.id)}
+                        className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+                          building.stockpileOutput
+                            ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                            : 'bg-[#182130] border-[#2d3b52] text-slate-300'
+                        }`}
+                      >
+                        {building.stockpileOutput ? t('bldg.stockpileBtn') : t('bldg.sellSpotBtn')}
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {outputEntries.map(([res, amt]) => {
+                      const rdef = RESOURCE_DEFINITIONS[res as ResourceType];
+                      if (!rdef) return null;
+                      const splitPct = building.stockpileOutput
+                        ? 100
+                        : getResourceStorageSplitPercent(currentPlayer, res as ResourceType);
+                      const isPhysicalTradeable =
+                        res !== 'electricity' && res !== 'water' && rdef.tradeable !== false;
+                      return (
+                        <span
+                          key={res}
+                          className="px-2 py-1 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-mono"
+                        >
+                          {rdef.emoji} +{amt ?? 0} {localizeResourceUnit(rdef.unit, lang)}/T
+                          {isPhysicalTradeable && isMine && (
+                            <span className="ml-1.5 text-[10px] text-amber-300">
+                              {building.stockpileOutput
+                                ? lang === 'en'
+                                  ? '(100% own warehouse)'
+                                  : '(100% na użytek własny)'
+                                : `(${t('bldg.magExpShort', { store: splitPct, exp: 100 - splitPct })})`}
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  {isStockpileCapable && (
+                    <div className="text-[11px] text-slate-400 flex items-center justify-between border-t border-[#1e293b] pt-1.5">
+                      <span>
+                        {lang === 'en' ? 'Company Warehouse:' : 'Magazyn firmy:'}{' '}
+                        <strong className="font-mono text-sky-300">
+                          {whUsed.toFixed(0)} / {whCap.toFixed(0)}
+                        </strong>
+                      </span>
+                      {building.stockpileOutput && (
+                        <span className="text-amber-300 font-semibold">
+                          {building.status.storageFull
+                            ? lang === 'en'
+                              ? '⛔ Warehouse full'
+                              : '⛔ Magazyn pełny'
+                            : lang === 'en'
+                              ? '📦 0% market sales'
+                              : '📦 0% sprzedaży rynkowej'}
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {Object.entries(building.productionPerTick).map(([res, amt]) => {
-                    const rdef = RESOURCE_DEFINITIONS[res as ResourceType];
-                    const splitPct = building.stockpileOutput
-                      ? 100
-                      : getResourceStorageSplitPercent(currentPlayer, res as ResourceType);
-                    return (
-                      <span
-                        key={res}
-                        className="px-2 py-1 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-mono"
-                      >
-                        {rdef.emoji} +{amt} {localizeResourceUnit(rdef.unit, lang)}/T
-                        {res !== 'electricity' && res !== 'water' && RESOURCE_DEFINITIONS[res as ResourceType]?.tradeable !== false && isMine && (
-                          <span className="ml-1.5 text-[10px] text-amber-300">
-                            ({t('bldg.magExpShort', { store: splitPct, exp: 100 - splitPct })})
-                          </span>
-                        )}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Zunifikowany Panel Zapasu Wsadów / Surowców (wszystkie budynki zużywające surowce + elektrownie) */}
             {(() => {

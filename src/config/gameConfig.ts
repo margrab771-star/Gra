@@ -379,10 +379,15 @@ export const SCENARIO_DEFINITIONS: ScenarioDefinition[] = [
     id: 'fallen_giant',
     name: 'Upadek Giganta',
     icon: '🏛️',
-    tagline: 'Przejmij zadłużone 14-obiektowe imperium i wyjdź z kryzysu',
-    description: 'Odziedziczysz spójną dzielnicę z drogami, hutą, kopalniami i kredytem 1,8 mln zł oraz garścią przestarzałych obiektów. Odetnij balast w 4–6 minut i licytuj dodatkowe aktywa!',
+    tagline: 'Wyścig o 4 unikatowe Mega-Struktury upadłego monopolu na aukcjach Syndykatu',
+    description:
+      'Stary monopolista upadł — w centrum mapy stoją 4 gigantyczne, nieosiągalne w normalnej budowie obiekty Syndykatu. Rozwiń bazę, zgromadź kapitał i wygrywaj licytacje od 12. tury!',
     recommendedPlayers: '1–8 graczy',
-    rulesPl: ['14 budynków + drogi na start', 'Kredyt 1,8 mln zł', 'Aukcje komornicze od 12. tury'],
+    rulesPl: [
+      '4 unikatowe Mega-Struktury w centrum mapy',
+      'Dostępne wyłącznie w aukcjach Syndykatu (od 12. tury)',
+      'Niesprzedany kolos wraca z -12% ceny wywoławczej',
+    ],
   },
   {
     id: 'green_transition',

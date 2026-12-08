@@ -481,6 +481,18 @@ export class BuildingRenderer {
       case 'antiMissileShield':
         this.drawAntiMissileShield(ctx, scale, level, ownerColor);
         break;
+      case 'giantFoundry':
+        this.drawGiantFoundry(ctx, scale, level, ownerColor);
+        break;
+      case 'giantUtilityCore':
+        this.drawGiantUtilityCore(ctx, scale, level, ownerColor);
+        break;
+      case 'giantConglomerateVault':
+        this.drawGiantConglomerateVault(ctx, scale, level, ownerColor);
+        break;
+      case 'giantResearchSpire':
+        this.drawGiantResearchSpire(ctx, scale, level, ownerColor);
+        break;
       case 'sewagePlant':
         this.drawSewagePlant(ctx, scale);
         break;
@@ -1674,6 +1686,43 @@ export class BuildingRenderer {
     ctx.beginPath();
     ctx.arc(0, -h - 5.5 * scale, 3.6 * scale, Math.PI, 0);
     ctx.fill();
+  }
+
+  private drawGiantFoundry(ctx: CanvasRenderingContext2D, scale: number, level: number, ownerColor: string): void {
+    const h = (14 + Math.min(4, level * 0.7)) * scale;
+    // Potężny cokół odlewniczy + dwie monumentalne hale konwertorowe
+    this.drawIsoBox(ctx, -4 * scale, 2 * scale, 18 * scale, 15 * scale, h, '#9a3412', '#7c2d12', '#c2410c');
+    this.drawIsoBox(ctx, 6 * scale, 1 * scale, 13 * scale, 12 * scale, h * 0.78, '#78350f', '#451a03', '#ea580c');
+    // Wielkie kominy przemysłowe + złota korona właściciela
+    this.drawIsoCylinder(ctx, -6 * scale, -h + 2 * scale, 2.8 * scale, 1.4 * scale, 10 * scale, '#cbd5e1', '#64748b', '#f97316');
+    this.drawIsoCylinder(ctx, 0, -h + 1 * scale, 2.6 * scale, 1.3 * scale, 11 * scale, '#cbd5e1', '#64748b', '#fb923c');
+    this.drawIsoBox(ctx, 5 * scale, -h * 0.78 + 1 * scale, 8 * scale, 4 * scale, 3 * scale, '#f59e0b', '#b45309', ownerColor);
+  }
+
+  private drawGiantUtilityCore(ctx: CanvasRenderingContext2D, scale: number, level: number, ownerColor: string): void {
+    const h = (11 + Math.min(4, level * 0.6)) * scale;
+    // Platforma hydro-energetyczna + zbiorniki odwróconej osmozy
+    this.drawIsoBox(ctx, 0, 2 * scale, 24 * scale, 16 * scale, h * 0.65, '#0f766e', '#115e59', '#14b8a6');
+    this.drawIsoCylinder(ctx, -6 * scale, -h * 0.4, 4.2 * scale, 2.1 * scale, 9 * scale, '#38bdf8', '#0284c7', '#e0f2fe');
+    this.drawIsoCylinder(ctx, 6 * scale, -h * 0.4, 4.2 * scale, 2.1 * scale, 9 * scale, '#38bdf8', '#0284c7', '#e0f2fe');
+    // Centralna turbina kogeneracyjna ze złotym rdzeniem
+    this.drawIsoBox(ctx, 0, -h * 0.65, 9 * scale, 7 * scale, 8 * scale, '#fbbf24', '#d97706', ownerColor);
+  }
+
+  private drawGiantConglomerateVault(ctx: CanvasRenderingContext2D, scale: number, level: number, ownerColor: string): void {
+    const h = (20 + Math.min(6, level * 0.8)) * scale;
+    // Bazaltowy postument skarbcowy + złocony wieżowiec holdingu
+    this.drawIsoBox(ctx, 0, 2.5 * scale, 24 * scale, 17 * scale, 7 * scale, '#1e293b', '#0f172a', '#475569');
+    this.drawIsoBox(ctx, 0, -4 * scale, 15 * scale, 12 * scale, h, '#ca8a04', '#854d0e', '#facc15');
+    this.drawIsoBox(ctx, 0, -4 * scale - h, 8 * scale, 6 * scale, 6 * scale, '#fef08a', '#eab308', ownerColor);
+  }
+
+  private drawGiantResearchSpire(ctx: CanvasRenderingContext2D, scale: number, level: number, ownerColor: string): void {
+    const h = (18 + Math.min(5, level * 0.8)) * scale;
+    // Kopuła kwantowa + strzelista iglica badawcza
+    this.drawIsoBox(ctx, 0, 2 * scale, 22 * scale, 16 * scale, 6 * scale, '#312e81', '#1e1b4b', '#6366f1');
+    this.drawIsoCylinder(ctx, 0, -3 * scale, 5.5 * scale, 2.8 * scale, h, '#818cf8', '#4338ca', '#c7d2fe');
+    this.drawIsoCylinder(ctx, 0, -3 * scale - h, 2.2 * scale, 1.1 * scale, 9 * scale, '#fef08a', '#f59e0b', ownerColor);
   }
 
   private drawSewagePlant(ctx: CanvasRenderingContext2D, scale: number): void {

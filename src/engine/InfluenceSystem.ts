@@ -1,4 +1,6 @@
+import { BUILDING_DEFINITIONS } from '../data/buildings';
 import { INFLUENCE_ACTIONS } from '../data/influenceActions';
+import { RESOURCE_DEFINITIONS } from '../data/resources';
 import { getCurrentLanguage } from '../i18n';
 import { BUILDINGS_EN } from '../i18n/buildingsEn';
 import { formatGameDate, formatMoney } from '../utils/formatters';
@@ -6,7 +8,7 @@ import { arePlayersAllied, hasActiveNAP } from './CoalitionSystem';
 import { handleBuildingDestructionInsurance } from './BuildingSystem';
 import { getPlayerEntrepreneurModifiers, getPlayerGlobalTechModifiers } from './EconomyEngine';
 import { recalculateSpatialNetwork } from './PlotSystem';
-import type { GameState, Player, Plot, ResourceType } from './types';
+import type { GameState, InfluenceAction, Player, Plot, ResourceType } from './types';
 
 export const ANTI_MISSILE_SHIELD_RADIUS = 5.2;
 
@@ -719,6 +721,124 @@ export function executeNuclearStrike(
   };
 }
 
+export interface ForcedBuyoutBreakdown {
+  baseFee: number;
+  assetMarketValue: number;
+  compensationCost: number;
+  grossTotal: number;
+  effectiveTotal: number;
+  statutorySellerPayout: number;
+}
+
+export function computeForcedBuyoutBreakdown(
+  state: GameState,
+  buyer: Player,
+  targetPlayer: Player | undefined,
+  plot: Plot | undefined
+): ForcedBuyoutBreakdown {
+  const coldWarMult = state.settings.scenarioId === 'cold_war' ? 0.65 : 1.0;
+  const entMods = getPlayerEntrepreneurModifiers(state, buyer);
+  const stockStake = targetPlayer
+    ? state.stocks?.find((s) => s.companyId === targetPlayer.id)?.holdings[buyer.id] ?? 0
+    : 0;
+  const majorityHostileDiscount = stockStake >= 50 ? 0.35 : 0;
+  const feeDiscount = Math.min(0.45, entMods.buyoutDiscount + majorityHostileDiscount);
+
+  const rawBaseFee = Math.round(16_000_000 * coldWarMult);
+  const baseFee = Math.round(rawBaseFee * (1 - feeDiscount));
+
+  let assetMarketValue = 0;
+  if (plot) {
+    let buildingValue = 0;
+    if (plot.building) {
+      const def = BUILDING_DEFINITIONS[plot.building.type];
+      const matCost = Object.entries(def?.buildConstructionInputs ?? {}).reduce(
+        (acc, [res, q]) => acc + (q ?? 0) * (RESOURCE_DEFINITIONS[res as ResourceType]?.basePrice ?? 200),
+        0
+      );
+      const baseBldgCost = (def?.baseCost ?? 150_000) + matCost;
+      const doneTechValue = plot.building.techTree.reduce(
+        (acc, node) => acc + (node.status === 'done' ? node.cost ?? 0 : 0),
+        0
+      );
+      const levelScale = 1 + Math.max(0, (plot.building.level || 1) - 1) * 0.3;
+      const condScale = plot.building.destroyedRuins
+        ? 0.2
+        : Math.max(0.35, (plot.building.condition ?? 100) / 100);
+      buildingValue = Math.round((baseBldgCost * levelScale + doneTechValue) * condScale);
+    }
+    assetMarketValue = Math.round(plot.price * 1.4 + buildingValue);
+  }
+
+  const compensationCost = Math.round(assetMarketValue * 2.35);
+  const grossTotal = rawBaseFee + compensationCost;
+  const effectiveTotal = baseFee + compensationCost;
+  const statutorySellerPayout = Math.round(assetMarketValue * 1.35);
+
+  return {
+    baseFee,
+    assetMarketValue,
+    compensationCost,
+    grossTotal,
+    effectiveTotal,
+    statutorySellerPayout,
+  };
+}
+
+export function getEffectiveInfluenceActionCost(
+  state: GameState,
+  player: Player,
+  action: InfluenceAction,
+  targetPlayer?: Player,
+  targetPlot?: Plot,
+  targetBuildingPlot?: Plot
+): number {
+  const coldWarMult = state.settings.scenarioId === 'cold_war' ? 0.65 : 1.0;
+  const entMods = getPlayerEntrepreneurModifiers(state, player);
+  const netWorthScale = Math.max(0, player.netWorth);
+  const targetWorthScale = Math.max(0, targetPlayer?.netWorth ?? 0);
+  const stockStake = targetPlayer
+    ? state.stocks?.find((s) => s.companyId === targetPlayer.id)?.holdings[player.id] ?? 0
+    : 0;
+  const majorityHostileDiscount = stockStake >= 50 ? 0.35 : 0;
+
+  switch (action.id) {
+    case 'forced_buyout':
+      return computeForcedBuyoutBreakdown(state, player, targetPlayer, targetPlot).effectiveTotal;
+    case 'bribery':
+      return Math.round((action.cost + Math.min(900_000, netWorthScale * 0.008)) * coldWarMult);
+    case 'lobbying':
+      return Math.round((action.cost + Math.min(2_200_000, netWorthScale * 0.014)) * coldWarMult);
+    case 'buy_law':
+      return Math.round((action.cost + Math.min(5_500_000, netWorthScale * 0.025)) * coldWarMult);
+    case 'espionage':
+      return Math.round((action.cost + Math.min(1_800_000, targetWorthScale * 0.008)) * coldWarMult);
+    case 'sabotage': {
+      const bType = targetBuildingPlot?.building?.type;
+      const bCost = bType ? BUILDING_DEFINITIONS[bType]?.baseCost ?? 250_000 : 250_000;
+      return Math.round((action.cost + bCost * 0.18) * coldWarMult);
+    }
+    case 'corporate_raid': {
+      const bType = targetBuildingPlot?.building?.type;
+      const bCost = bType ? BUILDING_DEFINITIONS[bType]?.baseCost ?? 500_000 : 500_000;
+      const disc = Math.max(0.45, 1 - entMods.buyoutDiscount - majorityHostileDiscount);
+      return Math.round((action.cost + bCost * 1.15) * coldWarMult * disc);
+    }
+    case 'coup_attempt':
+      return Math.round((action.cost + Math.min(24_000_000, netWorthScale * 0.06)) * coldWarMult);
+    case 'church_donation':
+      return Math.round((action.cost + Math.min(1_200_000, netWorthScale * 0.007)) * coldWarMult);
+    case 'media_campaign':
+      return Math.round((action.cost + Math.min(1_800_000, netWorthScale * 0.01)) * coldWarMult);
+    case 'voter_mobilization':
+      return Math.round((action.cost + Math.min(3_200_000, netWorthScale * 0.018)) * coldWarMult);
+    case 'organize_boycott':
+      return Math.round((action.cost + Math.min(4_500_000, targetWorthScale * 0.022)) * coldWarMult);
+    default:
+      return Math.round(action.cost * coldWarMult);
+  }
+}
+
 export function executeInfluenceAction(
   state: GameState,
   player: Player,
@@ -787,20 +907,20 @@ export function executeInfluenceAction(
     }
   }
 
-  const entMods = getPlayerEntrepreneurModifiers(state, player);
-  const stockStake = targetPlayerId
-    ? state.stocks?.find((s) => s.companyId === targetPlayerId)?.holdings[player.id] ?? 0
-    : 0;
-  const majorityHostileDiscount = stockStake >= 50 ? 0.45 : 0;
-  const coldWarMult = state.settings.scenarioId === 'cold_war' ? 0.65 : 1.0;
   const coldWarCdMult = state.settings.scenarioId === 'cold_war' ? 0.6 : 1.0;
   const applyScenarioCooldown = (baseCd: number) => Math.max(4, Math.round(baseCd * coldWarCdMult));
-  const rawScenarioCost = Math.round(action.cost * coldWarMult);
-
-  const effectiveCost =
-    action.id === 'forced_buyout' || action.id === 'corporate_raid'
-      ? Math.round(rawScenarioCost * Math.max(0.2, 1 - entMods.buyoutDiscount - majorityHostileDiscount))
-      : rawScenarioCost;
+  const targetPlotObj = targetPlotId ? state.plots.find((p) => p.id === targetPlotId) : undefined;
+  const targetBuildingPlotObj = targetBuildingId
+    ? state.plots.find((p) => p.building?.id === targetBuildingId)
+    : undefined;
+  const effectiveCost = getEffectiveInfluenceActionCost(
+    state,
+    player,
+    action,
+    targetPlayer,
+    targetPlotObj,
+    targetBuildingPlotObj
+  );
 
   if (player.cash < effectiveCost) {
     return {
@@ -809,50 +929,55 @@ export function executeInfluenceAction(
     };
   }
 
+  const entMods = getPlayerEntrepreneurModifiers(state, player);
   const powerMult = 1 + entMods.influencePowerBonus;
   const techMods = getPlayerGlobalTechModifiers(state, player);
 
   switch (actionId) {
     case 'bribery': {
       player.cash -= effectiveCost;
-      player.influence.financial += Math.round(12 * powerMult);
-      player.actionCooldowns['env_shield'] = 10;
+      player.influence.financial += Math.round(10 * powerMult);
+      player.actionCooldowns['env_shield'] = 8;
       player.actionCooldowns[actionId] = action.cooldownTicks;
       return {
         ok: true,
         message: en
-          ? 'Officials accepted your financial arguments — 10 ticks of fine immunity.'
-          : 'Urzędnicy przyjęli argumenty finansowe — 10 tur ochrony przed karami.',
+          ? 'Officials accepted your financial arguments — 8 ticks of fine immunity.'
+          : 'Urzędnicy przyjęli argumenty finansowe — 8 tur ochrony przed karami.',
       };
     }
 
     case 'lobbying': {
       player.cash -= effectiveCost;
-      player.influence.financial += Math.round(15 * powerMult);
-      player.activeTaxReliefTicks = 20;
+      player.influence.financial += Math.round(12 * powerMult);
+      player.activeTaxReliefTicks = 14;
       player.actionCooldowns[actionId] = action.cooldownTicks;
       return {
         ok: true,
-        message: en ? 'Lobbying succeeded: -40% Corporate Tax for 20 ticks.' : 'Lobbing zakończony sukcesem: -40% CIT przez 20 tur.',
+        message: en
+          ? 'Lobbying succeeded: Corporate Tax relief active for 14 ticks.'
+          : 'Lobbing zakończony sukcesem: ulga w podatku CIT na 14 tur.',
       };
     }
 
     case 'buy_law': {
       player.cash -= effectiveCost;
-      player.influence.financial += Math.round(25 * powerMult);
+      player.influence.financial += Math.round(20 * powerMult);
       if (!state.activeLaws.includes('corporate_deregulation')) {
         state.activeLaws.push('corporate_deregulation');
       }
-      state.taxRate = Math.max(0.11, Number((state.taxRate - 0.02).toFixed(2)));
+      state.taxRate = Math.max(0.13, Number((state.taxRate - 0.01).toFixed(2)));
       player.actionCooldowns[actionId] = action.cooldownTicks;
       pushInfluenceNews(
         state,
-        'Przełomowa ustawa deregulacyjna uchwalona przez parlament',
-        `${player.companyName} przeforsowała korzystne regulacje obniżające podatek CIT w gospodarce.`
+        'Ustawa deregulacyjna uchwalona przez parlament',
+        `${player.companyName} przeforsowała regulacje obniżające podatek CIT o 1 p.p. w gospodarce.`
       );
       return {
         ok: true,
-        message: en ? 'Bill passed! Economy-wide Corporate Tax cut by 2 p.p.' : 'Ustawa przeszła! CIT w gospodarce spadł o 2 p.p.',
+        message: en
+          ? 'Bill passed! Economy-wide Corporate Tax cut by 1 p.p.'
+          : 'Ustawa przeszła! CIT w gospodarce spadł o 1 p.p.',
       };
     }
 
@@ -885,14 +1010,14 @@ export function executeInfluenceAction(
         };
       }
 
-      const statutoryCompensation = Math.round(plot.price * 0.85);
-      const total = effectiveCost + statutoryCompensation;
+      const breakdown = computeForcedBuyoutBreakdown(state, player, targetPlayer, plot);
+      const total = breakdown.effectiveTotal;
       if (player.cash < total) {
         return {
           ok: false,
           message: en
-            ? `Total expropriation cost including compensation is ${formatMoney(total)}.`
-            : `Łączny koszt przejęcia z odszkodowaniem to ${formatMoney(total)}.`,
+            ? `Total expropriation cost (16M fee + 235% asset value) is ${formatMoney(total)}.`
+            : `Łączny koszt przejęcia (16 mln opłaty + 235% wartości aktywa) to ${formatMoney(total)}.`,
         };
       }
 
@@ -911,7 +1036,7 @@ export function executeInfluenceAction(
       player.actionCooldowns[actionId] = action.cooldownTicks;
 
       if (Math.random() < defenseChance) {
-        const legalPenalty = Math.round(effectiveCost * 0.35);
+        const legalPenalty = Math.round(breakdown.baseFee * 0.25);
         player.cash -= legalPenalty;
         if (targetPlayer.id === state.currentPlayerId) {
           state.notifications = [
@@ -942,7 +1067,7 @@ export function executeInfluenceAction(
       }
 
       player.cash -= total;
-      targetPlayer.cash += statutoryCompensation;
+      targetPlayer.cash += breakdown.statutorySellerPayout;
       plot.ownerId = player.id;
       if (plot.building) {
         plot.building.ownerId = player.id;
@@ -955,14 +1080,14 @@ export function executeInfluenceAction(
       pushInfluenceNews(
         state,
         `PRZYMUSOWY WYKUP! ${player.companyName} przejmuje aktywa ${targetPlayer.companyName}`,
-        `Na mocy nowej ustawy specinwestycyjnej działka (${plot.gridX},${plot.gridY}) zmieniła właściciela za odszkodowaniem.`,
+        `Na mocy ustawy specinwestycyjnej działka (${plot.gridX},${plot.gridY}) zmieniła właściciela za odszkodowaniem ${formatMoney(breakdown.statutorySellerPayout)}.`,
         plot.id
       );
       return {
         ok: true,
         message: en
-          ? `Seized plot (${plot.gridX},${plot.gridY}) from ${targetPlayer.companyName}!`
-          : `Przejęto działkę (${plot.gridX},${plot.gridY}) od ${targetPlayer.companyName}!`,
+          ? `Seized plot (${plot.gridX},${plot.gridY}) from ${targetPlayer.companyName} for ${formatMoney(total)}!`
+          : `Przejęto działkę (${plot.gridX},${plot.gridY}) od ${targetPlayer.companyName} za ${formatMoney(total)}!`,
       };
     }
 
@@ -970,14 +1095,14 @@ export function executeInfluenceAction(
       if (!targetPlayer) return { ok: false, message: en ? 'Select an espionage target.' : 'Wybierz cel wywiadowczy.' };
       player.cash -= effectiveCost;
       player.spiedPlayers[targetPlayer.id] = 20;
-      player.researchPoints += 15;
-      player.influence.military += Math.round(14 * powerMult);
+      player.researchPoints += 10;
+      player.influence.military += Math.round(12 * powerMult);
       player.actionCooldowns[actionId] = applyScenarioCooldown(action.cooldownTicks);
       return {
         ok: true,
         message: en
-          ? `Intelligence infiltrated ${targetPlayer.companyName} (+15 research pts, financial visibility unlocked).`
-          : `Wywiad zinfiltrował ${targetPlayer.companyName} (+15 pkt badań, wgląd w finanse).`,
+          ? `Intelligence infiltrated ${targetPlayer.companyName} (+10 research pts, financial visibility unlocked).`
+          : `Wywiad zinfiltrował ${targetPlayer.companyName} (+10 pkt badań, wgląd w finanse).`,
       };
     }
 
@@ -1020,15 +1145,15 @@ export function executeInfluenceAction(
 
       player.cash -= effectiveCost;
       player.actionCooldowns[actionId] = applyScenarioCooldown(action.cooldownTicks);
-      player.influence.military += Math.round(12 * powerMult);
+      player.influence.military += Math.round(10 * powerMult);
 
       const targetBName = en
         ? BUILDINGS_EN[targetPlot.building.type]?.name ?? targetPlot.building.name
         : targetPlot.building.name;
 
       if (Math.random() <= successChance) {
-        targetPlot.building.condition = Math.max(15, targetPlot.building.condition - 45);
-        targetPlot.building.sabotagedTicks = 8;
+        targetPlot.building.condition = Math.max(15, targetPlot.building.condition - 40);
+        targetPlot.building.sabotagedTicks = 6;
         targetPlot.building.status.breakdown = true;
         if (player.statsAccum) {
           player.statsAccum.hostilePressuresCount = (player.statsAccum.hostilePressuresCount ?? 0) + 1;
@@ -1036,14 +1161,14 @@ export function executeInfluenceAction(
         pushInfluenceNews(
           state,
           `Awaria i podejrzenie sabotażu w zakładzie ${targetPlot.building.name}!`,
-          `Obiekt należący do ${targetPlayer.companyName} stanął w miejscu na skutek tajemniczej usterki sieci sterującej.`,
+          `Obiekt należący do ${targetPlayer.companyName} stanął w miejscu na skutek usterki sieci sterującej.`,
           targetPlot.id
         );
         return {
           ok: true,
           message: en
-            ? `Sabotage succeeded! ${targetBName} halted for 8 ticks.`
-            : `Sabotaż udany! ${targetBName} wstrzymany na 8 tur.`,
+            ? `Sabotage succeeded! ${targetBName} halted for 6 ticks.`
+            : `Sabotaż udany! ${targetBName} wstrzymany na 6 tur.`,
         };
       }
       return {
@@ -1173,7 +1298,7 @@ export function executeInfluenceAction(
       if (player.statsAccum) {
         player.statsAccum.hostilePressuresCount = (player.statsAccum.hostilePressuresCount ?? 0) + 1;
       }
-      state.taxRate = Math.max(0.11, Number((state.taxRate - 0.05).toFixed(2)));
+      state.taxRate = Math.max(0.12, Number((state.taxRate - 0.04).toFixed(2)));
       let seized = 0;
       for (const p of state.plots) {
         if (
@@ -1207,9 +1332,9 @@ export function executeInfluenceAction(
 
     case 'church_donation': {
       player.cash -= effectiveCost;
-      player.influence.churchSupport = Math.min(100, player.influence.churchSupport + Math.round(20 * powerMult));
-      player.influence.social += Math.round(15 * powerMult);
-      state.voterMood = Math.min(100, state.voterMood + 8);
+      player.influence.churchSupport = Math.min(100, player.influence.churchSupport + Math.round(16 * powerMult));
+      player.influence.social += Math.round(12 * powerMult);
+      state.voterMood = Math.min(100, state.voterMood + 6);
       player.actionCooldowns[actionId] = action.cooldownTicks;
       return {
         ok: true,
@@ -1221,9 +1346,9 @@ export function executeInfluenceAction(
 
     case 'media_campaign': {
       player.cash -= effectiveCost;
-      player.influence.mediaControl = Math.min(100, player.influence.mediaControl + Math.round(20 * powerMult));
-      player.influence.social += Math.round(18 * powerMult);
-      player.reputation = Math.min(100, player.reputation + 10);
+      player.influence.mediaControl = Math.min(100, player.influence.mediaControl + Math.round(16 * powerMult));
+      player.influence.social += Math.round(14 * powerMult);
+      player.reputation = Math.min(100, player.reputation + 8);
       player.actionCooldowns[actionId] = action.cooldownTicks;
       return {
         ok: true,
@@ -1235,8 +1360,8 @@ export function executeInfluenceAction(
 
     case 'voter_mobilization': {
       player.cash -= effectiveCost;
-      player.influence.social += Math.round(25 * powerMult);
-      player.influence.voterApproval = Math.min(100, player.influence.voterApproval + 18);
+      player.influence.social += Math.round(18 * powerMult);
+      player.influence.voterApproval = Math.min(100, player.influence.voterApproval + 14);
       if (!state.activeLaws.includes('lower_zus')) {
         state.activeLaws.push('lower_zus');
       }
@@ -1257,7 +1382,7 @@ export function executeInfluenceAction(
         };
       }
       player.cash -= effectiveCost;
-      player.influence.social += Math.round(12 * powerMult);
+      player.influence.social += Math.round(10 * powerMult);
       player.actionCooldowns[actionId] = action.cooldownTicks;
       if (player.statsAccum) {
         player.statsAccum.hostilePressuresCount = (player.statsAccum.hostilePressuresCount ?? 0) + 1;
@@ -1265,20 +1390,20 @@ export function executeInfluenceAction(
       let hitCount = 0;
       for (const p of state.plots) {
         if (p.ownerId === targetPlayer.id && p.building) {
-          p.building.boycottedTicks = 12;
+          p.building.boycottedTicks = 10;
           hitCount++;
         }
       }
       pushInfluenceNews(
         state,
-        `Masowy bojkot konsumencki uderza w ${targetPlayer.companyName}!`,
-        `Organizacje społeczne i media wzywają do unikania usług i towarów koncernu (${hitCount} obiektów objętych presją).`
+        `Bojkot konsumencki uderza w ${targetPlayer.companyName}!`,
+        `Organizacje społeczne wzywają do unikania usług koncernu (${hitCount} obiektów objętych presją przez 10 tur).`
       );
       return {
         ok: true,
         message: en
-          ? `Boycott launched! ${targetPlayer.companyName} revenues drop 35% for 12 ticks.`
-          : `Bojkot ogłoszony! Przychody ${targetPlayer.companyName} spadają o 35% na 12 tur.`,
+          ? `Boycott launched! ${targetPlayer.companyName} revenues drop 25% for 10 ticks.`
+          : `Bojkot ogłoszony! Przychody ${targetPlayer.companyName} spadają o 25% na 10 tur.`,
       };
     }
 

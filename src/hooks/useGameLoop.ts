@@ -52,9 +52,9 @@ export function useGameLoop(
     };
   }, [phase, speed, isAuthoritative]);
 
-  // Zegar rzeczywisty dla trybu Wyzwanie 1h / MP Tryb Przyspieszony (~1h)
+  // Zegar rzeczywisty dla trybu Wyzwanie 1h / MP Tryb Przyspieszony oraz głosowań MP (działa także w trakcie pauzy)
   useEffect(() => {
-    if (phase !== 'Playing' || speed === 0 || !isAuthoritative) return;
+    if (phase !== 'Playing' || !isAuthoritative) return;
     let cancelled = false;
     let timerId = 0;
 
@@ -71,5 +71,5 @@ export function useGameLoop(
       cancelled = true;
       window.clearTimeout(timerId);
     };
-  }, [phase, speed, isAuthoritative]);
+  }, [phase, isAuthoritative]);
 }

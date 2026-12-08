@@ -171,7 +171,12 @@ export type BuildingType =
   | 'season1DominionSpire'
   // Infrastruktura Rakietowa i Obronna v1.3
   | 'missileSilo'
-  | 'antiMissileShield';
+  | 'antiMissileShield'
+  // Mega-Struktury Upadłego Giganta v1.4 (wyłącznie z aukcji Syndykatu)
+  | 'giantFoundry'
+  | 'giantUtilityCore'
+  | 'giantConglomerateVault'
+  | 'giantResearchSpire';
 
 export type ArchetypeId =
   | 'standard'
@@ -452,6 +457,7 @@ export interface Plot {
   distanceToRoad: number;
   irradiatedTicks?: number;
   disasterDamagedTicks?: number;
+  auctionReserveMult?: number;
 }
 
 export type MapPlot = Plot;
@@ -563,6 +569,7 @@ export interface BuildingDefinition {
   storageCapacity: number;
   unlockTech?: string;
   requirements?: NonFinancialRequirements;
+  hiddenFromBuildMenu?: boolean;
   decorativeVariantOf?: 'cityPark';
   requiredCosmeticUnlockId?: string;
   specialEffects: string[];
@@ -623,6 +630,7 @@ export interface Building {
   condition: number;
   damagePercent: number;
   destroyedRuins?: boolean;
+  ruinsCause?: 'robbery' | 'fire' | 'hazmat' | 'disaster' | 'missile';
   autoRepairEnabled: boolean;
   autoRepairThreshold: number;
   insured?: boolean;
@@ -751,11 +759,13 @@ export interface B2BContract {
   remainingTicks: number;
   status: 'pending' | 'proposed' | 'open_listing' | 'active' | 'rejected' | 'cancelled' | 'completed';
   totalValueDelivered: number;
-  kind?: 'recurring' | 'spot' | 'barter';
+  kind?: 'recurring' | 'spot' | 'barter' | 'standing';
   barterResource?: ResourceType;
   barterQtyPerTick?: number;
   listingSide?: 'sell' | 'buy';
   blockedReason?: string;
+  missedTicks?: number;
+  lastMissedTick?: number;
   transportMode?: 'road' | 'sea' | 'air' | 'blocked';
 }
 
@@ -888,6 +898,14 @@ export interface CorporateBond {
   remainingAmount: number;
   paymentPerTick: number;
   remainingTicks: number;
+}
+
+export interface TreasuryBond {
+  id: string;
+  principal: number;
+  yieldPerTick: number;
+  remainingTicks: number;
+  totalYieldEarned: number;
 }
 
 export interface CorporateStock {
@@ -1402,6 +1420,7 @@ export interface Player {
   entrepreneurSkills: Record<string, NodeStatus>;
   loans: Loan[];
   bonds: CorporateBond[];
+  treasuryBonds?: TreasuryBond[];
   inspectionRisk: number;
   warehouseStockpile: Partial<Record<ResourceType, number>>;
   stockLocations?: Record<string, Partial<Record<ResourceType, number>>>;
@@ -1492,6 +1511,18 @@ export interface SpeedRequest {
   timestamp: number;
 }
 
+export interface SpeedVote {
+  id: string;
+  proposerId: string;
+  proposerName: string;
+  requestedSpeed: GameSpeed;
+  votes: Record<string, 'for' | 'against'>;
+  eligibleVoterIds: string[];
+  startedAtMs: number;
+  expiresAtMs: number;
+  secondsRemaining: number;
+}
+
 export interface GameState {
   phase: GamePhase;
   speed: GameSpeed;
@@ -1499,6 +1530,8 @@ export interface GameState {
   elapsedSeconds: number;
   lastSyncTimestamp: number;
   speedRequest: SpeedRequest | null;
+  speedVote?: SpeedVote | null;
+  lastSpeedVoteAtMs?: number;
   settings: GameSettings;
   challengeTimeRemaining: number;
   challengeCompleted: boolean;
@@ -1619,6 +1652,8 @@ export type PlayerAction =
   | { type: 'buyServiceVehicle'; playerId: string; buildingId: string }
   | { type: 'tradeStock'; playerId: string; targetCompanyId: string; shareDeltaPercent: number }
   | { type: 'issueBond'; playerId: string; amount: number }
+  | { type: 'buyTreasuryBond'; playerId: string; amount: number }
+  | { type: 'redeemTreasuryBond'; playerId: string; bondId: string }
   | {
       type: 'greyMarketAction';
       playerId: string;
@@ -1634,6 +1669,7 @@ export type PlayerAction =
     }
   | { type: 'buildOnPlot'; playerId: string; plotId: string; buildingType: BuildingType }
   | { type: 'demolishBuilding'; playerId: string; plotId: string }
+  | { type: 'rebuildRuins'; playerId: string; plotId: string }
   | { type: 'repairBuilding'; playerId: string; buildingId: string }
   | { type: 'setAutoRepair'; playerId: string; buildingId: string; enabled: boolean; threshold: number }
   | {
@@ -1665,7 +1701,7 @@ export type PlayerAction =
       pricePerUnit: number;
       durationTicks: number;
       isSelling: boolean;
-      kind?: 'recurring' | 'spot' | 'barter';
+      kind?: 'recurring' | 'spot' | 'barter' | 'standing';
       barterResource?: ResourceType;
       barterQtyPerTick?: number;
       openListing?: boolean;
@@ -1717,6 +1753,8 @@ export type PlayerAction =
   | { type: 'setSpeed'; playerId: string; speed: GameSpeed }
   | { type: 'requestSpeedChange'; playerId: string; speed: GameSpeed }
   | { type: 'dismissSpeedRequest'; playerId: string }
+  | { type: 'startSpeedVote'; playerId: string; speed: GameSpeed }
+  | { type: 'castSpeedVote'; playerId: string; voteId: string; vote: 'for' | 'against' }
   // v6.0 & v7.0 batch & meta actions
   | { type: 'batchBuyPlots'; playerId: string; plotIds: string[] }
   | { type: 'batchSurveyPlots'; playerId: string; plotIds: string[] }

@@ -89,7 +89,7 @@ function getCoherentRoadPlotIds(
     }
   }
   const coalitionMemberSig = state.coalitions?.reduce((sum, c) => sum + c.memberIds.length, 0) ?? 0;
-  const revKey = `${state.networkRevision ?? 0}|${state.plots.length}|${state.coalitions?.length ?? 0}|${coalitionMemberSig}|${state.embargoes?.length ?? 0}|${roadCount}|${policySig}|${anchorSig}`;
+  const revKey = `${state.matchId ?? ''}|${state.networkRevision ?? 0}|${state.plots.length}|${state.coalitions?.length ?? 0}|${coalitionMemberSig}|${state.embargoes?.length ?? 0}|${roadCount}|${policySig}|${anchorSig}`;
   if (revKey !== coherentRoadCacheKey) {
     coherentRoadCacheKey = revKey;
     coherentRoadCacheByOwner.clear();
@@ -258,7 +258,7 @@ const cachedRoutes = new Map<string, DijkstraRouteResult | null>();
 const cachedEtaByPlayer = new Map<string, Record<string, number>>();
 
 function getNetworkStamp(state: GameState): string {
-  return `${state.networkRevision ?? 0}_${state.plots.length}_${state.coalitions?.length ?? 0}_${state.embargoes?.length ?? 0}`;
+  return `${state.matchId ?? ''}_${state.networkRevision ?? 0}_${state.plots.length}_${state.coalitions?.length ?? 0}_${state.embargoes?.length ?? 0}`;
 }
 
 function getPlotsByCoordCached(state: GameState): Map<string, Plot> {
@@ -616,7 +616,7 @@ export function computeNetworkClusters(state: GameState): NetworkClusterMap {
     if (p.ownerId) structuralSig += 5;
     if (p.building) structuralSig += 11;
   }
-  const key = `${state.networkRevision ?? 0}|${state.plots.length}|${structuralSig}`;
+  const key = `${state.matchId ?? ''}|${state.networkRevision ?? 0}|${state.plots.length}|${structuralSig}`;
   if (cachedClustersMap && cachedClustersRevisionKey === key) {
     return cachedClustersMap;
   }
@@ -969,6 +969,78 @@ export function consumePlotWarehouseStock(
   return take;
 }
 
+export function getPlayerLocatedStockForResource(
+  player: Player,
+  resource: ResourceType
+): number {
+  let sum = 0;
+  if (player.stockLocations) {
+    for (const locMap of Object.values(player.stockLocations)) {
+      const amt = locMap[resource] ?? 0;
+      if (amt > 0) sum += amt;
+    }
+  }
+  return Number(sum.toFixed(2));
+}
+
+export function getPlayerUnlocatedStock(player: Player, resource: ResourceType): number {
+  const total = player.warehouseStockpile[resource] ?? 0;
+  const located = getPlayerLocatedStockForResource(player, resource);
+  return Math.max(0, Number((total - located).toFixed(2)));
+}
+
+export function consumeUnlocatedWarehouseStock(
+  player: Player,
+  resource: ResourceType,
+  qty: number
+): number {
+  if (qty <= 0) return 0;
+  const unlocated = getPlayerUnlocatedStock(player, resource);
+  const take = Math.min(qty, unlocated);
+  if (take <= 0.0001) return 0;
+  player.warehouseStockpile[resource] = Math.max(
+    0,
+    Number(((player.warehouseStockpile[resource] ?? 0) - take).toFixed(2))
+  );
+  return Number(take.toFixed(2));
+}
+
+export function consumePlayerWarehouseStockAny(
+  player: Player,
+  resource: ResourceType,
+  qty: number
+): number {
+  if (qty <= 0) return 0;
+  let remaining = qty;
+  let consumed = 0;
+  if (player.stockLocations) {
+    for (const locId of Object.keys(player.stockLocations)) {
+      if (remaining <= 0.001) break;
+      const taken = consumePlotWarehouseStock(player, locId, resource, remaining);
+      if (taken > 0) {
+        remaining -= taken;
+        consumed += taken;
+      }
+    }
+  }
+  if (remaining > 0.001) {
+    const takenUnlocated = consumeUnlocatedWarehouseStock(player, resource, remaining);
+    if (takenUnlocated > 0) {
+      remaining -= takenUnlocated;
+      consumed += takenUnlocated;
+    }
+  }
+  if (remaining > 0.001 && (player.warehouseStockpile[resource] ?? 0) > 0) {
+    const legacy = Math.min(remaining, player.warehouseStockpile[resource] ?? 0);
+    player.warehouseStockpile[resource] = Math.max(
+      0,
+      Number(((player.warehouseStockpile[resource] ?? 0) - legacy).toFixed(2))
+    );
+    consumed += legacy;
+  }
+  return Number(consumed.toFixed(2));
+}
+
 export function consumeReachableWarehouseStock(
   state: GameState,
   player: Player,
@@ -1010,7 +1082,20 @@ export function consumeReachableWarehouseStock(
     }
   }
 
-  return { consumed: totalConsumed, deliveries };
+  if (remaining > 0.001) {
+    const unlocatedTake = consumeUnlocatedWarehouseStock(player, resource, remaining);
+    if (unlocatedTake > 0) {
+      remaining -= unlocatedTake;
+      totalConsumed += unlocatedTake;
+      deliveries.push({
+        fromPlotId: dstPlot.id,
+        mode: 'road',
+        qty: unlocatedTake,
+      });
+    }
+  }
+
+  return { consumed: Number(totalConsumed.toFixed(2)), deliveries };
 }
 
 function appendLogisticsDispatchVehicles(

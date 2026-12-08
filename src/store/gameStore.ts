@@ -14,6 +14,7 @@ import {
   loadGameFromSlot,
   loadLastMpSession,
   migrateGameStateInPlace,
+  resolveSpeedVoteIfReadyOrExpired,
   saveGameToLocalStorage,
   saveGameToSlot,
   saveLastMpSession,
@@ -234,11 +235,14 @@ interface GameStoreState {
   setSpeed: (speed: GameSpeed) => void;
   requestSpeedChange: (speed: GameSpeed) => void;
   dismissSpeedRequest: () => void;
+  startSpeedVote: (speed: GameSpeed) => void;
+  castSpeedVote: (voteId: string, vote: 'for' | 'against') => void;
   buyPlot: (plotId: string) => void;
   sellPlot: (plotId: string) => void;
   surveyPlot: (plotId: string) => void;
   buildOnPlot: (plotId: string, buildingType: BuildingType) => void;
   demolishBuilding: (plotId: string) => void;
+  rebuildRuins: (plotId: string) => void;
   repairBuilding: (buildingId: string) => void;
   setAutoRepair: (buildingId: string, enabled: boolean, threshold: number) => void;
   applyAutoRepairTemplate: (enabled: boolean, threshold: number, setAsDefault: boolean) => void;
@@ -268,7 +272,7 @@ interface GameStoreState {
     durationTicks: number,
     isSelling: boolean,
     opts?: {
-      kind?: 'recurring' | 'spot' | 'barter';
+      kind?: 'recurring' | 'spot' | 'barter' | 'standing';
       barterResource?: ResourceType;
       barterQtyPerTick?: number;
       openListing?: boolean;
@@ -313,6 +317,8 @@ interface GameStoreState {
   buyServiceVehicle: (buildingId: string) => void;
   tradeStock: (targetCompanyId: string, shareDeltaPercent: number) => void;
   issueBond: (amount: number) => void;
+  buyTreasuryBond: (amount: number) => void;
+  redeemTreasuryBond: (bondId: string) => void;
   greyMarketAction: (
     actionId: 'black_arms' | 'black_fuel' | 'tax_shelter' | 'bribe_auditor'
   ) => void;
@@ -1172,6 +1178,38 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           showVictoryModal: true,
         });
       },
+      onContinueGame: () => {
+        const prev = get().gameState;
+        const en = getCurrentLanguage() === 'en';
+        if (prev) {
+          set({
+            phase: 'Playing',
+            showVictoryModal: false,
+            gameState: {
+              ...prev,
+              phase: 'Playing',
+              speed: 1,
+              settings: {
+                ...prev.settings,
+                mode: prev.settings.mode === 'mp_fast' ? 'mp_long' : prev.settings.mode,
+              },
+              challengeCompleted: true,
+              challengeTimeRemaining: 0,
+              winnerId: null,
+              winningCoalitionId: null,
+              victoryReason: null,
+            },
+          });
+        } else {
+          set({ showVictoryModal: false });
+        }
+        get().showToast(
+          true,
+          en
+            ? '♾️ Host resumed the match in Free Mode!'
+            : '♾️ Host wznowił rozgrywkę w Trybie Wolnym!'
+        );
+      },
       onStateSync: (remoteState, assignedId) => {
         const localId = assignedId || get().localPlayerId;
         const prevGs = get().gameState;
@@ -1243,10 +1281,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           }
         }
 
+        const justFinishedChallenge = Boolean(
+          synced.challengeCompleted && prevGs && !prevGs.challengeCompleted
+        );
         const showVic = Boolean(
           synced.winnerId ||
             synced.phase === 'GameOver' ||
-            (synced.challengeCompleted && !get().showVictoryModal)
+            justFinishedChallenge
         );
         if (showVic && !get().recordedMatchEnded) {
           const me = synced.players.find((p) => p.id === localId);
@@ -1582,8 +1623,25 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   tickSecond: () => {
     const { gameState, isMultiplayer, isHost, localPlayerId } = get();
-    if (!gameState || gameState.phase !== 'Playing' || gameState.speed === 0) return;
+    if (!gameState || gameState.phase !== 'Playing') return;
     if (isMultiplayer && !isHost) return;
+
+    if (gameState.speed === 0) {
+      if (!gameState.speedVote) return;
+      const nextVoteState: GameState = {
+        ...gameState,
+        speedVote: { ...gameState.speedVote, votes: { ...gameState.speedVote.votes } },
+        notifications: [...gameState.notifications],
+      };
+      const changed = resolveSpeedVoteIfReadyOrExpired(nextVoteState, Date.now());
+      if (changed) {
+        set({ gameState: nextVoteState });
+        if (isMultiplayer && isHost) {
+          multiplayerManager.broadcastStateSync(nextVoteState, true);
+        }
+      }
+      return;
+    }
 
     const hasTimer =
       (gameState.settings.mode === 'challenge1h' || gameState.settings.mode === 'mp_fast') &&
@@ -1595,8 +1653,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       elapsedSeconds: gameState.elapsedSeconds + 1,
       lastSyncTimestamp: Date.now(),
       liveAuction: gameState.liveAuction ? { ...gameState.liveAuction } : null,
+      speedVote: gameState.speedVote
+        ? { ...gameState.speedVote, votes: { ...gameState.speedVote.votes } }
+        : null,
+      notifications: [...gameState.notifications],
     };
     let justCompleted = false;
+
+    const voteChanged = resolveSpeedVoteIfReadyOrExpired(next, Date.now());
 
     if (next.liveAuction && next.liveAuction.status === 'active') {
       const rem = Math.max(0, Math.ceil((next.liveAuction.expiresAtMs - Date.now()) / 1000));
@@ -1626,7 +1690,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         multiplayerManager.broadcastStateSync(next, true);
         multiplayerManager.broadcastGameOver(next);
       } else {
-        multiplayerManager.broadcastStateSync(next);
+        multiplayerManager.broadcastStateSync(next, voteChanged);
       }
     }
   },
@@ -1648,18 +1712,31 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   continueEndlessAfterVictory: () => {
     const gs = get().gameState;
     if (!gs) return;
+    const isMp = get().isMultiplayer;
+    if (isMp && !get().isHost) return;
     const next: GameState = {
       ...gs,
       phase: 'Playing',
       speed: 1,
-      settings: { ...gs.settings, mode: 'endless' },
+      settings: {
+        ...gs.settings,
+        mode: isMp
+          ? gs.settings.mode === 'mp_fast'
+            ? 'mp_long'
+            : gs.settings.mode
+          : 'endless',
+      },
       challengeCompleted: true,
+      challengeTimeRemaining: 0,
       winnerId: null,
+      winningCoalitionId: null,
       victoryReason: null,
+      lastSyncTimestamp: Date.now(),
     };
     set({ gameState: next, showVictoryModal: false });
-    if (get().isMultiplayer && get().isHost) {
+    if (isMp && get().isHost) {
       multiplayerManager.broadcastStateSync(next, true);
+      multiplayerManager.broadcastContinueGame();
     }
   },
 
@@ -1782,6 +1859,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   dismissSpeedRequest: () => {
     get().dispatchAction({ type: 'dismissSpeedRequest', playerId: get().localPlayerId });
   },
+  startSpeedVote: (speed) => {
+    get().dispatchAction({ type: 'startSpeedVote', playerId: get().localPlayerId, speed });
+  },
+  castSpeedVote: (voteId, vote) => {
+    get().dispatchAction({ type: 'castSpeedVote', playerId: get().localPlayerId, voteId, vote });
+  },
   buyPlot: (plotId) => {
     get().dispatchAction({ type: 'buyPlot', playerId: get().localPlayerId, plotId });
   },
@@ -1802,6 +1885,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
   demolishBuilding: (plotId) => {
     get().dispatchAction({ type: 'demolishBuilding', playerId: get().localPlayerId, plotId });
+  },
+  rebuildRuins: (plotId) => {
+    get().dispatchAction({ type: 'rebuildRuins', playerId: get().localPlayerId, plotId });
   },
   repairBuilding: (buildingId) => {
     get().dispatchAction({ type: 'repairBuilding', playerId: get().localPlayerId, buildingId });
@@ -2081,6 +2167,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       type: 'issueBond',
       playerId: get().localPlayerId,
       amount,
+    });
+  },
+  buyTreasuryBond: (amount) => {
+    get().dispatchAction({
+      type: 'buyTreasuryBond',
+      playerId: get().localPlayerId,
+      amount,
+    });
+  },
+  redeemTreasuryBond: (bondId) => {
+    get().dispatchAction({
+      type: 'redeemTreasuryBond',
+      playerId: get().localPlayerId,
+      bondId,
     });
   },
   greyMarketAction: (actionId) => {

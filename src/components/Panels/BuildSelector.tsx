@@ -97,6 +97,7 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
     ).length;
 
     const categoryFiltered = BUILDING_DEFINITION_LIST.filter((def) => {
+      if (def.hiddenFromBuildMenu) return false;
       if (!isBuildingAllowedInScenario(def.type, gameState.settings.scenarioId)) return false;
       if (selectedCategory !== 'all' && def.category !== selectedCategory) return false;
       if (def.requiredCosmeticUnlockId) {

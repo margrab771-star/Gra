@@ -26,7 +26,13 @@ export function syncCorporateStocks(state: GameState): void {
     const changePct =
       prevPrice > 0 ? Number((((newPrice - prevPrice) / prevPrice) * 100).toFixed(2)) : 0;
 
-    const dividendPerShare = p.cashFlowPerMin > 10_000 ? Math.round((p.cashFlowPerMin / 60) * 0.0035) : 0;
+    const rawShareVal = newPrice * 450;
+    const capDivPerPctTick = Math.round(rawShareVal * 0.0055);
+    const cashDivPerPctTick =
+      p.cashFlowPerMin > 10_000
+        ? Math.min(capDivPerPctTick, Math.round((p.cashFlowPerMin / 60) * 0.0022))
+        : 0;
+    const dividendPerShare = Math.max(0, cashDivPerPctTick);
 
     nextStocks.push({
       companyId: p.id,
@@ -190,6 +196,16 @@ export function issueCorporateBondForPlayer(
         : 'Osiągnięto limit 3 równoległych serii obligacji korporacyjnych.',
     };
   }
+  const activeBondDebt = (player.bonds ?? []).reduce((s, b) => s + b.principal, 0);
+  const leverageMult =
+    player.corporationLevel >= 5
+      ? 0.65
+      : player.corporationLevel >= 4
+        ? 0.55
+        : player.corporationLevel >= 3
+          ? 0.45
+          : 0.35;
+  const maxDebtCap = Math.max(1_000_000, Math.round(Math.max(0, player.netWorth) * leverageMult));
   if (amount < 250_000 || amount > 5_000_000) {
     return {
       ok: false,
@@ -198,9 +214,20 @@ export function issueCorporateBondForPlayer(
         : 'Wartość emisji musi mieścić się między 250 tys. a 5 mln zł.',
     };
   }
+  if (activeBondDebt + amount > maxDebtCap) {
+    return {
+      ok: false,
+      error: en
+        ? `Corporate debt limit exceeded (${formatCompactMoney(activeBondDebt + amount)} / ${formatCompactMoney(maxDebtCap)} max for Level ${player.corporationLevel}).`
+        : `Przekroczono limit zadłużenia obligacyjnego (${formatCompactMoney(activeBondDebt + amount)} / ${formatCompactMoney(maxDebtCap)} maks. dla Etapu ${player.corporationLevel}).`,
+    };
+  }
 
-  const rate = Math.max(0.032, Number((state.baseInterestRate * 0.72).toFixed(4)));
-  const duration = 24;
+  const rate = Math.max(
+    0.065,
+    Number((state.baseInterestRate * 1.45 + (player.bonds?.length ?? 0) * 0.015).toFixed(4))
+  );
+  const duration = 30;
   const totalRepay = Math.round(amount * (1 + rate));
   const perTick = Math.round(totalRepay / duration);
 
@@ -216,6 +243,82 @@ export function issueCorporateBondForPlayer(
     remainingTicks: duration,
   });
   return { ok: true };
+}
+
+export function buyTreasuryBondForPlayer(
+  state: GameState,
+  player: Player,
+  amount: number
+): { ok: boolean; error?: string } {
+  const en = getCurrentLanguage() === 'en';
+  const cleanAmount = Math.round(amount);
+  if (cleanAmount < 250_000 || cleanAmount > 2_500_000) {
+    return {
+      ok: false,
+      error: en
+        ? 'Treasury bond tranche must be between 250k and 2.5M.'
+        : 'Transza obligacji skarbowych musi wynosić od 250 tys. do 2,5 mln zł.',
+    };
+  }
+  if ((player.treasuryBonds?.length ?? 0) >= 3) {
+    return {
+      ok: false,
+      error: en
+        ? 'Maximum limit of 3 active Treasury Bond series reached.'
+        : 'Osiągnięto limit 3 aktywnych serii obligacji skarbowych.',
+    };
+  }
+  const activeTreasurySum = (player.treasuryBonds ?? []).reduce((s, tb) => s + tb.principal, 0);
+  const maxPortfolioCap = Math.max(2_500_000, Math.round(Math.max(0, player.netWorth) * 0.3));
+  if (activeTreasurySum + cleanAmount > maxPortfolioCap) {
+    return {
+      ok: false,
+      error: en
+        ? `Treasury bond portfolio capped at ${formatCompactMoney(maxPortfolioCap)} (30% net worth).`
+        : `Limit portfela obligacji skarbowych to ${formatCompactMoney(maxPortfolioCap)} (30% wartości firmy).`,
+    };
+  }
+  if (player.cash < cleanAmount) {
+    return {
+      ok: false,
+      error: en
+        ? `Insufficient cash (${formatMoney(cleanAmount)} required).`
+        : `Niewystarczająca gotówka (wymagane ${formatMoney(cleanAmount)}).`,
+    };
+  }
+
+  player.cash -= cleanAmount;
+  if (!player.treasuryBonds) player.treasuryBonds = [];
+  // Bezpieczny kupon skarbowy 0.20%/cykl (celowo znacznie poniżej rentowności fabryk i kosztu długu!)
+  const yieldPerTick = Math.round(cleanAmount * 0.002);
+  player.treasuryBonds.push({
+    id: `tbond_${state.time.tick}_${Math.random().toString(36).slice(2, 6)}`,
+    principal: cleanAmount,
+    yieldPerTick,
+    remainingTicks: 30,
+    totalYieldEarned: 0,
+  });
+  return { ok: true };
+}
+
+export function redeemTreasuryBondForPlayer(
+  player: Player,
+  bondId: string
+): { ok: boolean; error?: string; payout?: number } {
+  const en = getCurrentLanguage() === 'en';
+  const list = player.treasuryBonds ?? [];
+  const idx = list.findIndex((b) => b.id === bondId);
+  if (idx === -1) {
+    return {
+      ok: false,
+      error: en ? 'Treasury bond not found.' : 'Nie znaleziono obligacji skarbowej.',
+    };
+  }
+  const bond = list[idx];
+  const payout = bond.remainingTicks <= 0 ? bond.principal : Math.round(bond.principal * 0.98);
+  player.cash += payout;
+  player.treasuryBonds = list.filter((b) => b.id !== bondId);
+  return { ok: true, payout };
 }
 
 export function executeGreyMarketActionForPlayer(
@@ -323,6 +426,26 @@ export function processStockDividendsAndBondsTick(state: GameState): void {
     }
     player.bonds = remaining;
 
+    // 1b. Odsetki z bezpiecznych Obligacji Skarbowych Państwa (automatyczny zwrot kapitału po zapadnięciu)
+    if (player.treasuryBonds && player.treasuryBonds.length > 0) {
+      const nextTreasury: typeof player.treasuryBonds = [];
+      for (const tb of player.treasuryBonds) {
+        if (tb.remainingTicks > 0) {
+          player.cash += tb.yieldPerTick;
+          tb.totalYieldEarned += tb.yieldPerTick;
+          tb.remainingTicks -= 1;
+          player.lastTickRevenueByCategory['Dywidendy z Akcji'] =
+            (player.lastTickRevenueByCategory['Dywidendy z Akcji'] ?? 0) + tb.yieldPerTick;
+        }
+        if (tb.remainingTicks <= 0) {
+          player.cash += tb.principal;
+        } else {
+          nextTreasury.push(tb);
+        }
+      }
+      player.treasuryBonds = nextTreasury;
+    }
+
     // 2. Kontrwywiad / Lobby stopniowo zmniejsza ryzyko kontroli, ale wysokie ryzyko grozi skandalem
     const hasCounterIntel = state.plots.some(
       (pl) =>
@@ -367,18 +490,35 @@ export function processStockDividendsAndBondsTick(state: GameState): void {
     }
   }
 
-  // 3. Wypłata dywidend giełdowych co 5 cykli
+  // 3. Wypłata dywidend giełdowych co 5 cykli (ograniczona do max 22% zysków emitenta)
   if (state.time.tick % 5 !== 0) return;
   for (const stock of state.stocks) {
     if (stock.dividendPerShareTick <= 0) continue;
     const issuer = state.players.find((p) => p.id === stock.companyId);
     if (!issuer || issuer.cash < 50_000) continue;
 
-    for (const [holderId, stakePct] of Object.entries(stock.holdings)) {
-      if (holderId === stock.companyId || stakePct <= 0) continue;
+    const maxCycleDividendPool = Math.max(
+      0,
+      Math.round((Math.max(0, issuer.cashFlowPerMin) / 60) * 5 * 0.22)
+    );
+    if (maxCycleDividendPool <= 0) continue;
+
+    const externalHolders = Object.entries(stock.holdings).filter(
+      ([holderId, stakePct]) => holderId !== stock.companyId && stakePct > 0
+    );
+    const totalRequested = externalHolders.reduce(
+      (sum, [, stakePct]) => sum + Math.round(stock.dividendPerShareTick * stakePct * 5),
+      0
+    );
+    const scale =
+      totalRequested > maxCycleDividendPool && totalRequested > 0
+        ? maxCycleDividendPool / totalRequested
+        : 1;
+
+    for (const [holderId, stakePct] of externalHolders) {
       const holder = state.players.find((p) => p.id === holderId);
       if (!holder) continue;
-      const dividendPayout = Math.round(stock.dividendPerShareTick * stakePct * 60);
+      const dividendPayout = Math.round(stock.dividendPerShareTick * stakePct * 5 * scale);
       if (dividendPayout > 0 && issuer.cash >= dividendPayout) {
         issuer.cash -= dividendPayout;
         holder.cash += dividendPayout;
