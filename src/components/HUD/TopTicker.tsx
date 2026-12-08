@@ -208,44 +208,63 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
       return [...pinned, ...others.slice(0, Math.max(0, 7 - pinned.length))];
     }, [gameState.resourcePrices, pinnedResources]);
 
-    const renderUtilityCapsule = (compact = false) => (
-      <button
-        type="button"
-        onClick={onToggleUtilityPopover}
-        className={`flex items-center flex-wrap ${
-          compact ? 'gap-1 px-1.5 py-0.5 text-[10px]' : 'gap-1.5 px-2 py-0.5 text-[11px]'
-        } rounded border font-mono shrink-0 transition-colors ${
-          anyUtilityDeficit
-            ? 'bg-rose-950/40 border-rose-500/45 text-rose-200 hover:border-rose-400'
-            : 'bg-[#111827] border-[#243044] text-slate-200 hover:border-sky-400/60'
-        }`}
-        title={
-          lang === 'en'
-            ? 'Click to expand power, water, sewage, and waste balance'
-            : 'Kliknij, aby rozwinąć szczegółowy bilans prądu, wody, ścieków i odpadów'
-        }
-      >
-        <span className={elecBalance >= 0 ? 'text-amber-300' : 'text-rose-400 font-bold'}>
-          ⚡{elecBalance >= 0 ? `+${elecBalance}` : elecBalance}
-        </span>
-        <span className="text-slate-600">|</span>
-        <span className={waterBalance >= 0 ? 'text-sky-300' : 'text-rose-400 font-bold'}>
-          💧{waterBalance >= 0 ? `+${waterBalance}` : waterBalance}
-        </span>
-        <span className="text-slate-600">|</span>
-        <span className={sewageBalance >= 0 ? 'text-teal-300' : 'text-rose-400 font-bold'}>
-          🚰{sewageBalance >= 0 ? `+${sewageBalance}` : sewageBalance}
-        </span>
-        <span className="text-slate-600">|</span>
-        <span className={wasteBalance >= 0 ? 'text-lime-300' : 'text-rose-400 font-bold'}>
-          🗑️{wasteBalance >= 0 ? `+${wasteBalance}` : wasteBalance}
-        </span>
-      </button>
-    );
+    const renderUtilityCapsule = (compact = false) => {
+      const slotMinW = compact ? 'min-w-[34px]' : 'min-w-[40px]';
+      return (
+        <button
+          type="button"
+          onClick={onToggleUtilityPopover}
+          className={`inline-flex items-center flex-nowrap whitespace-nowrap tabular-nums ${
+            compact ? 'gap-0.5 px-1.5 py-0.5 text-[10px]' : 'gap-0.5 px-1.5 py-0.5 text-[11px]'
+          } rounded border font-mono shrink-0 transition-colors ${
+            anyUtilityDeficit
+              ? 'bg-rose-950/40 border-rose-500/45 text-rose-200 hover:border-rose-400'
+              : 'bg-[#111827] border-[#243044] text-slate-200 hover:border-sky-400/60'
+          }`}
+          title={
+            lang === 'en'
+              ? 'Click to expand power, water, sewage, and waste balance'
+              : 'Kliknij, aby rozwinąć szczegółowy bilans prądu, wody, ścieków i odpadów'
+          }
+        >
+          <span
+            className={`inline-block text-center tabular-nums whitespace-nowrap ${slotMinW} ${
+              elecBalance >= 0 ? 'text-amber-300' : 'text-rose-400 font-bold'
+            }`}
+          >
+            ⚡{elecBalance >= 0 ? `+${elecBalance}` : elecBalance}
+          </span>
+          <span className="text-slate-600">|</span>
+          <span
+            className={`inline-block text-center tabular-nums whitespace-nowrap ${slotMinW} ${
+              waterBalance >= 0 ? 'text-sky-300' : 'text-rose-400 font-bold'
+            }`}
+          >
+            💧{waterBalance >= 0 ? `+${waterBalance}` : waterBalance}
+          </span>
+          <span className="text-slate-600">|</span>
+          <span
+            className={`inline-block text-center tabular-nums whitespace-nowrap ${slotMinW} ${
+              sewageBalance >= 0 ? 'text-teal-300' : 'text-rose-400 font-bold'
+            }`}
+          >
+            🚰{sewageBalance >= 0 ? `+${sewageBalance}` : sewageBalance}
+          </span>
+          <span className="text-slate-600">|</span>
+          <span
+            className={`inline-block text-center tabular-nums whitespace-nowrap ${slotMinW} ${
+              wasteBalance >= 0 ? 'text-lime-300' : 'text-rose-400 font-bold'
+            }`}
+          >
+            🗑️{wasteBalance >= 0 ? `+${wasteBalance}` : wasteBalance}
+          </span>
+        </button>
+      );
+    };
 
     const renderSpeedControls = (compact = false) => (
       <div
-        className="flex items-center bg-[#111827] border border-[#243044] rounded-md p-0.5 shrink-0"
+        className="inline-flex items-center flex-nowrap bg-[#111827] border border-[#243044] rounded-md p-0.5 shrink-0 whitespace-nowrap"
         title={
           canControlSpeed
             ? lang === 'en'
@@ -265,7 +284,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             }
             className={`${
               compact ? 'px-1 py-0.5 text-[10px]' : 'px-1.5 2xl:px-2 py-0.5 text-[11px]'
-            } rounded font-mono transition-colors ${
+            } rounded font-mono tabular-nums whitespace-nowrap transition-colors ${
               gameState.speed === opt.value
                 ? opt.value === 0
                   ? 'bg-rose-500/25 text-rose-300'
@@ -282,7 +301,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             onClick={() => onStartSpeedVote(gameState.speed === 0 ? 1 : 0)}
             className={`${
               compact ? 'px-1 py-0.5 text-[10px]' : 'px-1.5 py-0.5 text-[11px]'
-            } rounded font-semibold bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/35 transition-colors`}
+            } rounded font-semibold bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/35 whitespace-nowrap transition-colors`}
             title={
               lang === 'en'
                 ? 'Call a 15s majority vote (pause / 1× resume)'
@@ -296,7 +315,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
     );
 
     const renderActionIconButtons = (compact = false) => (
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="inline-flex items-center flex-nowrap gap-1 shrink-0 whitespace-nowrap">
         <button
           type="button"
           onClick={onToggleTransportRoutes}
@@ -370,7 +389,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             onClick={onOpenOffersModal}
             className={`${
               compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
-            } rounded bg-emerald-500/20 border border-emerald-400/55 text-emerald-200 font-semibold animate-pulse shrink-0`}
+            } rounded bg-emerald-500/20 border border-emerald-400/55 text-emerald-200 font-semibold font-mono tabular-nums whitespace-nowrap animate-pulse shrink-0`}
             title={
               lang === 'en'
                 ? 'You have pending B2B contract offers needing your response'
@@ -387,7 +406,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             onClick={onOpenOffersModal}
             className={`${
               compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
-            } rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 font-semibold animate-pulse shrink-0`}
+            } rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 font-semibold font-mono tabular-nums whitespace-nowrap animate-pulse shrink-0`}
             title={
               lang === 'en'
                 ? 'You have incoming plot buyout offers'
@@ -411,7 +430,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             }}
             className={`${
               compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
-            } rounded border font-semibold shrink-0 transition-colors ${
+            } rounded border font-semibold tabular-nums whitespace-nowrap shrink-0 transition-colors ${
               doneGoalsCount === secretGoals.length
                 ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
                 : 'bg-[#111827] border-[#243044] hover:border-amber-400/60 text-amber-200'
@@ -434,8 +453,8 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               setShowAuctionPopover((v) => !v);
             }}
             className={`${
-              compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
-            } rounded border font-mono font-semibold shrink-0 transition-colors flex items-center gap-1 ${
+              compact ? 'px-1.5 py-0.5 text-[10px] min-w-[42px]' : 'px-2 py-0.5 text-[11px] min-w-[48px]'
+            } rounded border font-mono tabular-nums whitespace-nowrap font-semibold shrink-0 transition-colors inline-flex items-center justify-center gap-1 ${
               showAuctionPopover
                 ? 'bg-amber-500/30 border-amber-300 text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.45)]'
                 : 'bg-amber-500/15 border-amber-400/60 hover:bg-amber-500/25 text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.3)] animate-pulse'
@@ -456,23 +475,23 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
     return (
       <header
         id="top-ticker"
-        className="w-full max-w-full bg-[#0b0f17]/95 border-b border-[#243044] backdrop-blur-md z-30 shrink-0 relative"
+        className="fixed top-0 inset-x-0 z-30 h-[116px] md:h-[80px] w-full max-w-full bg-[#0b0f17]/95 backdrop-blur-md shrink-0 overflow-visible flex flex-col select-none"
       >
-        {/* Wersja mobilna (< 768px): Kompaktowy dwuwierszowy HUD */}
-        <div className="md:hidden border-b border-[#1b2434]">
-          <div className="px-2 py-1 flex items-center justify-between gap-1.5 min-w-0">
-            <div className="flex items-center gap-2 min-w-0 flex-wrap">
-              <div className="flex items-center gap-1 shrink-0">
+        {/* Wersja mobilna (< 768px): Sztywny dwuwierszowy HUD bez zawijania */}
+        <div className="md:hidden flex flex-col shrink-0">
+          <div className="h-11 px-2 border-b border-[#1b2434] flex items-center justify-between flex-nowrap gap-1.5 min-w-0 overflow-hidden">
+            <div className="flex items-center flex-nowrap gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0">
+              <div className="flex items-center gap-1 shrink-0 whitespace-nowrap">
                 <span className="w-2 h-2 rounded-sm bg-emerald-400 shadow-[0_0_6px_#10b981]" />
                 <span className="font-extrabold text-[11px] text-slate-100 tracking-tight">MD</span>
               </div>
 
-              <div className="flex flex-col leading-none shrink-0">
-                <span className="text-[9px] text-slate-400 uppercase">
+              <div className="flex flex-col leading-[1.1] shrink-0 min-w-[56px]">
+                <span className="text-[9px] text-slate-400 uppercase whitespace-nowrap">
                   {lang === 'en' ? 'Cash' : 'Gotówka'}
                 </span>
                 <span
-                  className={`font-mono text-[11px] font-semibold ${
+                  className={`font-mono tabular-nums whitespace-nowrap text-[11px] font-semibold ${
                     currentPlayer.cash < 0 ? 'text-rose-400' : 'text-slate-100'
                   }`}
                 >
@@ -480,11 +499,11 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 </span>
               </div>
 
-              <div className="flex flex-col leading-none shrink-0">
-                <span className="text-[9px] text-slate-400 uppercase">
+              <div className="flex flex-col leading-[1.1] shrink-0 min-w-[56px]">
+                <span className="text-[9px] text-slate-400 uppercase whitespace-nowrap">
                   {lang === 'en' ? 'Worth' : 'Wycena'}
                 </span>
-                <span className="font-mono text-[11px] font-semibold text-amber-300">
+                <span className="font-mono tabular-nums whitespace-nowrap text-[11px] font-semibold text-amber-300">
                   {formatCompactMoney(currentPlayer.netWorth)}
                 </span>
               </div>
@@ -492,33 +511,33 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               {isBillionaireRace ? (
                 gameState.challengeCompleted ? (
                   <div
-                    className="flex flex-col leading-none shrink-0"
+                    className="flex flex-col leading-[1.1] shrink-0 min-w-[100px]"
                     title={
                       lang === 'en'
                         ? `Target Reached (${capitalTargetLabel}) — Endless Mode Active`
                         : `Cel osiągnięty (${capitalTargetLabel}) — Tryb Endless aktywny`
                     }
                   >
-                    <span className="text-[9px] text-emerald-300 uppercase">
+                    <span className="text-[9px] text-emerald-300 uppercase whitespace-nowrap">
                       {lang === 'en' ? 'Race' : 'Wyścig'}
                     </span>
-                    <span className="font-mono text-[10px] font-bold text-emerald-300 whitespace-nowrap">
+                    <span className="font-mono tabular-nums text-[10px] font-bold text-emerald-300 whitespace-nowrap">
                       {lang === 'en' ? '🏆 Target Reached' : '🏆 Cel osiągnięty'}
                     </span>
                   </div>
                 ) : (
                   <div
-                    className="flex flex-col leading-none shrink-0 min-w-[112px]"
+                    className="flex flex-col leading-[1.1] shrink-0 min-w-[118px]"
                     title={
                       lang === 'en'
                         ? `Billionaire Race: ${formatMoney(currentPlayer.netWorth, 'en')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
                         : `Wyścig po Miliard: ${formatMoney(currentPlayer.netWorth, 'pl')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
                     }
                   >
-                    <span className="text-[9px] text-amber-300/90 uppercase">
+                    <span className="text-[9px] text-amber-300/90 uppercase whitespace-nowrap">
                       {lang === 'en' ? 'Race' : 'Wyścig'}
                     </span>
-                    <span className="font-mono text-[10px] font-semibold text-amber-200 whitespace-nowrap">
+                    <span className="font-mono tabular-nums text-[10px] font-semibold text-amber-200 whitespace-nowrap">
                       💰 {capitalProgressShort} / {capitalTargetLabel} ({capitalProgress.pct}%)
                     </span>
                     <div className="mt-0.5 h-1 w-full rounded-full bg-slate-800 overflow-hidden">
@@ -531,14 +550,14 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 )
               ) : !dominationActive ? (
                 <div
-                  className="flex flex-col leading-none shrink-0"
+                  className="flex flex-col leading-[1.1] shrink-0 min-w-[60px]"
                   title={
                     lang === 'en'
                       ? 'Solo mode (0 rivals): Domination win is off — Billionaire Race / Challenge 1h / Endless active'
                       : 'Tryb Solo (0 rywali): wygrana przez Dominację wyłączona — aktywny Wyścig po Miliard / Wyzwanie 1h / Tryb Wolny'
                   }
                 >
-                  <span className="text-[9px] text-slate-400 uppercase">
+                  <span className="text-[9px] text-slate-400 uppercase whitespace-nowrap">
                     {lang === 'en' ? 'Mode' : 'Tryb'}
                   </span>
                   <span className="font-mono text-[10px] font-semibold text-emerald-300 whitespace-nowrap">
@@ -546,20 +565,20 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                   </span>
                 </div>
               ) : (
-                <div className="flex flex-col leading-none shrink-0">
-                  <span className="text-[9px] text-slate-400 uppercase">
+                <div className="flex flex-col leading-[1.1] shrink-0 min-w-[66px]">
+                  <span className="text-[9px] text-slate-400 uppercase whitespace-nowrap">
                     {lang === 'en' ? 'Dom.' : 'Dominacja'}
                   </span>
-                  <span className="font-mono text-[11px] font-semibold text-sky-300">
+                  <span className="font-mono tabular-nums whitespace-nowrap text-[11px] font-semibold text-sky-300">
                     👑 {dominancePct}%/{domThreshold}%
                   </span>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center flex-nowrap gap-1 shrink-0">
               {showCountdown && (
-                <span className="px-1.5 py-0.5 rounded bg-[#111827] border border-[#243044] font-mono text-[10px] text-amber-300">
+                <span className="px-1.5 py-0.5 rounded bg-[#111827] border border-[#243044] font-mono tabular-nums whitespace-nowrap min-w-[52px] text-center text-[10px] text-amber-300">
                   ⏱{formatTimeRemaining(gameState.challengeTimeRemaining)}
                 </span>
               )}
@@ -567,13 +586,13 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             </div>
           </div>
 
-          <div className="px-2 py-1 bg-[#0a0e16] border-t border-[#161f30] flex flex-wrap items-center justify-between gap-1.5 min-w-0">
-            <div className="flex items-center gap-1 flex-wrap min-w-0">
+          <div className="h-9 px-2 bg-[#0a0e16] border-b border-[#161f30] flex flex-nowrap items-center justify-between gap-1.5 min-w-0 overflow-hidden">
+            <div className="flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar flex-1 min-w-0">
               {renderUtilityCapsule(true)}
               {renderAlertCapsules(true)}
             </div>
-            <div className="flex items-center gap-1 shrink-0 ml-auto">
-              <span className="font-mono text-[10px] text-slate-300 px-1.5 py-0.5 rounded bg-[#111827] border border-[#243044]">
+            <div className="flex items-center flex-nowrap gap-1 shrink-0">
+              <span className="font-mono tabular-nums whitespace-nowrap min-w-[70px] text-center text-[10px] text-slate-300 px-1.5 py-0.5 rounded bg-[#111827] border border-[#243044]">
                 {formatGameDate(gameState.time)}
               </span>
               {renderSpeedControls(true)}
@@ -581,36 +600,36 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
           </div>
         </div>
 
-        {/* Wersja desktopowa i laptopowa (>= 768px): brak ucinania przy 1366x768 i skalowaniu 125–150% */}
-        <div className="hidden md:flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 px-2.5 lg:px-3 2xl:px-4 py-1.5 border-b border-[#1b2434] min-w-0">
-          {/* Grupa lewa: Logo + Kluczowe finanse i dominacja */}
-          <div className="flex items-center gap-2 lg:gap-2.5 2xl:gap-3.5 min-w-0 flex-wrap">
-            <div className="flex items-center gap-1.5 shrink-0">
+        {/* Wersja desktopowa i laptopowa (>= 768px): Sztywna wysokość 44px, zero zawijania i zero drgań */}
+        <div className="hidden md:flex h-11 flex-nowrap items-center justify-between gap-1.5 lg:gap-2 px-2 lg:px-3 border-b border-[#1b2434] min-w-0 overflow-hidden shrink-0">
+          {/* Grupa lewa + środkowa: Logo, finanse, cel i media w przewijanym pasie w razie wąskiego okna */}
+          <div className="flex items-center flex-nowrap gap-1.5 xl:gap-2 flex-1 min-w-0 overflow-x-auto no-scrollbar">
+            <div className="flex items-center flex-nowrap gap-1.5 shrink-0 whitespace-nowrap">
               <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400 shadow-[0_0_8px_#10b981]" />
-              <span className="font-bold tracking-tight text-xs xl:text-sm text-slate-100 hidden xl:inline">
+              <span className="font-bold tracking-tight text-xs 2xl:text-sm text-slate-100 hidden 2xl:inline">
                 {GAME_CONFIG.title.toUpperCase()}
               </span>
-              <span className="font-extrabold tracking-tight text-xs text-slate-100 xl:hidden">
+              <span className="font-extrabold tracking-tight text-xs text-slate-100 2xl:hidden">
                 MD
               </span>
               <span
-                className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-semibold text-amber-300 hidden 2xl:inline"
-                title={corpTier.description}
+                className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-semibold text-amber-300 hidden 2xl:inline shrink-0 whitespace-nowrap"
+                title={`${corpTier.name} — ${corpTier.description}`}
               >
-                {lang === 'en' ? `Lvl.${corpTier.level}` : `Poz.${corpTier.level}`} {corpTier.name}
+                {lang === 'en' ? `Lvl.${corpTier.level}` : `Poz.${corpTier.level}`}
               </span>
             </div>
 
-            <div className="flex items-center gap-2 lg:gap-2.5 xl:gap-3 text-[11px] 2xl:text-xs min-w-0 flex-wrap">
+            <div className="flex items-center flex-nowrap gap-1.5 xl:gap-2 text-[11px] 2xl:text-xs shrink-0">
               <div
-                className="flex flex-col leading-tight shrink-0"
+                className="flex flex-col leading-[1.1] shrink-0 min-w-[58px]"
                 title={lang === 'en' ? 'Available liquid cash' : 'Dostępna gotówka'}
               >
-                <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase">
+                <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase whitespace-nowrap">
                   {lang === 'en' ? 'Cash' : 'Gotówka'}
                 </span>
                 <span
-                  className={`font-mono font-semibold ${
+                  className={`font-mono tabular-nums whitespace-nowrap font-semibold ${
                     currentPlayer.cash < 0 ? 'text-rose-400' : 'text-slate-100'
                   }`}
                 >
@@ -619,12 +638,12 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               </div>
 
               <div
-                className="flex flex-col leading-tight shrink-0"
+                className="flex flex-col leading-[1.1] shrink-0 min-w-[66px]"
                 title={lang === 'en' ? 'Net cash flow per minute' : 'Przepływ pieniężny netto na minutę'}
               >
-                <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase">Cash Flow/m</span>
+                <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase whitespace-nowrap">Cash Flow/m</span>
                 <span
-                  className={`font-mono font-semibold ${
+                  className={`font-mono tabular-nums whitespace-nowrap font-semibold ${
                     currentPlayer.cashFlowPerMin >= 0 ? 'text-emerald-400' : 'text-rose-400'
                   }`}
                 >
@@ -634,13 +653,13 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               </div>
 
               <div
-                className="flex flex-col leading-tight shrink-0"
+                className="flex flex-col leading-[1.1] shrink-0 min-w-[62px]"
                 title={lang === 'en' ? 'Corporate net worth valuation' : 'Wycena netto imperium'}
               >
-                <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase">
+                <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase whitespace-nowrap">
                   {lang === 'en' ? 'Net Worth' : 'Wycena Netto'}
                 </span>
-                <span className="font-mono font-semibold text-amber-300">
+                <span className="font-mono tabular-nums whitespace-nowrap font-semibold text-amber-300">
                   {formatCompactMoney(currentPlayer.netWorth)}
                 </span>
               </div>
@@ -648,7 +667,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               {isBillionaireRace ? (
                 gameState.challengeCompleted ? (
                   <div
-                    className="flex flex-col leading-tight shrink-0"
+                    className="flex flex-col leading-[1.1] shrink-0 min-w-[112px]"
                     title={
                       lang === 'en'
                         ? `Capital Target Reached (${capitalTargetLabel}) — Endless Mode Active`
@@ -658,13 +677,13 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                     <span className="text-[9px] 2xl:text-[10px] text-emerald-300 uppercase font-semibold whitespace-nowrap">
                       {lang === 'en' ? 'Billionaire Race' : 'Wyścig po Miliard'}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/45 font-mono font-bold text-emerald-300 whitespace-nowrap text-[10px] xl:text-[11px]">
-                      {lang === 'en' ? `🏆 Target Reached` : `🏆 Cel osiągnięty`}
+                    <span className="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/45 font-mono tabular-nums font-bold text-emerald-300 whitespace-nowrap text-[10px] xl:text-[11px]">
+                      {lang === 'en' ? '🏆 Target Reached' : '🏆 Cel osiągnięty'}
                     </span>
                   </div>
                 ) : (
                   <div
-                    className="flex flex-col leading-tight shrink-0 min-w-[148px]"
+                    className="flex flex-col leading-[1.1] shrink-0 min-w-[138px]"
                     title={
                       lang === 'en'
                         ? `Billionaire Race: ${formatMoney(currentPlayer.netWorth, 'en')} / ${capitalTargetLabel} (${capitalProgress.pct}%)`
@@ -674,7 +693,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                     <span className="text-[9px] 2xl:text-[10px] text-amber-300/90 uppercase font-semibold whitespace-nowrap">
                       {lang === 'en' ? 'Billionaire Race' : 'Wyścig po Miliard'}
                     </span>
-                    <span className="font-mono font-semibold text-amber-200 whitespace-nowrap text-[10px] xl:text-[11px] 2xl:text-xs">
+                    <span className="font-mono tabular-nums font-semibold text-amber-200 whitespace-nowrap text-[10px] xl:text-[11px] 2xl:text-xs">
                       💰 {capitalProgressShort} / {capitalTargetLabel} ({capitalProgress.pct}%)
                     </span>
                     <div className="mt-0.5 h-1 w-full rounded-full bg-slate-800 overflow-hidden">
@@ -687,14 +706,14 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 )
               ) : !dominationActive ? (
                 <div
-                  className="flex flex-col leading-tight shrink-0"
+                  className="flex flex-col leading-[1.1] shrink-0 min-w-[62px]"
                   title={
                     lang === 'en'
                       ? 'Solo mode (0 rivals): Domination win disabled — Billionaire Race / Challenge 1h / Endless active'
                       : 'Tryb Solo (0 rywali): wygrana przez Dominację wyłączona — aktywny Wyścig po Miliard / Wyzwanie 1h / Tryb Wolny'
                   }
                 >
-                  <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase">
+                  <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase whitespace-nowrap">
                     {lang === 'en' ? 'Mode' : 'Tryb'}
                   </span>
                   <span className="font-mono font-semibold text-emerald-300 whitespace-nowrap">
@@ -703,46 +722,78 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 </div>
               ) : (
                 <div
-                  className="flex flex-col leading-tight shrink-0"
+                  className="flex flex-col leading-[1.1] shrink-0 min-w-[74px]"
                   title={
                     lang === 'en'
                       ? `Current market domination vs configured target (${domThreshold}%)`
                       : `Aktualny wskaźnik Dominacji Rynkowej względem ustawionego celu (${domThreshold}%)`
                   }
                 >
-                  <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase">
+                  <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase whitespace-nowrap">
                     {lang === 'en' ? 'Domination' : 'Dominacja'}
                   </span>
-                  <span className="font-mono font-semibold text-sky-300">
+                  <span className="font-mono tabular-nums whitespace-nowrap font-semibold text-sky-300">
                     👑 {dominancePct}%/{domThreshold}%
                   </span>
                 </div>
               )}
 
               <div
-                className="hidden 2xl:flex flex-col leading-tight shrink-0"
+                className="hidden 2xl:flex flex-col leading-[1.1] shrink-0 min-w-[82px]"
                 title={
                   lang === 'en'
                     ? 'Voter approval & skilled labor availability'
                     : 'Nastroje wyborców oraz podaż wykwalifikowanych kadr'
                 }
               >
-                <span className="text-[10px] text-slate-400 uppercase">
+                <span className="text-[10px] text-slate-400 uppercase whitespace-nowrap">
                   {lang === 'en' ? 'Approval / Labor' : 'Poparcie / Kadry'}
                 </span>
-                <span className="font-mono text-slate-200">
+                <span className="font-mono tabular-nums whitespace-nowrap text-slate-200">
                   {Math.round(currentPlayer.influence.voterApproval)}% · {100 - gameState.laborShortageIndex}%
                 </span>
               </div>
             </div>
+
+            <div className="hidden lg:block w-px h-5 bg-[#1e293b] shrink-0" />
+
+            <div className="flex items-center flex-nowrap gap-1 shrink-0">
+              {renderUtilityCapsule(false)}
+              {renderAlertCapsules(false)}
+
+              <button
+                type="button"
+                onClick={onOpenInfluenceModal}
+                className="hidden 2xl:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#111827] border border-[#243044] hover:border-amber-400/50 text-[11px] text-slate-200 shrink-0 whitespace-nowrap"
+                title={`${govCfg.name}: ${govCfg.summary}`}
+              >
+                <span>{govCfg.badge}</span>
+                <span className="max-w-[82px] truncate">
+                  {govCfg.name.replace('Rząd ', '').replace(' Cabinet', '')}
+                </span>
+              </button>
+
+              {gameState.settings.weeklyChallengeId && (
+                <span
+                  className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-300 font-mono text-[10px] shrink-0 whitespace-nowrap"
+                  title={
+                    lang === 'en'
+                      ? `Weekly Challenge ${gameState.settings.weeklyChallengeId} — target: ${formatCompactMoney(gameState.settings.weeklyTargetNetWorth ?? 0)} by year ${gameState.settings.weeklyMaxYear ?? 2035}`
+                      : `Wyzwanie Tygodnia ${gameState.settings.weeklyChallengeId} — cel: ${formatCompactMoney(gameState.settings.weeklyTargetNetWorth ?? 0)} do roku ${gameState.settings.weeklyMaxYear ?? 2035}`
+                  }
+                >
+                  🏆 {gameState.settings.weeklyChallengeId}
+                </span>
+              )}
+            </div>
           </div>
 
-          {/* Grupa prawa: Status MP + Zegar + Prędkość + Narzędzia (order-2 na 768-1440px, order-3 na 2xl) */}
-          <div className="flex items-center gap-1 lg:gap-1.5 shrink-0 ml-auto xl:order-3">
+          {/* Grupa prawa przypięta: Status MP + Zegar + Prędkość + Narzędzia */}
+          <div className="flex items-center flex-nowrap gap-1 lg:gap-1.5 shrink-0">
             {isMultiplayer && (
               <>
                 <div
-                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono ${
+                  className={`flex items-center flex-nowrap gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums whitespace-nowrap shrink-0 ${
                     mpSyncHealth === 'slow_host'
                       ? 'bg-amber-500/15 border-amber-400/50 text-amber-200'
                       : 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
@@ -761,14 +812,14 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                     }`}
                   />
                   <span>{mpSyncHealth === 'slow_host' ? 'SYNC~' : 'SYNC'}</span>
-                  <span className="hidden lg:inline text-slate-400">#{gameState.time.tick}</span>
+                  <span className="hidden lg:inline text-slate-400 min-w-[34px]">#{gameState.time.tick}</span>
                 </div>
 
-                <div className="hidden 2xl:flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#111827] border border-[#243044]">
+                <div className="hidden 2xl:flex items-center flex-nowrap gap-1.5 px-2 py-0.5 rounded bg-[#111827] border border-[#243044] shrink-0">
                   {gameState.players.slice(0, 8).map((p) => (
                     <div
                       key={p.id}
-                      className="flex items-center gap-1 text-[11px]"
+                      className="flex items-center gap-1 text-[11px] whitespace-nowrap"
                       title={`${p.companyName} (${p.connectionStatus})`}
                     >
                       <span
@@ -791,7 +842,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
 
             {showCountdown && (
               <div
-                className={`px-1.5 py-0.5 rounded font-mono text-[11px] border ${
+                className={`px-1.5 py-0.5 rounded font-mono tabular-nums whitespace-nowrap min-w-[64px] text-center text-[11px] border shrink-0 ${
                   gameState.challengeTimeRemaining < 300
                     ? 'bg-rose-500/15 border-rose-500/40 text-rose-300 animate-pulse'
                     : 'bg-[#111827] border-[#243044] text-amber-300'
@@ -802,59 +853,90 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               </div>
             )}
 
-            <div className="font-mono text-[11px] 2xl:text-xs text-slate-300 px-1.5 2xl:px-2 py-0.5 rounded bg-[#111827] border border-[#243044]">
+            <div className="font-mono tabular-nums whitespace-nowrap min-w-[78px] 2xl:min-w-[84px] text-center text-[11px] 2xl:text-xs text-slate-300 px-1.5 2xl:px-2 py-0.5 rounded bg-[#111827] border border-[#243044] shrink-0">
               {formatGameDate(gameState.time)}
             </div>
 
             {renderSpeedControls(false)}
             {renderActionIconButtons(false)}
           </div>
+        </div>
 
-          {/* Sekcja mediów i akcji: na <= 1280px (oraz 1366/skalowanie) płynnie w pełnym drugim wierszu bez ucinania */}
-          <div className="order-3 xl:order-2 basis-full xl:basis-auto flex items-center flex-wrap gap-1.5 pt-1 xl:pt-0 border-t border-[#161e2e] xl:border-t-0 min-w-0">
-            {renderUtilityCapsule(false)}
-            {renderAlertCapsules(false)}
+        {/* Drugi rząd: Pasek giełdowy ze sztywną wysokością h-9 (36px) */}
+        <div className="h-9 px-2 lg:px-3 border-b border-[#243044] flex flex-nowrap items-center gap-1.5 bg-[#0e1420] min-w-0 shrink-0 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowMarketModal((v) => !v)}
+            className={`h-7 flex items-center px-2 sm:px-2.5 rounded border text-[10px] sm:text-[11px] font-semibold shrink-0 whitespace-nowrap transition-colors ${
+              showMarketModal
+                ? 'bg-sky-600/35 border-sky-400 text-white'
+                : 'bg-sky-950/60 hover:bg-sky-900/70 border-sky-500/45 text-sky-200'
+            }`}
+            title={
+              lang === 'en'
+                ? 'Open/close full commodities table, market cycles, and pinned ticker quotes'
+                : 'Otwórz lub zamknij pełną tabelę wszystkich surowców, cykle koniunkturalne i przypnij ulubione'
+            }
+          >
+            <span className="hidden sm:inline">
+              {lang === 'en' ? '📈 Full Market & Indexes' : '📈 Pełny Rynek & Indeksy'}
+            </span>
+            <span className="sm:hidden">{lang === 'en' ? '📈 Market' : '📈 Rynek'}</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={onOpenInfluenceModal}
-              className="hidden 2xl:flex items-center gap-1 px-2 py-0.5 rounded bg-[#111827] border border-[#243044] hover:border-amber-400/50 text-[11px] text-slate-200 shrink-0"
-              title={`${govCfg.name}: ${govCfg.summary}`}
-            >
-              <span>{govCfg.badge}</span>
-              <span className="max-w-[115px] truncate">
-                {govCfg.name.replace('Rząd ', '').replace(' Cabinet', '')}
-              </span>
-            </button>
-
-            {gameState.settings.weeklyChallengeId && (
-              <span
-                className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-300 font-mono text-[10px] shrink-0"
-                title={
-                  lang === 'en'
-                    ? `Weekly Challenge ${gameState.settings.weeklyChallengeId} — target: ${formatCompactMoney(gameState.settings.weeklyTargetNetWorth ?? 0)} by year ${gameState.settings.weeklyMaxYear ?? 2035}`
-                    : `Wyzwanie Tygodnia ${gameState.settings.weeklyChallengeId} — cel: ${formatCompactMoney(gameState.settings.weeklyTargetNetWorth ?? 0)} do roku ${gameState.settings.weeklyMaxYear ?? 2035}`
-                }
-              >
-                🏆 {gameState.settings.weeklyChallengeId}
-              </span>
-            )}
+          <div className="flex items-center flex-nowrap gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0">
+            {tickerItems.map((rp) => {
+              const isUp = rp.changePercent >= 0;
+              const rName = localizeResourceName(rp.type, rp.name, lang);
+              return (
+                <button
+                  key={rp.type}
+                  type="button"
+                  onClick={() => onInspectResource(rp)}
+                  className="h-7 flex items-center flex-nowrap gap-1.5 px-2 rounded bg-[#131b2b] hover:bg-[#1a2438] border border-[#212d42] transition-colors shrink-0 whitespace-nowrap text-left"
+                  title={
+                    lang === 'en'
+                      ? `Click to open candlestick chart: ${rName}`
+                      : `Kliknij, aby otworzyć wykres świecowy: ${rName}`
+                  }
+                >
+                  <span className="text-xs shrink-0">{rp.emoji}</span>
+                  <span className="text-[11px] font-medium text-slate-300 whitespace-nowrap">{rName}</span>
+                  <span className="font-mono tabular-nums whitespace-nowrap min-w-[54px] text-right text-[11px] font-semibold text-slate-100">
+                    {formatMoney(rp.price)}
+                  </span>
+                  <span
+                    className={`font-mono tabular-nums whitespace-nowrap min-w-[46px] text-right text-[10px] ${
+                      isUp ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {formatPercent(rp.changePercent)}
+                  </span>
+                  <div className="hidden lg:block shrink-0">
+                    <MiniChart data={rp.history.slice(-12)} width={36} height={14} positive={isUp} />
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
 
+        {/* Pływająca warstwa banerów i kart pod nagłówkiem — NIGDY nie rozpycha układu ani Canvasa */}
+        <div className="absolute top-full left-0 right-0 z-40 pointer-events-none flex flex-col items-center gap-1.5 pt-1.5 px-2 sm:px-3">
+
         {/* Ostrzeżenie komornicze */}
         {(currentPlayer.insolvencyGraceTicks ?? 0) > 0 && (
-          <div className="px-3 py-1 bg-rose-950/70 border-b border-rose-500/50 text-rose-200 text-xs flex items-center justify-between gap-2 animate-pulse">
+          <div className="pointer-events-auto w-full max-w-[960px] rounded-xl px-3.5 py-1.5 bg-rose-950/92 border border-rose-500/60 text-rose-200 text-xs shadow-2xl backdrop-blur-md flex items-center justify-between gap-2 animate-pulse">
             <span>
               {lang === 'en' ? (
                 <>
                   🔨 <strong>FINAL BAILIFF NOTICE!</strong> In{' '}
-                  <strong className="font-mono">{currentPlayer.insolvencyGraceTicks} ticks</strong> bailiffs will auction your top assets! Cover negative balance or sell holdings.
+                  <strong className="font-mono tabular-nums">{currentPlayer.insolvencyGraceTicks} ticks</strong> bailiffs will auction your top assets! Cover negative balance or sell holdings.
                 </>
               ) : (
                 <>
                   🔨 <strong>OSTATECZNE WEZWANIE KOMORNICZE!</strong> Za{' '}
-                  <strong className="font-mono">{currentPlayer.insolvencyGraceTicks} cykli</strong> komornik
+                  <strong className="font-mono tabular-nums">{currentPlayer.insolvencyGraceTicks} cykli</strong> komornik
                   zlicytuje Twój najcenniejszy majątek! Spłać ujemne saldo lub sprzedaj aktywa.
                 </>
               )}
@@ -864,7 +946,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
 
         {/* Pływająca karta 30-sekundowej Licytacji Komorniczej Na Żywo */}
         {showAuctionPopover && liveAuction && (
-          <div className="absolute left-3 md:left-80 top-12 z-40 w-[345px] max-w-[calc(100vw-24px)] rounded-xl bg-[#0e1522] border border-amber-400/65 shadow-2xl p-3.5 space-y-2.5 animate-fadeIn">
+          <div className="pointer-events-auto self-start md:ml-72 w-[345px] max-w-[calc(100vw-24px)] rounded-xl bg-[#0e1522]/98 border border-amber-400/65 shadow-2xl backdrop-blur-md p-3.5 space-y-2.5 animate-fadeIn">
             <div className="flex items-start justify-between gap-2 border-b border-[#243044] pb-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
@@ -957,7 +1039,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
 
         {/* Popover Tajnych Celów Osobistych */}
         {showGoalsPopover && secretGoals.length > 0 && (
-          <div className="absolute left-3 md:left-72 top-12 z-40 w-[340px] max-w-[calc(100vw-24px)] rounded-xl bg-[#0e1522] border border-amber-500/50 shadow-2xl p-3.5 space-y-2.5 animate-fadeIn">
+          <div className="pointer-events-auto self-start md:ml-72 w-[340px] max-w-[calc(100vw-24px)] rounded-xl bg-[#0e1522]/98 border border-amber-500/50 shadow-2xl backdrop-blur-md p-3.5 space-y-2.5 animate-fadeIn">
             <div className="flex items-center justify-between border-b border-[#243044] pb-2">
               <span className="text-xs font-bold text-amber-300 uppercase tracking-wider">
                 {lang === 'en' ? '🎯 Your Secret Personal Goals' : '🎯 Twoje Tajne Cele Osobiste'}
@@ -1021,7 +1103,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
 
         {/* Rozwijany popover bilansu prądu, wody, ścieków i odpadów */}
         {showUtilityPopover && utilityReport && (
-          <div className="mx-2 md:mx-4 my-1.5 p-3 rounded-xl bg-[#0e1522] border border-sky-500/40 shadow-2xl text-xs space-y-2 z-40">
+          <div className="pointer-events-auto w-full max-w-[1120px] max-h-[70dvh] overflow-y-auto p-3 rounded-xl bg-[#0e1522]/98 border border-sky-500/45 shadow-2xl backdrop-blur-md text-xs space-y-2">
             <div className="flex items-center justify-between gap-2 border-b border-[#1e293b] pb-1.5">
               <div className="font-semibold text-slate-100">
                 {lang === 'en'
@@ -1205,7 +1287,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
 
         {/* Pasek prośby klienta o zmianę tempa / pauzę widoczny u Hosta */}
         {isMultiplayer && isHost && gameState.speedRequest && (
-          <div className="px-3 py-1 bg-amber-950/50 border-b border-amber-500/35 flex items-center justify-between gap-2 text-xs">
+          <div className="pointer-events-auto w-full max-w-[820px] rounded-xl px-3.5 py-1.5 bg-amber-950/92 border border-amber-500/50 shadow-2xl backdrop-blur-md flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-amber-200">
               {lang === 'en' ? (
                 <>
@@ -1264,8 +1346,8 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
           const speedLabel =
             vote.requestedSpeed === 0 ? (lang === 'en' ? 'Pause' : 'Pauza') : `${vote.requestedSpeed}×`;
           return (
-            <div className="px-3 py-1 bg-indigo-950/60 border-b border-indigo-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2 text-indigo-100">
+            <div className="pointer-events-auto w-full max-w-[920px] rounded-xl px-3.5 py-1.5 bg-indigo-950/92 border border-indigo-500/50 shadow-2xl backdrop-blur-md flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-indigo-100 tabular-nums">
                 <span>
                   {lang === 'en' ? (
                     <>
@@ -1279,7 +1361,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                     </>
                   )}
                 </span>
-                <span className="px-1.5 py-0.5 rounded bg-slate-900/80 border border-indigo-400/30 font-mono text-[11px] text-indigo-200">
+                <span className="px-1.5 py-0.5 rounded bg-slate-900/80 border border-indigo-400/30 font-mono tabular-nums text-[11px] text-indigo-200">
                   {lang === 'en'
                     ? `For ${forCount}/${needed} · Against ${againstCount}`
                     : `Za ${forCount}/${needed} · Przeciw ${againstCount}`}
@@ -1314,64 +1396,6 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             </div>
           );
         })()}
-
-        {/* Kompaktowy Live Ticker bez ucinania + przycisk Pełnego Rynku */}
-        <div className="px-2 py-1 flex items-center gap-1.5 bg-[#0e1420] min-w-0">
-          <button
-            type="button"
-            onClick={() => setShowMarketModal((v) => !v)}
-            className={`px-2 sm:px-2.5 py-0.5 sm:py-1 rounded border text-[10px] sm:text-[11px] font-semibold shrink-0 whitespace-nowrap transition-colors ${
-              showMarketModal
-                ? 'bg-sky-600/35 border-sky-400 text-white'
-                : 'bg-sky-950/60 hover:bg-sky-900/70 border-sky-500/45 text-sky-200'
-            }`}
-            title={
-              lang === 'en'
-                ? 'Open/close full commodities table, market cycles, and pinned ticker quotes'
-                : 'Otwórz lub zamknij pełną tabelę wszystkich surowców, cykle koniunkturalne i przypnij ulubione'
-            }
-          >
-            <span className="hidden sm:inline">
-              {lang === 'en' ? '📈 Full Market & Indexes' : '📈 Pełny Rynek & Indeksy'}
-            </span>
-            <span className="sm:hidden">{lang === 'en' ? '📈 Market' : '📈 Rynek'}</span>
-          </button>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1">
-            {tickerItems.map((rp) => {
-              const isUp = rp.changePercent >= 0;
-              const rName = localizeResourceName(rp.type, rp.name, lang);
-              return (
-                <button
-                  key={rp.type}
-                  type="button"
-                  onClick={() => onInspectResource(rp)}
-                  className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#131b2b] hover:bg-[#1a2438] border border-[#212d42] transition-colors shrink-0 text-left"
-                  title={
-                    lang === 'en'
-                      ? `Click to open candlestick chart: ${rName}`
-                      : `Kliknij, aby otworzyć wykres świecowy: ${rName}`
-                  }
-                >
-                  <span className="text-xs">{rp.emoji}</span>
-                  <span className="text-[11px] font-medium text-slate-300">{rName}</span>
-                  <span className="font-mono text-[11px] font-semibold text-slate-100">
-                    {formatMoney(rp.price)}
-                  </span>
-                  <span
-                    className={`font-mono text-[10px] ${
-                      isUp ? 'text-emerald-400' : 'text-rose-400'
-                    }`}
-                  >
-                    {formatPercent(rp.changePercent)}
-                  </span>
-                  <div className="hidden lg:block">
-                    <MiniChart data={rp.history.slice(-12)} width={36} height={14} positive={isUp} />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
         </div>
 
         {/* Pełny Modal Rynku i Cykli Sektorowych (renderowany przez Portal poza backdrop-filter nagłówka) */}

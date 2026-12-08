@@ -583,8 +583,8 @@ export function App() {
   const rightPanelOpen = !isMobile && Boolean(sidePanelContent);
 
   return (
-    <div className="w-screen h-dvh flex flex-col bg-[#080c14] text-slate-100 overflow-hidden select-none">
-      {/* Górny pasek giełdowy */}
+    <div className="relative w-screen h-dvh bg-[#080c14] text-slate-100 overflow-hidden select-none">
+      {/* Sztywny górny pasek giełdowy HUD (stała wysokość 116px mobile / 80px desktop) */}
       <TopTicker
         gameState={gameState}
         currentPlayer={currentPlayer}
@@ -625,8 +625,8 @@ export function App() {
         }}
       />
 
-      {/* Główny obszar roboczy: Mapa Izometryczna 2.5D + zakotwiczony prawy panel na Desktopie */}
-      <div className="relative flex-1 flex overflow-hidden">
+      {/* Stały obszar roboczy MapCanvas — całkowicie odseparowany od jakichkolwiek zmian nagłówka */}
+      <div className="fixed inset-x-0 bottom-0 top-[116px] md:top-[80px] z-0 flex overflow-hidden">
         <div className="relative flex-1 h-full min-w-0">
           <GameCanvas
             gameState={gameState}
