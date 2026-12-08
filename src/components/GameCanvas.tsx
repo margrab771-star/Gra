@@ -412,13 +412,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
         const viewer = stateRef.current.players.find((p) => p.id === curPid);
         const ownedCnt = viewer ? getPlayerOwnedPlotCount(stateRef.current, viewer.id) : 0;
         const effectivePrice = getPlotPurchasePrice(plot, ownedCnt);
-        const expMult = getExpansionPriceMultiplier(ownedCnt);
+        const expMult = getExpansionPriceMultiplier(ownedCnt, plot.price);
+        const expMultLabel = expMult.toLocaleString(curLang === 'en' ? 'en-US' : 'pl-PL', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
         subEl.className = 'text-amber-400 font-mono mt-0.5';
         subEl.textContent = translate(
           'canvas.priceLabel',
           {
             price: formatCompactMoney(effectivePrice, curLang),
-            mult: ownedCnt > 0 ? ` (×${expMult.toFixed(2)})` : '',
+            mult: ownedCnt > 0 ? ` (×${expMultLabel})` : '',
             survey: surveyedTxt,
           },
           curLang

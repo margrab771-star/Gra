@@ -32,6 +32,7 @@ import {
   executeInfluenceAction,
 } from '../src/engine/InfluenceSystem';
 import {
+  SOFT_CAP_PRICE,
   batchBuyPlotsForPlayer,
   estimateBatchPlotsPurchaseCost,
   getExpansionPriceMultiplier,
@@ -207,21 +208,9 @@ assert.equal(fastCount, 0, 'Zero profit buildings may pay back in <10 ticks');
 assert.equal(slowCount, 0, 'Zero profit buildings may pay back in >90 ticks');
 console.log(`   PASS: ${profitCount} profit buildings audited (<10t: 0, >90t: 0).`);
 
-console.log('2) Auditing Plot Price Soft Cap Curve (85x ceiling) & Progressive Bulk Buy...');
-const m1 = getExpansionPriceMultiplier(0);
-const m15 = getExpansionPriceMultiplier(14);
-const m30 = getExpansionPriceMultiplier(29);
-const m60 = getExpansionPriceMultiplier(59);
-const m100 = getExpansionPriceMultiplier(99);
-const m140 = getExpansionPriceMultiplier(139);
-const m300 = getExpansionPriceMultiplier(300);
-assert.equal(m1, 1);
-assert.ok(m15 >= 3.0 && m15 <= 3.5, `Plot #15 (owned=14) multiplier expected 3.0-3.5x, got ${m15}`);
-assert.ok(m30 >= 9.0 && m30 <= 11.0, `Plot #30 (owned=29) multiplier expected 9-11x, got ${m30}`);
-assert.ok(m60 >= 28.0 && m60 <= 34.0, `Plot #60 (owned=59) multiplier expected 28-34x, got ${m60}`);
-assert.ok(m100 >= 55.0 && m100 <= 65.0, `Plot #100 (owned=99) multiplier expected 55-65x, got ${m100}`);
-assert.ok(m140 > 70.0 && m140 <= 85.0, `Plot #140 (owned=139) expected approaching 85x, got ${m140}`);
-assert.ok(m300 <= 85.0 && m300 > m140, `Plot #300 must monotonically approach <=85x cap, got ${m300}`);
+console.log('2) Auditing Pre-v1.4 1.075^n Plot Curve + 1B PLN Damping & Progressive Bulk Buy...');
+assert.equal(getExpansionPriceMultiplier(0), 1);
+assert.ok(Math.abs(getExpansionPriceMultiplier(29) - Math.pow(1.075, 29)) < 1e-6);
 
 // Verify geological survey does not inflate plot purchase price
 const sampleDesert = baseState.plots.find((p) => p.terrain === 'desert' && p.ownerId === null && !p.building)!;
@@ -235,30 +224,47 @@ const surveyRes = surveyPlotForPlayer(baseState, basePlayer, sampleDesert);
 assert.equal(surveyRes.ok, true);
 assert.equal(getPlotPurchasePrice(sampleDesert, 29), priceBeforeSurvey, 'Geological survey must NOT increase plot price');
 
-// Print exact map prices (Desert vs City Center) + asymptotic 85x check
+// Audit milestones #1, #30, #60, #100, #140, #180, #220 (showing exact 1B damping onset)
 const checkpoints: Array<[number, string]> = [
   [0, '#1'],
-  [14, '#15'],
   [29, '#30'],
   [59, '#60'],
   [99, '#100'],
   [139, '#140'],
+  [179, '#180'],
+  [219, '#220'],
 ];
 console.log(
-  `   Base tiles -> Desert=${sampleDesert.price.toLocaleString('pl-PL')} zl | City Center=${sampleUrbanCenter.price.toLocaleString('pl-PL')} zl`
+  `   Base tiles -> Desert=${sampleDesert.price.toLocaleString('pl-PL')} zl | City Center=${sampleUrbanCenter.price.toLocaleString('pl-PL')} zl (Soft cap=${SOFT_CAP_PRICE.toLocaleString('pl-PL')} zl)`
 );
 for (const [ownedN, label] of checkpoints) {
-  const mult = getExpansionPriceMultiplier(ownedN);
+  const rawMult = getExpansionPriceMultiplier(ownedN);
+  const dRaw = Math.round(sampleDesert.price * rawMult);
+  const uRaw = Math.round(sampleUrbanCenter.price * rawMult);
   const dPrice = getPlotPurchasePrice(sampleDesert, ownedN);
   const uPrice = getPlotPurchasePrice(sampleUrbanCenter, ownedN);
-  assert.ok(uPrice < 25_000_000, `Plot ${label} city center price must never explode into billions, got ${uPrice}`);
+  const dEffMult = getExpansionPriceMultiplier(ownedN, sampleDesert.price);
+  const uEffMult = getExpansionPriceMultiplier(ownedN, sampleUrbanCenter.price);
+
+  if (dRaw <= SOFT_CAP_PRICE) {
+    assert.equal(dPrice, dRaw, `${label} desert below 1B must preserve exact 1.075^n price`);
+  } else {
+    assert.ok(dPrice > SOFT_CAP_PRICE && dPrice < dRaw, `${label} desert above 1B must damp smoothly`);
+  }
+  if (uRaw <= SOFT_CAP_PRICE) {
+    assert.equal(uPrice, uRaw, `${label} urban below 1B must preserve exact 1.075^n price`);
+  } else {
+    assert.ok(uPrice > SOFT_CAP_PRICE && uPrice < uRaw, `${label} urban above 1B must damp smoothly`);
+  }
+  assert.ok(Math.abs(Math.round(sampleUrbanCenter.price * uEffMult) - uPrice) <= 1, 'Effective UI multiplier must match price');
+  assert.ok(uPrice < 10_000_000_000, `Plot ${label} damped price must never explode into tens/hundreds of billions, got ${uPrice}`);
+
+  const dTag = dRaw > SOFT_CAP_PRICE ? ' [damped]' : '';
+  const uTag = uRaw > SOFT_CAP_PRICE ? ' [damped]' : '';
   console.log(
-    `   ${label.padEnd(4)} (owned=${String(ownedN).padStart(3)}) mult=${mult.toFixed(2)}x | Pustkowia=${dPrice.toLocaleString('pl-PL')} zl | Centrum=${uPrice.toLocaleString('pl-PL')} zl`
+    `   ${label.padEnd(4)} (owned=${String(ownedN).padStart(3)}) raw=${rawMult.toFixed(2)}x | Pustkowia=${dPrice.toLocaleString('pl-PL')} zl (${dEffMult.toFixed(2)}x)${dTag} | Centrum=${uPrice.toLocaleString('pl-PL')} zl (${uEffMult.toFixed(2)}x)${uTag}`
   );
 }
-console.log(
-  `   Cap 85x ceiling  | Pustkowia=${Math.round(sampleDesert.price * 85).toLocaleString('pl-PL')} zl | Centrum=${Math.round(sampleUrbanCenter.price * 85).toLocaleString('pl-PL')} zl`
-);
 
 // Verify progressive bulk pricing (each plot pays escalating ownedCount multiplier, not flat rate)
 const bulkState = initializeSinglePlayerGame(BASE_SETTINGS, 'Bulk', 'Bulk Corp', '#38bdf8');
@@ -273,8 +279,14 @@ const actualBulk = batchBuyPlotsForPlayer(bulkState, bp, bulkTargets.map((p) => 
 assert.equal(actualBulk.ok, true);
 assert.equal(actualBulk.boughtCount, 6);
 assert.equal(actualBulk.totalSpent, estBulk.totalCost, 'Actual batchBuyPlots spent must match progressive estimate identically');
+const firstDampedDesert = Array.from({ length: 250 }, (_, i) => i).find(
+  (i) => sampleDesert.price * getExpansionPriceMultiplier(i) > SOFT_CAP_PRICE
+);
+const firstDampedUrban = Array.from({ length: 250 }, (_, i) => i).find(
+  (i) => sampleUrbanCenter.price * getExpansionPriceMultiplier(i) > SOFT_CAP_PRICE
+);
 console.log(
-  `   PASS: 85x curve (${m1}x -> #15 ${m15}x -> #30 ${m30}x -> #60 ${m60}x -> #100 ${m100}x -> #140 ${m140}x -> cap ${m300}x) & progressive bulk verified.`
+  `   PASS: 1.075^n preserved <=1B; damping triggers at plot #${(firstDampedUrban ?? 0) + 1} (Urban) / #${(firstDampedDesert ?? 0) + 1} (Desert); progressive bulk verified.`
 );
 
 console.log('3) Auditing Science Diminishing Returns (1 vs 3 vs 5 Schools)...');

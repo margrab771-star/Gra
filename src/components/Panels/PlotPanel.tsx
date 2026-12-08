@@ -74,7 +74,11 @@ export const PlotPanel: React.FC<PlotPanelProps> = React.memo(
     const owner = plot.ownerId ? gameState.players.find((p) => p.id === plot.ownerId) : null;
     const isMine = plot.ownerId === currentPlayer.id;
     const ownedPlotsCount = getPlayerOwnedPlotCount(gameState, currentPlayer.id);
-    const expansionMult = getExpansionPriceMultiplier(ownedPlotsCount);
+    const expansionMult = getExpansionPriceMultiplier(ownedPlotsCount, plot.price);
+    const expansionMultLabel = expansionMult.toLocaleString(lang === 'en' ? 'en-US' : 'pl-PL', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
     const purchasePrice =
       plot.purchasable && plot.ownerId === null
         ? getPlotPurchasePrice(plot, currentPlayer, gameState)
@@ -153,8 +157,8 @@ export const PlotPanel: React.FC<PlotPanelProps> = React.memo(
             {plot.purchasable && plot.ownerId === null && plot.terrain !== 'water' && (
               <div className="text-[10px] text-slate-400 mt-0.5">
                 {lang === 'en'
-                  ? `Expansion multiplier (×${expansionMult.toFixed(2)})`
-                  : `Cena z mnożnikiem ekspansji (×${expansionMult.toFixed(2)})`}
+                  ? `Expansion multiplier (×${expansionMultLabel})`
+                  : `Cena z mnożnikiem ekspansji (×${expansionMultLabel})`}
               </div>
             )}
           </div>
@@ -387,7 +391,7 @@ export const PlotPanel: React.FC<PlotPanelProps> = React.memo(
               </button>
               <div className="text-[11px] text-slate-400 text-center">
                 {lang === 'en' ? 'Expansion multiplier:' : 'Mnożnik ekspansji:'}{' '}
-                <span className="font-mono text-amber-300">×{expansionMult.toFixed(2)}</span> (
+                <span className="font-mono text-amber-300">×{expansionMultLabel}</span> (
                 {lang === 'en'
                   ? `${ownedPlotsCount} owned plots`
                   : `${ownedPlotsCount} posiadanych działek`}
