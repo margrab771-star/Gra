@@ -637,16 +637,16 @@ export const BUILDINGS_EN: Record<BuildingType, BuildingTextEn> = {
     ],
   },
   season1DominionSpire: {
-    name: 'Season 1 Dominion Spire',
+    name: 'Season 1 Dominion Spire (Cosmetic)',
     shortName: 'Dominion Spire S1',
     description:
-      'Exclusive Season 1 Battle Pass finale landmark (Tier 30). Sleek glass-and-gold skyscraper (max 1 per corp): shields nearby blocks from smog and radiates a +5% aura to neighboring offices & services.',
+      'Exclusive Season 1 Battle Pass finale prestige landmark (Tier 30). Sleek glass-and-gold tower with 1:1 identical stats to City Park (100% Zero Pay-to-Win).',
     strategyHint:
-      'Build once at the center of your commercial & hospitality district to raise land value, prestige, and neighboring service revenue (+5%).',
+      'Showcase your Season 1 mastery in your business district — identical economy & smog shielding to City Park (0% P2W).',
     specialEffects: [
-      'Max 1 per player • Season 1 Battle Pass Exclusive (Tier 30)',
-      '+5% aura to adjacent offices, hotels, malls & service buildings (radius 3)',
-      'Neutralizes local smog, lifts plot appeal & executive reputation',
+      'Season 1 Battle Pass Exclusive Cosmetic Landmark (Tier 30)',
+      '1:1 identical cost, upkeep & synergy slot as City Park (Zero P2W)',
+      'Neutralizes nearby smog & noise on the isometric map',
     ],
   },
   missileSilo: {
@@ -2008,7 +2008,7 @@ function lookupBuildingTechNodeEn(
   if (explicit) return explicit;
 
   // Monument variants
-  for (const monPrefix of ['monumentFounder', 'monumentObelisk', 'monumentHelipad', 'monumentFountain']) {
+  for (const monPrefix of ['monumentFounder', 'monumentObelisk', 'monumentHelipad', 'monumentFountain', 'season1DominionSpire']) {
     if (node.id.startsWith(monPrefix)) {
       const suffix = node.id.slice(monPrefix.length);
       if (MONUMENT_SUFFIX_MAP[suffix]) return MONUMENT_SUFFIX_MAP[suffix];

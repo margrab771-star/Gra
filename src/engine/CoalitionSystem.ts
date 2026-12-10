@@ -1,5 +1,6 @@
 import { getCurrentLanguage } from '../i18n';
 import { formatGameDate, formatMoney } from '../utils/formatters';
+import { getProfanityErrorMessage, validateCleanText } from '../utils/profanityFilter';
 import type { Coalition, GameState, NonAggressionPact, Player } from './types';
 
 function uid(prefix: string): string {
@@ -99,16 +100,24 @@ export function createCoalitionForPlayer(
         : `Karencja dyplomatyczna: odczekaj jeszcze ${player.leftCoalitionCooldown} tur po opuszczeniu poprzedniej koalicji.`,
     };
   }
-  const cleanName = name.trim().slice(0, 28);
-  const cleanTag = tag.trim().toUpperCase().slice(0, 5) || 'KLC';
-  if (cleanName.length < 3) {
+  const lang = getCurrentLanguage();
+  const nameCheck = validateCleanText(name.trim().slice(0, 28), { minLen: 3, maxLen: 28, checkReserved: false });
+  if (!nameCheck.ok) {
     return {
       ok: false,
-      error: en
-        ? 'Coalition name must be at least 3 characters long.'
-        : 'Nazwa koalicji musi mieć co najmniej 3 znaki.',
+      error: getProfanityErrorMessage(nameCheck, lang, en ? 'Coalition name' : 'Nazwa koalicji'),
     };
   }
+  const rawTag = tag.trim().toUpperCase().slice(0, 5) || 'KLC';
+  const tagCheck = validateCleanText(rawTag, { minLen: 2, maxLen: 5, checkReserved: false });
+  if (!tagCheck.ok) {
+    return {
+      ok: false,
+      error: getProfanityErrorMessage(tagCheck, lang, en ? 'Coalition tag' : 'Tag koalicji'),
+    };
+  }
+  const cleanName = nameCheck.sanitized;
+  const cleanTag = rawTag;
 
   state.coalitions = state.coalitions ?? [];
   const coalition: Coalition = {

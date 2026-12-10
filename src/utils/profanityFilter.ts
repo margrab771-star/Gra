@@ -15,7 +15,76 @@ export interface TextValidationResult {
   matchedWord?: string;
 }
 
-const RESERVED_EXACT_TOKENS = new Set([
+const PL_CHAR_MAP: Record<string, string> = {
+  ą: 'a',
+  ć: 'c',
+  ę: 'e',
+  ł: 'l',
+  ń: 'n',
+  ó: 'o',
+  ś: 's',
+  ź: 'z',
+  ż: 'z',
+};
+
+// Homoglyfy cyrylicy i alfabetów zbliżonych wizualnie do łaciny
+const CYRILLIC_HOMOGLYPH_MAP: Record<string, string> = {
+  а: 'a',
+  в: 'b',
+  с: 'c',
+  е: 'e',
+  ё: 'e',
+  н: 'h',
+  і: 'i',
+  ї: 'i',
+  ј: 'j',
+  к: 'k',
+  м: 'm',
+  о: 'o',
+  р: 'p',
+  т: 't',
+  у: 'y',
+  х: 'x',
+  ѕ: 's',
+  ѵ: 'v',
+  ш: 'w',
+  щ: 'w',
+};
+
+const LEET_CHAR_MAP: Record<string, string> = {
+  '0': 'o',
+  '1': 'i',
+  '!': 'i',
+  '|': 'i',
+  '3': 'e',
+  '4': 'a',
+  '@': 'a',
+  '5': 's',
+  $: 's',
+  '7': 't',
+  '8': 'b',
+  '+': 't',
+};
+
+export function normalizeModerationText(raw: string): string {
+  // Usuń znaki niewidoczne (zero-width space, BOM, soft hyphen)
+  let out = raw.replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '').toLowerCase();
+  out = out.replace(/[ąćęłńóśźż]/g, (ch) => PL_CHAR_MAP[ch] ?? ch);
+  out = out.replace(/[авсеёнкіїјмортсухѕѵшщ]/g, (ch) => CYRILLIC_HOMOGLYPH_MAP[ch] ?? ch);
+  out = out.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  out = out.replace(/[01!|34@5$78+]/g, (ch) => LEET_CHAR_MAP[ch] ?? ch);
+  // Redukcja powtórzonych identycznych liter (kurrrwa -> kurwa, niggerr -> niger)
+  // WAŻNE: słowniki poniżej są normalizowane TYM SAMYM algorytmem, więc wyrazy z podwójnymi literami
+  // (nigger, faggot, asshole, bullshit, official, staff) są ZAWSZE dopasowane bez pudła!
+  out = out.replace(/([a-z])\1+/g, '$1');
+  return out;
+}
+
+function normWord(w: string): string {
+  return normalizeModerationText(w).replace(/[^a-z0-9]+/g, '');
+}
+
+const RAW_RESERVED_EXACT = [
   'admin',
   'administrator',
   'moderator',
@@ -28,10 +97,11 @@ const RESERVED_EXACT_TOKENS = new Set([
   'gamemaster',
   'staff',
   'devteam',
-]);
+];
 
-// Whole-word normalized tokens (after diacritic & leetspeak normalization + repeat collapse)
-const EXACT_PROFANITY_WORDS = new Set([
+const RESERVED_EXACT_TOKENS = new Set(RAW_RESERVED_EXACT.map(normWord));
+
+const RAW_EXACT_PROFANITY = [
   'chuj',
   'huj',
   'chuja',
@@ -65,6 +135,9 @@ const EXACT_PROFANITY_WORDS = new Set([
   'pojeb',
   'pojebany',
   'kurwa',
+  'kurva',
+  'korwa',
+  'korva',
   'kurwy',
   'kurwe',
   'kurwo',
@@ -113,7 +186,13 @@ const EXACT_PROFANITY_WORDS = new Set([
   'bitches',
   'cunt',
   'cunts',
+  'pussy',
+  'pussies',
   'asshole',
+  'assholes',
+  'shitty',
+  'wanker',
+  'twat',
   'dickhead',
   'cocksucker',
   'whore',
@@ -123,6 +202,7 @@ const EXACT_PROFANITY_WORDS = new Set([
   'niggers',
   'nigga',
   'faggot',
+  'faggots',
   'fag',
   'retard',
   'retarded',
@@ -131,11 +211,15 @@ const EXACT_PROFANITY_WORDS = new Set([
   'nazi',
   'hitler',
   'swastika',
-]);
+];
 
-// High-signal unambiguous stems checked inside separator-stripped forms (k.u.r.w.a / f u c k)
-const STRONG_STEMS = [
+const EXACT_PROFANITY_WORDS = new Set(RAW_EXACT_PROFANITY.map(normWord));
+
+// Rdzenie sprawdzane WYŁĄCZNIE wewnątrz pojedynczych słów lub po usunięciu sztucznych separatorów (. - _ *)
+// — NIGDY nie sklejamy normalnych wielowyrazowych nazw po spacji (eliminuje false-positives jak "Koleje Bałtyckie", "Moje Banki", "Sklep i Zdrowie").
+const RAW_TOKEN_STEMS = [
   'kurw',
+  'kurv',
   'skurw',
   'pierdol',
   'spierdal',
@@ -151,46 +235,35 @@ const STRONG_STEMS = [
   'nigger',
   'nigga',
   'faggot',
-  'cunt',
+  'asshole',
+  'bullshit',
   'hitler',
 ];
 
-const PL_CHAR_MAP: Record<string, string> = {
-  ą: 'a',
-  ć: 'c',
-  ę: 'e',
-  ł: 'l',
-  ń: 'n',
-  ó: 'o',
-  ś: 's',
-  ź: 'z',
-  ż: 'z',
-};
+const STRONG_STEMS = Array.from(new Set(RAW_TOKEN_STEMS.map(normWord)));
 
-const LEET_CHAR_MAP: Record<string, string> = {
-  '0': 'o',
-  '1': 'i',
-  '!': 'i',
-  '|': 'i',
-  '3': 'e',
-  '4': 'a',
-  '@': 'a',
-  '5': 's',
-  $: 's',
-  '7': 't',
-  '8': 'b',
-  '+': 't',
-};
-
-export function normalizeModerationText(raw: string): string {
-  let out = raw.toLowerCase();
-  out = out.replace(/[ąćęłńóśźż]/g, (ch) => PL_CHAR_MAP[ch] ?? ch);
-  out = out.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  out = out.replace(/[01!|34@5$78+]/g, (ch) => LEET_CHAR_MAP[ch] ?? ch);
-  // Collapse 2+ consecutive identical letters after normalization (kurrrwa -> kurwa, fuuuuck -> fuck)
-  out = out.replace(/([a-z])\1+/g, '$1');
-  return out;
-}
+// Bezpieczne wyrazy (whitelist dla rdzeni mogących wystąpić jako podciąg w legalnych słowach)
+const SAFE_WORDS = new Set(
+  [
+    'scunthorpe',
+    'therapist',
+    'class',
+    'classic',
+    'pass',
+    'bass',
+    'asset',
+    'assets',
+    'glass',
+    'grass',
+    'mass',
+    'assistant',
+    'assessment',
+    'pedals',
+    'pedalboard',
+    'merkur',
+    'merkurwest',
+  ].map(normWord)
+);
 
 function hasHtmlOrXss(raw: string): boolean {
   return /<\s*\/?\s*[a-z!]|javascript\s*:|on[a-z]+\s*=|[<>]/i.test(raw);
@@ -205,7 +278,10 @@ export function validateCleanText(
     checkReserved?: boolean;
   }
 ): TextValidationResult {
-  const sanitized = rawInput.replace(/\s+/g, ' ').trim();
+  const sanitized = rawInput
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   const minLen = opts?.minLen ?? 2;
   const maxLen = opts?.maxLen ?? 36;
   const checkReserved = opts?.checkReserved ?? !opts?.allowReserved;
@@ -228,24 +304,57 @@ export function validateCleanText(
   const compact = tokens.join('');
 
   if (checkReserved) {
+    // Zastrzeżone tylko jako pełna nazwa, prefiks admin_/mod_ lub marka gry —
+    // pozwala na legalne firmy jak "Solar System S.A.", "Pomoc Drogowa", "Global Support".
+    const isImpersonationPrefix =
+      tokens.length > 0 &&
+      (tokens[0] === normWord('mod') ||
+        tokens.some(
+          (tok) =>
+            tok.startsWith(normWord('admin')) ||
+            tok.startsWith(normWord('moderator')) ||
+            tok.startsWith(normWord('gamemaster')) ||
+            tok.startsWith(normWord('devteam'))
+        ));
     if (
       RESERVED_EXACT_TOKENS.has(compact) ||
-      tokens.some((tok) => RESERVED_EXACT_TOKENS.has(tok)) ||
+      isImpersonationPrefix ||
       /market\s*dominion/.test(normalized)
     ) {
       return { ok: false, sanitized, reason: 'reserved' };
     }
   }
 
-  for (const tok of tokens) {
-    if (EXACT_PROFANITY_WORDS.has(tok)) {
-      return { ok: false, sanitized, reason: 'profanity', matchedWord: tok };
+  // 1. Kontrola całych słów i rdzeni w obrębie każdego tokena (po usunięciu wewnętrznych kropek/myślników typu sh.it / je.bac)
+  const rawWords = normalized.split(/\s+/).filter(Boolean);
+  for (const rw of rawWords) {
+    const gluedWord = rw.replace(/[^a-z0-9]+/g, '');
+    if (!gluedWord || SAFE_WORDS.has(gluedWord)) continue;
+    if (EXACT_PROFANITY_WORDS.has(gluedWord)) {
+      return { ok: false, sanitized, reason: 'profanity', matchedWord: gluedWord };
+    }
+    for (const stem of STRONG_STEMS) {
+      if (gluedWord.includes(stem)) {
+        return { ok: false, sanitized, reason: 'profanity', matchedWord: stem };
+      }
     }
   }
 
-  // Detect separator evasion like k.u.r.w.a / c-h-u-j / f u c k within short tokens
-  const spacedFragments = normalized.match(/\b(?:[a-z0-9][.\-_*\s]+){2,}[a-z0-9]\b/g) ?? [];
-  for (const frag of spacedFragments) {
+  for (const tok of tokens) {
+    if (SAFE_WORDS.has(tok)) continue;
+    if (EXACT_PROFANITY_WORDS.has(tok)) {
+      return { ok: false, sanitized, reason: 'profanity', matchedWord: tok };
+    }
+    for (const stem of STRONG_STEMS) {
+      if (tok.includes(stem)) {
+        return { ok: false, sanitized, reason: 'profanity', matchedWord: stem };
+      }
+    }
+  }
+
+  // 2. Wykrywanie celowego rozbijania na pojedyncze litery (np. "k u r w a", "f u c k", "n i g g e r")
+  const spacedSingleCharRuns = normalized.match(/(?:^|\s)(?:[a-z0-9]\s+){2,}[a-z0-9](?=\s|$)/g) ?? [];
+  for (const frag of spacedSingleCharRuns) {
     const collapsedFrag = frag.replace(/[^a-z0-9]+/g, '');
     if (EXACT_PROFANITY_WORDS.has(collapsedFrag)) {
       return { ok: false, sanitized, reason: 'profanity', matchedWord: collapsedFrag };
@@ -257,17 +366,14 @@ export function validateCleanText(
     }
   }
 
-  for (const stem of STRONG_STEMS) {
-    if (tokens.some((tok) => tok.includes(stem)) || compact.includes(stem)) {
-      return { ok: false, sanitized, reason: 'profanity', matchedWord: stem };
-    }
-  }
-
   return { ok: true, sanitized };
 }
 
 export function censorProfanity(rawInput: string): string {
-  const sanitized = rawInput.replace(/[<>]/g, '').trim();
+  const sanitized = rawInput
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '')
+    .replace(/[<>]/g, '')
+    .trim();
   if (!sanitized) return '';
 
   const parts = sanitized.split(/(\s+)/);
@@ -275,9 +381,10 @@ export function censorProfanity(rawInput: string): string {
     .map((part) => {
       if (/^\s+$/.test(part)) return part;
       const norm = normalizeModerationText(part).replace(/[^a-z0-9]+/g, '');
+      if (!norm || SAFE_WORDS.has(norm)) return part;
       if (
-        norm &&
-        (EXACT_PROFANITY_WORDS.has(norm) || STRONG_STEMS.some((stem) => norm.includes(stem)))
+        EXACT_PROFANITY_WORDS.has(norm) ||
+        STRONG_STEMS.some((stem) => norm.includes(stem))
       ) {
         return '***';
       }
@@ -285,7 +392,7 @@ export function censorProfanity(rawInput: string): string {
     })
     .join('');
 
-  // Catch multi-token obfuscations like "k u r w a" or "f u c k"
+  // Wykryj celowe rozbicie liter spacjami jak "k u r w a" lub "f u c k"
   const fullCheck = validateCleanText(cleaned, { minLen: 1, maxLen: 500, checkReserved: false });
   if (!fullCheck.ok && fullCheck.reason === 'profanity') {
     return '*** [moderated]';

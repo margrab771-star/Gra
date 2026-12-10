@@ -1,7 +1,7 @@
 import { getArchetypeDefinition } from '../data/archetypes';
 import { getCurrentLanguage } from '../i18n';
 import { formatCompactMoney, formatGameDate, formatMoney } from '../utils/formatters';
-import { getResourcePrice } from './EconomyEngine';
+import { getResourcePrice, getUnifiedDebtStatus } from './EconomyEngine';
 import type { CorporateStock, GameState, Player } from './types';
 
 export function syncCorporateStocks(state: GameState): void {
@@ -59,7 +59,23 @@ export function tradeCorporateStock(
   shareDeltaPercent: number
 ): { ok: boolean; message: string } {
   const en = getCurrentLanguage() === 'en';
-  syncCorporateStocks(state);
+  if (state.speed === 0) {
+    return {
+      ok: false,
+      message: en
+        ? 'Unpause the game to trade corporate shares.'
+        : 'Wznów symulację (wyłącz pauzę), aby handlować akcjami spółek.',
+    };
+  }
+  if (!Number.isFinite(shareDeltaPercent) || shareDeltaPercent === 0) {
+    return {
+      ok: false,
+      message: en ? 'Invalid share trade quantity.' : 'Nieprawidłowa wielkość zlecenia giełdowego.',
+    };
+  }
+  if (!state.stocks || state.stocks.length === 0) {
+    syncCorporateStocks(state);
+  }
   const stock = state.stocks.find((s) => s.companyId === targetCompanyId);
   const targetPlayer = state.players.find((p) => p.id === targetCompanyId);
   if (!stock || !targetPlayer) {
@@ -80,9 +96,9 @@ export function tradeCorporateStock(
   const currentStake = stock.holdings[buyer.id] ?? 0;
   const issuerStake = stock.holdings[targetCompanyId] ?? 100;
 
-  // Zakup akcji (+5% lub +10%): rozliczenie kapitałowe 1:1 z prowizją maklerską (zero tworzenia gotówki!)
+  // Zakup akcji (+5% lub +10%): rozliczenie kapitałowe 1:1 z prowizją maklerską (75% do rezerwy wykupu chroniącej emitenta)
   if (shareDeltaPercent > 0) {
-    const buyPct = Math.min(shareDeltaPercent, issuerStake);
+    const buyPct = Math.min(Math.round(shareDeltaPercent), issuerStake);
     if (buyPct <= 0) {
       return {
         ok: false,
@@ -103,7 +119,7 @@ export function tradeCorporateStock(
 
     const brokerFee = Math.round(cost * 0.04);
     const netInflow = cost - brokerFee;
-    const toIssuer = Math.round(netInflow * 0.5);
+    const toIssuer = Math.round(netInflow * 0.25);
     const toReserve = Math.max(0, netInflow - toIssuer);
 
     buyer.cash -= cost;
@@ -124,8 +140,8 @@ export function tradeCorporateStock(
     };
   }
 
-  // Sprzedaż posiadanych akcji (-5% lub -10%): wykup wyłącznie z rezerwy giełdowej i realnej gotówki emitenta
-  const requestedSell = Math.min(Math.abs(shareDeltaPercent), currentStake);
+  // Sprzedaż posiadanych akcji (-5% lub -10%): najpierw rezerwa giełdowa, maks. 25% nadwyżki gotówki emitenta (ochrona przed drenażem!)
+  const requestedSell = Math.min(Math.round(Math.abs(shareDeltaPercent)), currentStake);
   if (requestedSell <= 0) {
     return {
       ok: false,
@@ -135,7 +151,7 @@ export function tradeCorporateStock(
 
   const pricePerPct = Math.max(1, stock.sharePrice * 425);
   const availReserve = Math.max(0, stock.buybackReserve ?? 0);
-  const availIssuerCash = Math.max(0, targetPlayer.cash - 50_000);
+  const availIssuerCash = Math.round(Math.max(0, targetPlayer.cash - 250_000) * 0.25);
   const totalLiquidity = availReserve + availIssuerCash;
   const maxAffordablePct = Math.floor(totalLiquidity / pricePerPct);
   const sellPct = Math.min(requestedSell, maxAffordablePct);
@@ -143,8 +159,8 @@ export function tradeCorporateStock(
     return {
       ok: false,
       message: en
-        ? `${targetPlayer.companyName} currently lacks liquidity for share buyback (reserve: ${formatMoney(availReserve)}).`
-        : `${targetPlayer.companyName} nie posiada obecnie płynnej gotówki na odkup udziałów (rezerwa: ${formatMoney(availReserve)}).`,
+        ? `${targetPlayer.companyName} currently lacks buyback reserve liquidity (reserve: ${formatMoney(availReserve)}).`
+        : `${targetPlayer.companyName} nie posiada obecnie płynnej rezerwy na odkup udziałów (rezerwa: ${formatMoney(availReserve)}).`,
     };
   }
 
@@ -206,7 +222,7 @@ export function issueCorporateBondForPlayer(
           ? 0.45
           : 0.35;
   const maxDebtCap = Math.max(1_000_000, Math.round(Math.max(0, player.netWorth) * leverageMult));
-  if (amount < 250_000 || amount > 5_000_000) {
+  if (!Number.isFinite(amount) || amount < 250_000 || amount > 5_000_000) {
     return {
       ok: false,
       error: en
@@ -220,6 +236,15 @@ export function issueCorporateBondForPlayer(
       error: en
         ? `Corporate debt limit exceeded (${formatCompactMoney(activeBondDebt + amount)} / ${formatCompactMoney(maxDebtCap)} max for Level ${player.corporationLevel}).`
         : `Przekroczono limit zadłużenia obligacyjnego (${formatCompactMoney(activeBondDebt + amount)} / ${formatCompactMoney(maxDebtCap)} maks. dla Etapu ${player.corporationLevel}).`,
+    };
+  }
+  const unified = getUnifiedDebtStatus(player);
+  if (unified.totalDebt + amount > unified.maxTotalDebt) {
+    return {
+      ok: false,
+      error: en
+        ? `Combined loan & bond debt cap exceeded (${formatCompactMoney(unified.totalDebt + amount)} / ${formatCompactMoney(unified.maxTotalDebt)}).`
+        : `Przekroczono łączny limit zadłużenia kredytowo-obligacyjnego (${formatCompactMoney(unified.totalDebt + amount)} / ${formatCompactMoney(unified.maxTotalDebt)}).`,
     };
   }
 
@@ -327,13 +352,42 @@ export function executeGreyMarketActionForPlayer(
   actionId: 'black_arms' | 'black_fuel' | 'tax_shelter' | 'bribe_auditor'
 ): { ok: boolean; message: string } {
   const en = getCurrentLanguage() === 'en';
+  if (state.speed === 0) {
+    return {
+      ok: false,
+      message: en
+        ? 'Unpause the simulation to execute grey-market operations.'
+        : 'Wznów symulację (wyłącz pauzę), aby wykonywać operacje w szarej strefie.',
+    };
+  }
+  const isMpClosedEconomy = state.settings.mode === 'mp_fast' || state.settings.mode === 'mp_long';
   player.inspectionRisk = player.inspectionRisk ?? 0;
+  player.actionCooldowns = player.actionCooldowns ?? {};
+
+  const cdKey = `grey_${actionId}`;
+  const cdLeft = player.actionCooldowns[cdKey] ?? 0;
+  if (cdLeft > 0) {
+    return {
+      ok: false,
+      message: en
+        ? `Operation on cooldown (${cdLeft} cycles remaining).`
+        : `Operacja wymaga odczekania (pozostało ${cdLeft} cykli).`,
+    };
+  }
 
   switch (actionId) {
     case 'black_arms': {
+      if (isMpClosedEconomy) {
+        return {
+          ok: false,
+          message: en
+            ? 'Closed MP Economy: off-market black-market arms imports are disabled.'
+            : 'Gospodarka zamknięta Multiplayer: import broni z czarnego rynku spoza mapy jest wyłączony.',
+        };
+      }
       const mktPrice = getResourcePrice(state, 'weapons');
       const qty = 20;
-      const cost = Math.round(qty * mktPrice * 0.68);
+      const cost = Math.round(qty * mktPrice * 0.85);
       if (player.cash < cost) {
         return {
           ok: false,
@@ -344,19 +398,29 @@ export function executeGreyMarketActionForPlayer(
       }
       player.cash -= cost;
       player.warehouseStockpile.weapons = (player.warehouseStockpile.weapons ?? 0) + qty;
-      player.inspectionRisk = Math.min(100, player.inspectionRisk + 14);
+      player.inspectionRisk = Math.min(100, player.inspectionRisk + 18);
+      player.actionCooldowns[cdKey] = 18;
+      player.actionCooldowns['sell_lock_weapons'] = 12;
       return {
         ok: true,
         message: en
-          ? `Black-market shipment: +${qty} pcs Weapons for ${formatMoney(cost)} (-32% vs exchange). Audit risk +14%!`
-          : `Dostawa z szarej strefy: +${qty} szt. Broni za ${formatMoney(cost)} (-32% od ceny giełdy). Uwaga: ryzyko kontroli +14%!`,
+          ? `Black-market shipment: +${qty} pcs Weapons for ${formatMoney(cost)} (-15% vs exchange, 12-tick spot sale lock). Audit risk +18%!`
+          : `Dostawa z szarej strefy: +${qty} szt. Broni za ${formatMoney(cost)} (-15% od giełdy, zakaz odsprzedaży spot przez 12 tur). Ryzyko kontroli +18%!`,
       };
     }
 
     case 'black_fuel': {
+      if (isMpClosedEconomy) {
+        return {
+          ok: false,
+          message: en
+            ? 'Closed MP Economy: off-market black-market fuel imports are disabled.'
+            : 'Gospodarka zamknięta Multiplayer: import paliwa z czarnego rynku spoza mapy jest wyłączony.',
+        };
+      }
       const fuelP = getResourcePrice(state, 'fuel');
       const chemP = getResourcePrice(state, 'chemicals');
-      const cost = Math.round((50 * fuelP + 25 * chemP) * 0.66);
+      const cost = Math.round((50 * fuelP + 25 * chemP) * 0.84);
       if (player.cash < cost) {
         return {
           ok: false,
@@ -366,28 +430,32 @@ export function executeGreyMarketActionForPlayer(
       player.cash -= cost;
       player.warehouseStockpile.fuel = (player.warehouseStockpile.fuel ?? 0) + 50;
       player.warehouseStockpile.chemicals = (player.warehouseStockpile.chemicals ?? 0) + 25;
-      player.inspectionRisk = Math.min(100, player.inspectionRisk + 12);
+      player.inspectionRisk = Math.min(100, player.inspectionRisk + 15);
+      player.actionCooldowns[cdKey] = 18;
+      player.actionCooldowns['sell_lock_fuel'] = 10;
+      player.actionCooldowns['sell_lock_chemicals'] = 10;
       return {
         ok: true,
         message: en
-          ? 'Black market: +50 fuel and +25 chemicals off the books! Audit risk +12%.'
-          : 'Czarny rynek: +50 paliwa i +25 chemikaliów poza oficjalnym obrotem! Ryzyko kontroli +12%.',
+          ? 'Black market: +50 fuel and +25 chemicals off the books (10-tick spot sale lock)! Audit risk +15%.'
+          : 'Czarny rynek: +50 paliwa i +25 chemikaliów poza oficjalnym obrotem (zakaz odsprzedaży spot 10 tur)! Ryzyko kontroli +15%.',
       };
     }
 
     case 'tax_shelter': {
       player.activeTaxReliefTicks = Math.max(player.activeTaxReliefTicks, 18);
-      player.inspectionRisk = Math.min(100, player.inspectionRisk + 18);
+      player.inspectionRisk = Math.min(100, player.inspectionRisk + 20);
+      player.actionCooldowns[cdKey] = 24;
       return {
         ok: true,
         message: en
-          ? 'Offshore tax haven active: -40% Corporate Tax for 18 ticks (Audit risk +18%).'
-          : 'Raj podatkowy uruchomiony: -40% podatku CIT przez 18 cykli (Ryzyko kontroli +18%).',
+          ? 'Offshore tax haven active: -40% Corporate Tax for 18 ticks (Audit risk +20%).'
+          : 'Raj podatkowy uruchomiony: -40% podatku CIT przez 18 cykli (Ryzyko kontroli +20%).',
       };
     }
 
     case 'bribe_auditor': {
-      const cost = 95_000;
+      const cost = Math.max(95_000, Math.round(Math.max(0, player.netWorth) * 0.015));
       if (player.cash < cost) {
         return {
           ok: false,
@@ -396,11 +464,12 @@ export function executeGreyMarketActionForPlayer(
       }
       player.cash -= cost;
       player.inspectionRisk = Math.max(0, player.inspectionRisk - 30);
+      player.actionCooldowns[cdKey] = 15;
       return {
         ok: true,
         message: en
-          ? `Ledger discrepancies scrubbed — audit risk dropped by 30% (now: ${Math.round(player.inspectionRisk)}%).`
-          : `Zatuszowano dokumentację księgową — ryzyko kontroli spadło o 30% (obecnie: ${Math.round(player.inspectionRisk)}%).`,
+          ? `Ledger discrepancies scrubbed for ${formatMoney(cost)} — audit risk dropped by 30% (now: ${Math.round(player.inspectionRisk)}%).`
+          : `Zatuszowano dokumentację księgową za ${formatMoney(cost)} — ryzyko kontroli spadło o 30% (obecnie: ${Math.round(player.inspectionRisk)}%).`,
       };
     }
   }

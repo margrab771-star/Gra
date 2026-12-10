@@ -28,12 +28,26 @@ import {
   consumePlayerWarehouseStockAny,
   consumePlotWarehouseStock,
   consumeReachableWarehouseStock,
+  countReachableWarehousesForPlot,
   evaluatePlotLogisticsMode,
   hasExternalMarketAccess,
   hasRoadAccess,
   isRoadExemptBuilding,
   refreshBuildingsRoadStatus,
 } from './TransportSystem';
+import {
+  getBuildingDoneTechIds,
+  getBuildingDoneTechNodes,
+  getBuildingTechTree,
+  stripTechTreeFromBuilding,
+} from './buildingTechUtils';
+export {
+  getBuildingDoneTechIds,
+  getBuildingDoneTechNodes,
+  getBuildingTechTree,
+  hasBuildingTechDone,
+  stripTechTreeFromBuilding,
+} from './buildingTechUtils';
 import type { B2BFuelReceipt } from './ContractSystem';
 export { hasRoadAccess, isRoadExemptBuilding } from './TransportSystem';
 
@@ -297,7 +311,6 @@ export function toggleEmergencyFuelImport(
 import type {
   ActiveFuelDelivery,
   Building,
-  BuildingTechNode,
   BuildingType,
   CloneBlueprint,
   CorporationLevel,
@@ -688,12 +701,6 @@ export function constructBuildingOnPlot(
 
   player.cash -= totalCost;
 
-  const techTree: BuildingTechNode[] = def.internalTechTree.map((n) => ({
-    ...n,
-    progress: 0,
-    status: n.prerequisites.length === 0 ? 'available' : 'locked',
-  }));
-
   const initialWorkers = Math.max(1, Math.round(def.maxWorkers * 0.65));
   const roadOk = isRoadExemptBuilding(buildingType) || hasRoadAccess(state, plot, player.id);
   const rawLogiMode = roadOk ? evaluatePlotLogisticsMode(state, player.id, plot) : 'isolated';
@@ -752,8 +759,9 @@ export function constructBuildingOnPlot(
     stockpileOutput: false,
     storage: {},
     storageCapacity: def.storageCapacity,
-    techTree,
+    unlockedTechIds: [],
     activeResearchId: null,
+    activeResearchProgress: 0,
     revenue: 0,
     costs: {
       inputs: 0,
@@ -866,7 +874,7 @@ export function computeCloneBlueprint(
   includeUpgrades = true
 ): CloneBlueprint {
   const baseCost = getBuildingConstructionCost(source.type, state, player);
-  const doneNodes = includeUpgrades ? source.techTree.filter((n) => n.status === 'done') : [];
+  const doneNodes = includeUpgrades ? getBuildingDoneTechNodes(source) : [];
   const unlockedTechIds = doneNodes.map((n) => n.id);
   const upgradesCost = doneNodes.reduce((sum, n) => sum + n.cost, 0);
 
@@ -943,25 +951,13 @@ export function cloneBuildingOnPlot(
   cloned.insured = blueprint.insured;
 
   if (includeUpgrades && blueprint.unlockedTechIds.length > 0) {
-    for (const node of cloned.techTree) {
-      if (blueprint.unlockedTechIds.includes(node.id)) {
-        node.status = 'done';
-        node.progress = 100;
-        cloned.level = Math.min(10, cloned.level + 1);
-      }
-    }
-    for (const node of cloned.techTree) {
-      if (
-        node.status === 'locked' &&
-        node.prerequisites.every((pid) => cloned.techTree.find((x) => x.id === pid)?.status === 'done')
-      ) {
-        const excludedByDone = node.exclusiveWith?.some((eid) => cloned.techTree.find((x) => x.id === eid)?.status === 'done');
-        node.status = excludedByDone ? 'excluded' : 'available';
-      }
-    }
+    const validIds = new Set(BUILDING_DEFINITIONS[cloned.type].internalTechTree.map((n) => n.id));
+    const appliedIds = blueprint.unlockedTechIds.filter((id) => validIds.has(id));
+    cloned.unlockedTechIds = Array.from(new Set(appliedIds));
+    cloned.level = Math.min(10, 1 + cloned.unlockedTechIds.length);
     const bMods = getAggregatedBuildingModifiers(cloned);
     cloned.storageCapacity = Math.round(BUILDING_DEFINITIONS[cloned.type].storageCapacity * bMods.storageMultiplier);
-    cloned.visualTier = bMods.isApex ? 4 : Math.min(3, cloned.techTree.filter((t) => t.status === 'done').length);
+    cloned.visualTier = bMods.isApex ? 4 : Math.min(3, cloned.unlockedTechIds.length);
   }
 
   if (includeUpgrades && cloned.fleetType && blueprint.fleetSize > (cloned.fleetSize ?? 0)) {
@@ -1173,7 +1169,8 @@ export function startBuildingTechResearch(
       error: en ? 'Another module is already being deployed here.' : 'W budynku trwa już wdrażanie innego modułu.',
     };
   }
-  const node = building.techTree.find((n) => n.id === nodeId);
+  const tree = getBuildingTechTree(building);
+  const node = tree.find((n) => n.id === nodeId);
   if (!node) return { ok: false, error: en ? 'Tech module not found.' : 'Nie znaleziono modułu technologicznego.' };
   if (node.status !== 'available') {
     return { ok: false, error: en ? 'Module is not available.' : 'Moduł nie jest dostępny.' };
@@ -1208,16 +1205,10 @@ export function startBuildingTechResearch(
 
   player.cash -= actualCost;
   consumeRequiredResources(node.requirements, player, building);
-  node.status = 'researching';
-  node.progress = 0;
+  stripTechTreeFromBuilding(building);
   building.activeResearchId = node.id;
+  building.activeResearchProgress = 0;
   building.status.upgradeActive = true;
-
-  for (const other of building.techTree) {
-    if (node.exclusiveWith?.includes(other.id) && other.status !== 'done') {
-      other.status = 'excluded';
-    }
-  }
 
   return { ok: true };
 }
@@ -1248,8 +1239,8 @@ export function getAggregatedBuildingModifiers(building: Building) {
   let tacticalMissileUnlocked = false;
   let isApex = false;
 
-  for (const node of building.techTree) {
-    if (node.status !== 'done') continue;
+  const doneNodes = getBuildingDoneTechNodes(building);
+  for (const node of doneNodes) {
     const e = node.effects;
     if (e.productionBonus) productionBonus += e.productionBonus;
     if (e.costReduction) costReduction += e.costReduction;
@@ -1326,6 +1317,8 @@ export interface ProducedResourceLot {
   qty: number;
   unitPrice: number;
   storedInWarehouse: boolean;
+  storedLocations?: { plotId: string; qty: number }[];
+  citRate?: number;
   revCat: string;
 }
 
@@ -1393,7 +1386,7 @@ export function processBuildingTick(
   if ((building.upgradeFlashTicks ?? 0) > 0) {
     building.upgradeFlashTicks = (building.upgradeFlashTicks ?? 0) - 1;
   }
-  const doneModules = building.techTree.filter((t) => t.status === 'done').length;
+  const doneModules = getBuildingDoneTechIds(building).size;
   building.visualTier = bMods.isApex
     ? 4
     : building.type === 'corporateHQ'
@@ -1403,46 +1396,39 @@ export function processBuildingTick(
     building.hqVariant = player.hqVariant ?? building.hqVariant ?? 'classic';
   }
 
-  // 1. Rozwój wewnętrznego drzewka
+  // 1. Rozwój wewnętrznego drzewka (lekki stan bez osadzania definicji techTree)
   if (building.activeResearchId) {
-    const activeNode = building.techTree.find((n) => n.id === building.activeResearchId);
-    if (activeNode) {
+    const activeNodeDef = def.internalTechTree.find((n) => n.id === building.activeResearchId);
+    if (activeNodeDef) {
       const archResearchMult = getArchetypeDefinition(player.archetype).modifiers.researchSpeedMult;
       const speedMult = (1 + entMods.researchSpeedBonus + techMods.researchSpeed) * archResearchMult;
-      activeNode.progress = Math.min(
+      const nextProgress = Math.min(
         100,
-        activeNode.progress + (100 / activeNode.researchTicks) * speedMult
+        (building.activeResearchProgress ?? 0) + (100 / activeNodeDef.researchTicks) * speedMult
       );
-      if (activeNode.progress >= 100) {
-        activeNode.status = 'done';
+      building.activeResearchProgress = Number(nextProgress.toFixed(2));
+      if (nextProgress >= 100) {
+        stripTechTreeFromBuilding(building);
+        if (!building.unlockedTechIds!.includes(activeNodeDef.id)) {
+          building.unlockedTechIds!.push(activeNodeDef.id);
+        }
         building.activeResearchId = null;
+        building.activeResearchProgress = 0;
         building.status.upgradeActive = false;
         building.level = Math.min(10, building.level + 1);
         building.upgradeFlashTicks = 6;
         bMods = getAggregatedBuildingModifiers(building);
         building.storageCapacity = Math.round(def.storageCapacity * bMods.storageMultiplier);
 
-        for (const other of building.techTree) {
-          if (activeNode.exclusiveWith?.includes(other.id) && other.status !== 'done') {
-            other.status = 'excluded';
-          }
-          if (
-            other.status === 'locked' &&
-            other.prerequisites.every((pid) => building.techTree.find((x) => x.id === pid)?.status === 'done')
-          ) {
-            const excludedByDone = other.exclusiveWith?.some((eid) => {
-              const ex = building.techTree.find((x) => x.id === eid);
-              return ex?.status === 'done' || ex?.status === 'researching';
-            });
-            other.status = excludedByDone ? 'excluded' : 'available';
-          }
-        }
-
-        if (activeNode.effects.influenceBonus) {
-          player.influence.financial += Math.round(activeNode.effects.influenceBonus * 0.5);
-          player.influence.social += Math.round(activeNode.effects.influenceBonus * 0.5);
+        if (activeNodeDef.effects.influenceBonus) {
+          player.influence.financial += Math.round(activeNodeDef.effects.influenceBonus * 0.5);
+          player.influence.social += Math.round(activeNodeDef.effects.influenceBonus * 0.5);
         }
       }
+    } else {
+      building.activeResearchId = null;
+      building.activeResearchProgress = 0;
+      building.status.upgradeActive = false;
     }
   }
 
@@ -1985,10 +1971,16 @@ export function processBuildingTick(
       })()
   );
 
-  const deliverToReachableWarehouses = (resType: ResourceType, desiredQty: number): number => {
-    if (desiredQty <= 0.0001 || reachableWarehouses.length === 0) return 0;
+  const deliverToReachableWarehouses = (
+    resType: ResourceType,
+    desiredQty: number
+  ): { storedTotal: number; locations: { plotId: string; qty: number }[] } => {
+    if (desiredQty <= 0.0001 || reachableWarehouses.length === 0) {
+      return { storedTotal: 0, locations: [] };
+    }
     let remainingToStore = desiredQty;
     let storedTotal = 0;
+    const locations: { plotId: string; qty: number }[] = [];
     for (const whPlot of reachableWarehouses) {
       if (remainingToStore <= 0.0001) break;
       const whCap = Math.max(1, whPlot.building?.storageCapacity ?? 600);
@@ -1998,11 +1990,22 @@ export function processBuildingTick(
       const putQty = Number(Math.min(remainingToStore, whFree).toFixed(2));
       if (putQty <= 0.0001) continue;
       addPlotWarehouseStock(player, whPlot.id, resType, putQty);
+      locations.push({ plotId: whPlot.id, qty: putQty });
       remainingToStore = Math.max(0, Number((remainingToStore - putQty).toFixed(4)));
       storedTotal += putQty;
     }
-    return Number(storedTotal.toFixed(2));
+    return { storedTotal: Number(storedTotal.toFixed(2)), locations };
   };
+
+  const hasLawFirmPre = state.plots.some(
+    (p) => p.ownerId === player.id && p.building?.type === 'lawFirm' && p.building.isActive && !p.building.destroyedRuins
+  );
+  const effectiveCITPreview = Math.max(
+    0.04,
+    state.taxRate *
+      (1 - entMods.taxReduction - techMods.taxReduction - (hasLawFirmPre ? 0.1 : 0)) *
+      (player.activeTaxReliefTicks > 0 ? 0.6 : 1)
+  );
 
   for (const [resKey, baseOut] of Object.entries(def.outputs)) {
     const res = resKey as ResourceType;
@@ -2022,9 +2025,12 @@ export function processBuildingTick(
       building.type === 'recyclingPlant' ||
       building.type === 'plasmaGasificationPlant'
     ) {
-      const recovered = deliverToReachableWarehouses(res, produced);
-      if (recovered < produced - 0.001) {
-        addPlotWarehouseStock(player, plot.id, res, Number((produced - recovered).toFixed(2)));
+      const recRes = deliverToReachableWarehouses(res, produced);
+      const locs = [...recRes.locations];
+      if (recRes.storedTotal < produced - 0.001) {
+        const rem = Number((produced - recRes.storedTotal).toFixed(2));
+        addPlotWarehouseStock(player, plot.id, res, rem);
+        locs.push({ plotId: plot.id, qty: rem });
       }
       utilitySnapshot?.producedLots?.push({
         resource: res,
@@ -2033,6 +2039,7 @@ export function processBuildingTick(
         qty: produced,
         unitPrice: 0,
         storedInWarehouse: true,
+        storedLocations: locs,
         revCat,
       });
       continue;
@@ -2047,10 +2054,12 @@ export function processBuildingTick(
       const centralFree = Math.max(0, centralCap - centralUsed);
       const toStore = Number(Math.min(produced, centralFree).toFixed(2));
       if (toStore > 0.001) {
-        const storedInWh = deliverToReachableWarehouses(res, toStore);
-        const remToCentral = Math.max(0, Number((toStore - storedInWh).toFixed(2)));
+        const whRes = deliverToReachableWarehouses(res, toStore);
+        const locs = [...whRes.locations];
+        const remToCentral = Math.max(0, Number((toStore - whRes.storedTotal).toFixed(2)));
         if (remToCentral > 0.001) {
           addPlotWarehouseStock(player, plot.id, res, remToCentral);
+          locs.push({ plotId: plot.id, qty: remToCentral });
         }
         building.status.storageFull = toStore < produced - 0.001;
         utilitySnapshot?.producedLots?.push({
@@ -2060,6 +2069,7 @@ export function processBuildingTick(
           qty: toStore,
           unitPrice: 0,
           storedInWarehouse: true,
+          storedLocations: locs,
           revCat,
         });
       } else {
@@ -2071,7 +2081,8 @@ export function processBuildingTick(
       let storedInWarehouse = 0;
       if (splitPct > 0 && reachableWarehouses.length > 0) {
         const desiredStore = produced * (splitPct / 100);
-        storedInWarehouse = deliverToReachableWarehouses(res, desiredStore);
+        const whSplit = deliverToReachableWarehouses(res, desiredStore);
+        storedInWarehouse = whSplit.storedTotal;
         if (storedInWarehouse > 0.001) {
           utilitySnapshot?.producedLots?.push({
             resource: res,
@@ -2080,6 +2091,7 @@ export function processBuildingTick(
             qty: storedInWarehouse,
             unitPrice: 0,
             storedInWarehouse: true,
+            storedLocations: whSplit.locations,
             revCat,
           });
         }
@@ -2106,6 +2118,7 @@ export function processBuildingTick(
           qty: diverted,
           unitPrice: 0,
           storedInWarehouse: true,
+          storedLocations: [{ plotId: plot.id, qty: diverted }],
           revCat,
         });
       }
@@ -2122,6 +2135,7 @@ export function processBuildingTick(
           qty: marketSold,
           unitPrice,
           storedInWarehouse: false,
+          citRate: effectiveCITPreview,
           revCat,
         });
       }
@@ -2224,11 +2238,7 @@ export function processBuildingTick(
   if (roadAccessOk && (building.type === 'jewelryWorkshop' || building.type === 'jewelryLuxury')) {
     player.reputation = Math.min(100, player.reputation + (building.type === 'jewelryLuxury' ? 0.25 : 0.12) * dimFactor);
   }
-  if (roadAccessOk && building.type === 'season1DominionSpire') {
-    player.reputation = Math.min(100, player.reputation + 0.16);
-    player.influence.financial += 0.2;
-    player.influence.social += 0.18;
-  }
+  // season1DominionSpire jest czysto kosmetyczną dekoracją (1:1 z Parkiem Miejskim — 0% Pay-to-Win)
   if (roadAccessOk && building.type === 'coldStorage') {
     state.voterMood = Math.min(100, state.voterMood + 0.1);
   }
@@ -2457,10 +2467,29 @@ export function processPowerPlantFuelDeliveriesTick(
 
     ensureBuildingInputBuffers(b);
     const roadOk = isRoadExemptBuilding(b.type) || hasRoadAccess(state, plantPlot, owner.id);
+    const reachableWhCount = roadOk ? countReachableWarehousesForPlot(state, owner.id, plantPlot) : 0;
+    const hasAdjacentHighway =
+      roadOk &&
+      state.plots.some(
+        (p) =>
+          p.roadType === 'highway' &&
+          Math.abs(p.gridX - plantPlot.gridX) + Math.abs(p.gridY - plantPlot.gridY) <= 2
+      );
+    const econMult = Math.max(0.5, state.settings.economyMultiplier || 1);
 
     for (const spec of specs) {
       const buf = b.inputBuffers![spec.resource]!;
-      const maxStock = spec.isPowerFuel ? (b.fuelMax ?? spec.maxStock) : buf.max;
+      // Dynamiczne zapotrzebowanie i pojemność bufora skalowana z załogą, poziomem i wydajnością zakładu
+      const efficiencyScale = Math.max(1, (b.efficiency || 100) / 100);
+      const actualConsumption = Math.max(
+        spec.consumptionPerTick * econMult,
+        b.consumptionPerTick?.[spec.resource] ?? spec.consumptionPerTick * efficiencyScale * econMult
+      );
+      const scaledMaxStock = Math.max(
+        spec.maxStock,
+        Number((actualConsumption * (4.5 + Math.max(0, b.level - 1) * 0.65)).toFixed(1))
+      );
+      const maxStock = spec.isPowerFuel ? Math.max(b.fuelMax ?? 0, scaledMaxStock) : scaledMaxStock;
       buf.max = maxStock;
       let stored = spec.isPowerFuel ? Math.max(0, b.fuelStored ?? buf.stored) : Math.max(0, buf.stored);
 
@@ -2480,11 +2509,21 @@ export function processPowerPlantFuelDeliveriesTick(
         continue;
       }
 
+      // Przepustowość dostaw ciężarówek rośnie wraz z poziomem budynku, załogą, magazynami i autostradą:
+      // w pełni obsadzona Elektrownia Atomowa / fabryka L4-L5 z pełnym magazynem ZAWSZE odbiera 100% wsadu.
+      const staffFactor = Math.max(1, b.workers / Math.max(1, b.maxWorkers * 0.5));
+      const levelFactor = 1 + Math.max(0, b.level - 1) * 0.35;
+      const whBonus = 1 + Math.min(4, reachableWhCount) * 0.35;
+      const highwayBonus = hasAdjacentHighway ? 1.35 : 1.0;
+      const deliveryThroughputCap = Math.max(
+        actualConsumption * 2.25,
+        spec.consumptionPerTick * 2.2 * levelFactor * Math.min(1.6, staffFactor) * whBonus * highwayBonus
+      );
       const headroom = Math.max(0, maxStock - stored);
-      let need = Math.min(headroom, spec.consumptionPerTick * 1.65);
+      let need = Math.min(headroom, deliveryThroughputCap);
       let sourceMode: NonNullable<Building['fuelSourceMode']> = 'none';
 
-      // Priorytet 1a: Bieżąca produkcja własnych połączonych kopalń / zakładów
+      // Priorytet 1a: Bieżąca produkcja własnych połączonych kopalń / zakładów (zero duplikacji i zero podwójnego CIT!)
       if (need > 0.01) {
         const candidateLots = producedLots
           .filter(
@@ -2507,33 +2546,78 @@ export function processPowerPlantFuelDeliveriesTick(
           const route = canTransportGoodsBetweenPlots(state, srcPlot, plantPlot, owner.id);
           if (!route.reachable || route.mode === 'blocked') continue;
 
-          const take = Math.min(need, lot.qty);
-          lot.qty -= take;
+          const desiredTake = Math.min(need, lot.qty);
+          let actualTaken = 0;
+
           if (!lot.storedInWarehouse) {
-            const refund = take * lot.unitPrice;
-            owner.cash -= refund;
+            actualTaken = desiredTake;
+            const refund = actualTaken * lot.unitPrice;
+            const citRate = lot.citRate ?? state.taxRate;
+            const srcBuilding = srcPlot.building;
+            const citRefund = srcBuilding
+              ? Math.min(Math.max(0, srcBuilding.costs.taxes), refund * citRate)
+              : 0;
+            // Zwróć przychód spot + nadpłacony CIT, aby dostawa wewnętrzna NIE była opodatkowana podwójnie!
+            owner.cash -= refund - citRefund;
             owner.totalRevenueEarned = Math.max(0, owner.totalRevenueEarned - refund);
+            owner.lastTickTaxes.cit = Math.max(0, owner.lastTickTaxes.cit - citRefund);
             if (lot.revCat) {
               owner.lastTickRevenueByCategory[lot.revCat] = Math.max(
                 0,
                 (owner.lastTickRevenueByCategory[lot.revCat] ?? 0) - refund
               );
             }
-            if (srcPlot.building) {
-              srcPlot.building.revenue = Math.max(0, Math.round(srcPlot.building.revenue - refund));
-              srcPlot.building.netProfit = Math.round(srcPlot.building.netProfit - refund);
+            if (srcBuilding) {
+              srcBuilding.revenue = Math.max(0, Math.round(srcBuilding.revenue - refund));
+              srcBuilding.costs.taxes = Math.max(0, Math.round(srcBuilding.costs.taxes - citRefund));
+              srcBuilding.costs.total = Math.max(0, Math.round(srcBuilding.costs.total - citRefund));
+              srcBuilding.netProfit = Math.round(srcBuilding.netProfit - refund + citRefund);
             }
-          } else if (srcPlot.building && (srcPlot.building.storage[lot.resource] ?? 0) >= take) {
-            srcPlot.building.storage[lot.resource] = Math.max(
-              0,
-              (srcPlot.building.storage[lot.resource] ?? 0) - take
-            );
           } else {
-            consumePlotWarehouseStock(owner, srcPlot.id, lot.resource, take);
+            let remToDeduct = desiredTake;
+            if (srcPlot.building && (srcPlot.building.storage[lot.resource] ?? 0) > 0.001) {
+              const fromLocal = Math.min(remToDeduct, srcPlot.building.storage[lot.resource] ?? 0);
+              srcPlot.building.storage[lot.resource] = Math.max(
+                0,
+                Number(((srcPlot.building.storage[lot.resource] ?? 0) - fromLocal).toFixed(2))
+              );
+              actualTaken += fromLocal;
+              remToDeduct -= fromLocal;
+            }
+            if (remToDeduct > 0.001 && lot.storedLocations && lot.storedLocations.length > 0) {
+              for (const locEntry of lot.storedLocations) {
+                if (remToDeduct <= 0.001) break;
+                if (locEntry.qty <= 0.001) continue;
+                const locPlot = plotsById.get(locEntry.plotId);
+                if (!locPlot) continue;
+                const locRoute = canTransportGoodsBetweenPlots(state, locPlot, plantPlot, owner.id);
+                if (!locRoute.reachable || locRoute.mode === 'blocked') continue;
+                const fromLoc = consumePlotWarehouseStock(
+                  owner,
+                  locEntry.plotId,
+                  lot.resource,
+                  Math.min(remToDeduct, locEntry.qty)
+                );
+                if (fromLoc > 0) {
+                  locEntry.qty = Math.max(0, Number((locEntry.qty - fromLoc).toFixed(2)));
+                  actualTaken += fromLoc;
+                  remToDeduct -= fromLoc;
+                }
+              }
+            }
+            if (remToDeduct > 0.001) {
+              const fromSrcLoc = consumePlotWarehouseStock(owner, srcPlot.id, lot.resource, remToDeduct);
+              if (fromSrcLoc > 0) {
+                actualTaken += fromSrcLoc;
+                remToDeduct -= fromSrcLoc;
+              }
+            }
           }
 
-          stored += take;
-          need -= take;
+          if (actualTaken <= 0.001) continue;
+          lot.qty = Math.max(0, Number((lot.qty - actualTaken).toFixed(2)));
+          stored += actualTaken;
+          need = Math.max(0, need - actualTaken);
           sourceMode = 'mine';
           rawDeliveries.push({
             fromPlotId: route.fromPlotId || srcPlot.id,
@@ -2545,14 +2629,14 @@ export function processPowerPlantFuelDeliveriesTick(
         }
       }
 
-      // Priorytet 1b: Zapas z własnego magazynu klastra / połączonego portu lub lotniska
+      // Priorytet 1b: Zapas z własnego magazynu klastra / magazynu centralnego / połączonego portu lub lotniska
       if (need > 0.01) {
         for (const res of spec.acceptedResources) {
           if (need <= 0.01) break;
           const taken = consumeReachableWarehouseStock(state, owner, plantPlot, res, need);
           if (taken.consumed > 0) {
             stored += taken.consumed;
-            need -= taken.consumed;
+            need = Math.max(0, need - taken.consumed);
             sourceMode = 'mine';
             for (const d of taken.deliveries) {
               rawDeliveries.push({

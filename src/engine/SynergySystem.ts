@@ -1,4 +1,5 @@
 import { BUILDING_DEFINITIONS } from '../data/buildings';
+import { getBuildingDoneTechIds, hasBuildingTechDone } from './buildingTechUtils';
 import { computeNetworkClusters, type NetworkClusterMap } from './TransportSystem';
 import type { BuildingType, GameState, Plot, SynergyBreakdownItem } from './types';
 
@@ -80,26 +81,18 @@ const SMOG_SENSITIVE_TYPES = new Set<BuildingType>([
   'verticalFarm',
 ]);
 
-function isDominionSpireAuraTarget(type: BuildingType): boolean {
-  if (
-    type === 'cityPark' ||
-    type === 'monumentFountain' ||
-    type === 'monumentObelisk' ||
-    type === 'monumentHelipad' ||
-    type === 'monumentFounder' ||
-    type === 'season1DominionSpire'
-  ) {
-    return false;
-  }
-  const cat = BUILDING_DEFINITIONS[type]?.category;
-  return (
-    cat === 'real_estate' ||
-    cat === 'attractions' ||
-    cat === 'finance' ||
-    cat === 'influence' ||
-    type === 'jewelryWorkshop' ||
-    type === 'jewelryLuxury'
-  );
+const DECORATIVE_PARK_EQUIVALENTS = new Set<BuildingType>([
+  'cityPark',
+  'monumentFountain',
+  'monumentObelisk',
+  'monumentHelipad',
+  'monumentFounder',
+  'season1DominionSpire',
+]);
+
+function canonicalEntertainmentAnchorKey(type: BuildingType): BuildingType {
+  // 0% Pay-to-Win: wszystkie pomniki ze Sklepu i Wieża Dominacji S1 dzielą 1:1 ten sam slot synergii co darmowy Park Miejski
+  return DECORATIVE_PARK_EQUIVALENTS.has(type) ? 'cityPark' : type;
 }
 
 function isClusterIndustrial(type: BuildingType): boolean {
@@ -187,10 +180,7 @@ function getSynergySpatialIndexCached(plots: Plot[], clusters?: NetworkClusterMa
   for (let i = 0; i < plots.length; i++) {
     const ob = plots[i].building;
     if (ob && ob.isActive && !ob.destroyedRuins) {
-      let doneHash = 0;
-      for (let t = 0; t < ob.techTree.length; t++) {
-        if (ob.techTree[t].status === 'done') doneHash++;
-      }
+      const doneHash = getBuildingDoneTechIds(ob).size;
       activeSig = (activeSig * 31 + i + 1 + doneHash * 7) | 0;
     }
   }
@@ -225,10 +215,8 @@ function evaluateSynergyWithIndex(
   let entertainmentPercent = 0;
   let industrialPercent = 0;
   let innovationPercent = 0;
-  let spireAuraPercent = 0;
   let smogPenalty = 0;
   let parkCount = 0;
-  let seenDominionSpire = false;
 
   const seenRetailTypes = new Set<BuildingType>();
   const seenEntTypes = new Set<BuildingType>();
@@ -287,23 +275,6 @@ function evaluateSynergyWithIndex(
         nearbyApartments++;
       }
 
-      if (
-        ot === 'season1DominionSpire' &&
-        ot !== targetType &&
-        dist <= 3.2 &&
-        !seenDominionSpire &&
-        isDominionSpireAuraTarget(targetType)
-      ) {
-        seenDominionSpire = true;
-        spireAuraPercent = 5;
-        items.push({
-          kind: 'dominion_spire_aura',
-          label: 'Aura Wieży Dominacji S1',
-          percentDelta: 5,
-          sourcePlotId: other.id,
-        });
-      }
-
       // Promień 1-2 pola (maks ~2.4 euklidesowo obejmuje skosy 2x2 / 3x3)
       if (dist <= 2.35) {
         // 1. Strefa Kupujących
@@ -319,14 +290,15 @@ function evaluateSynergyWithIndex(
           });
         }
 
-        // 2. Dzielnica Rozrywki i Turystyki
+        // 2. Dzielnica Rozrywki i Turystyki (pomniki kosmetyczne mapowane 1:1 na slot cityPark — zero stackowania P2W!)
+        const entKey = canonicalEntertainmentAnchorKey(ot);
         if (
           TOURISM_RECIPIENTS.has(targetType) &&
           ENTERTAINMENT_ANCHORS.has(ot) &&
           ot !== targetType &&
-          !seenEntTypes.has(ot)
+          !seenEntTypes.has(entKey)
         ) {
-          seenEntTypes.add(ot);
+          seenEntTypes.add(entKey);
           const add = ot === 'arenaStadium' || ot === 'casino' || ot === 'marinaPromenade' ? 16 : 11;
           entertainmentPercent += add;
           items.push({
@@ -378,11 +350,11 @@ function evaluateSynergyWithIndex(
 
         // 6. Konflikty sąsiedztwa (Smog, Zapach Składowiska i Hałas)
         if (SMOG_SENSITIVE_TYPES.has(targetType) && HEAVY_SMOG_TYPES.has(ot)) {
-          const hasFilter = ob.techTree.some((t) => t.status === 'done' && t.effects.cleanFilter);
+          const hasFilter = hasBuildingTechDone(ob, (t) => Boolean(t.effects.cleanFilter));
           const rawPen = dist <= 1.5 ? 16 : 11;
           smogPenalty += Math.round(rawPen * (hasFilter ? 0.35 : 1));
         } else if (SMOG_SENSITIVE_TYPES.has(targetType) && ot === 'wasteLandfill') {
-          const hasFilter = ob.techTree.some((t) => t.status === 'done' && t.effects.cleanFilter);
+          const hasFilter = hasBuildingTechDone(ob, (t) => Boolean(t.effects.cleanFilter));
           const rawPen = dist <= 1.5 ? 9 : 6;
           smogPenalty += Math.round(rawPen * (hasFilter ? 0.45 : 1));
         }
@@ -438,8 +410,7 @@ function evaluateSynergyWithIndex(
     retailPercent +
     entertainmentPercent +
     industrialPercent +
-    innovationPercent +
-    spireAuraPercent -
+    innovationPercent -
     smogPenalty;
 
   return {

@@ -82,7 +82,24 @@ export interface SupabasePublicLobbyRow {
   reward_multiplier: number;
   has_password: boolean;
   game_started: boolean;
+  transport: 'supabase' | 'peerjs';
   updated_at: number;
+}
+
+const hostRoomSecrets = new Map<string, string>();
+
+function getOrCreateHostSecretHash(roomCode: string): string {
+  const key = roomCode.trim().toUpperCase();
+  let existing = hostRoomSecrets.get(key);
+  if (!existing) {
+    const raw =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '')
+        : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 16)}`;
+    existing = `hs_${raw}`;
+    hostRoomSecrets.set(key, existing);
+  }
+  return existing;
 }
 
 export function buildPublicLobbyUpsertPayload(
@@ -102,6 +119,7 @@ export function buildPublicLobbyUpsertPayload(
     reward_multiplier: Number(Number(listing.rewardMultiplier ?? 1).toFixed(2)),
     has_password: Boolean(listing.hasPassword),
     game_started: Boolean(listing.gameStarted),
+    transport: listing.transport === 'supabase' ? 'supabase' : 'peerjs',
     updated_at: Math.trunc(Number(listing.updatedAt || Date.now())),
   };
 }
@@ -207,25 +225,39 @@ export async function publishOrHeartbeatPublicLobby(
   if (!sb) return { ok: true };
 
   try {
-    const res = await fetch(`${sb.url}/rest/v1/public_lobbies?on_conflict=room_code`, {
-      method: 'POST',
-      headers: getSupabaseRestHeaders(
-        sb.anonKey,
-        'resolution=merge-duplicates,return=representation'
-      ),
-      body: JSON.stringify(buildPublicLobbyUpsertPayload(stamped)),
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      const msg = `Supabase POST HTTP ${res.status}${errText ? `: ${errText.slice(0, 140)}` : ''}`;
-      setDirectoryError(msg);
-      return { ok: false, status: res.status, error: msg };
+    const client = getSupabaseRealtimeClient();
+    const payload = buildPublicLobbyUpsertPayload(stamped);
+    const secretHash = getOrCreateHostSecretHash(payload.room_code);
+    if (client) {
+      const { error } = await client.rpc('upsert_public_lobby', {
+        p_room_code: payload.room_code,
+        p_host_secret_hash: secretHash,
+        p_room_name: payload.room_name,
+        p_host_name: payload.host_name,
+        p_host_division: payload.host_division,
+        p_host_prestige: payload.host_prestige,
+        p_scenario_id: payload.scenario_id,
+        p_difficulty_preset: payload.difficulty_preset,
+        p_map_size: payload.map_size,
+        p_player_count: payload.player_count,
+        p_max_players: payload.max_players,
+        p_reward_multiplier: payload.reward_multiplier,
+        p_has_password: payload.has_password,
+        p_game_started: payload.game_started,
+        p_transport: payload.transport,
+      });
+      if (error) {
+        const msg = `Supabase RPC upsert_public_lobby: ${error.message.slice(0, 140)}`;
+        setDirectoryError(msg);
+        return { ok: false, error: msg };
+      }
+      setDirectoryError(null);
+      return { ok: true, status: 200 };
     }
-    setDirectoryError(null);
-    return { ok: true, status: res.status };
+    return { ok: true };
   } catch (err) {
     const errText = err instanceof Error ? err.message : String(err);
-    const msg = `Supabase POST network error: ${errText}`;
+    const msg = `Supabase RPC network error: ${errText}`;
     setDirectoryError(msg);
     return { ok: false, error: msg };
   }
@@ -236,20 +268,17 @@ export async function removePublicLobby(roomCode: string): Promise<void> {
   applyLocalDirectoryEvent({ kind: 'remove', roomCode });
   broadcastLocalSignal({ kind: 'remove', roomCode });
 
-  const sb = getSupabaseConfig();
-  if (!sb) return;
+  const client = getSupabaseRealtimeClient();
+  if (!client) return;
+  const secretHash = hostRoomSecrets.get(roomCode.trim().toUpperCase());
+  if (!secretHash) return;
 
   try {
-    await fetch(
-      `${sb.url}/rest/v1/public_lobbies?room_code=eq.${encodeURIComponent(roomCode)}`,
-      {
-        method: 'DELETE',
-        headers: {
-          apikey: sb.anonKey,
-          Authorization: `Bearer ${sb.anonKey}`,
-        },
-      }
-    );
+    await client.rpc('delete_public_lobby', {
+      p_room_code: roomCode.trim().toUpperCase(),
+      p_host_secret_hash: secretHash,
+    });
+    hostRoomSecrets.delete(roomCode.trim().toUpperCase());
   } catch {
     // Best-effort cleanup
   }
@@ -281,12 +310,7 @@ export async function fetchActivePublicLobbies(opts?: {
   }
 
   try {
-    // Best-effort purge of stale rooms (> 2 minutes old) via SECURITY DEFINER RPC
-    const client = getSupabaseRealtimeClient();
-    if (client) {
-      void Promise.resolve(client.rpc('cleanup_stale_lobbies')).catch(() => undefined);
-    }
-
+    // Polityka SELECT RLS filtruje już aktywne pokoje (< 2 min), a sprzątanie wykonuje serwer przy upsert_public_lobby
     const cutoff = now - PUBLIC_LOBBY_EXPIRY_MS;
     const res = await fetch(
       `${sb.url}/rest/v1/public_lobbies?select=*&game_started=eq.false&updated_at=gt.${cutoff}&order=updated_at.desc&limit=40`,

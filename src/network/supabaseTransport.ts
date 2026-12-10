@@ -181,12 +181,14 @@ export class SupabaseChunkReceiver {
 interface SupabaseMsgEnvelope {
   fromPeerId: string;
   toPeerId?: string;
+  hostNonce?: string;
   payload: unknown;
 }
 
 interface SupabaseChunkEnvelope {
   fromPeerId: string;
   toPeerId?: string;
+  hostNonce?: string;
   msgId: string;
   chunkIndex: number;
   totalChunks: number;
@@ -195,6 +197,7 @@ interface SupabaseChunkEnvelope {
 
 interface SupabaseByeEnvelope {
   fromPeerId: string;
+  hostNonce?: string;
 }
 
 type ConnEventType = 'open' | 'data' | 'close' | 'error';
@@ -276,7 +279,10 @@ interface PresenceMetaEntry {
   peerId?: string;
   role?: 'host' | 'client';
   joinedAt?: number;
+  hostNonce?: string;
 }
+
+const MAX_OUTBOUND_QUEUE_PACKETS = 64;
 
 export class SupabaseRealtimeRoom {
   readonly roomCode: string;
@@ -298,6 +304,8 @@ export class SupabaseRealtimeRoom {
   private subscribed = false;
   private sawHostInPresence = false;
   private msgSeq = 0;
+  private readonly localHostNonce: string | undefined;
+  private verifiedHostNonce: string | null = null;
 
   constructor(params: {
     roomCode: string;
@@ -315,6 +323,10 @@ export class SupabaseRealtimeRoom {
     this.localPeerId = params.localPeerId;
     this.hostPeerId = params.hostPeerId;
     this.role = params.role;
+    this.localHostNonce =
+      params.role === 'host'
+        ? `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`
+        : undefined;
   }
 
   get pendingOutboundCount(): number {
@@ -406,6 +418,7 @@ export class SupabaseRealtimeRoom {
               peerId: this.localPeerId,
               role: this.role,
               joinedAt: Date.now(),
+              ...(this.localHostNonce ? { hostNonce: this.localHostNonce } : {}),
             } satisfies PresenceMetaEntry)
             .catch(() => {
               // Ignoruj niekrytyczny błąd trackowania obecności
@@ -460,6 +473,7 @@ export class SupabaseRealtimeRoom {
     const singleEnvelope: SupabaseMsgEnvelope = {
       fromPeerId: this.localPeerId,
       ...(toPeerId ? { toPeerId } : {}),
+      ...(this.localHostNonce ? { hostNonce: this.localHostNonce } : {}),
       payload,
     };
 
@@ -482,6 +496,7 @@ export class SupabaseRealtimeRoom {
       const chunkEnvelope: SupabaseChunkEnvelope = {
         fromPeerId: this.localPeerId,
         ...(toPeerId ? { toPeerId } : {}),
+        ...(this.localHostNonce ? { hostNonce: this.localHostNonce } : {}),
         msgId,
         chunkIndex: i,
         totalChunks: chunks.length,
@@ -493,6 +508,8 @@ export class SupabaseRealtimeRoom {
 
   private enqueueBroadcast(event: string, payload: unknown): void {
     if (this.closed || !this.channel) return;
+    // Zabezpieczenie przed nieograniczonym wyciekiem kolejki sendQueue przy zerwanym/wolnym łączu
+    if (this.queuedPackets >= MAX_OUTBOUND_QUEUE_PACKETS) return;
     this.queuedPackets += 1;
     if (this.role === 'client' && this.hostLink) {
       this.hostLink.dataChannel.bufferedAmount = this.queuedPackets * 4096;
@@ -531,19 +548,43 @@ export class SupabaseRealtimeRoom {
       });
   }
 
+  private isHostEnvelopeAuthentic(fromPeerId: string, hostNonce?: string): boolean {
+    if (this.role !== 'client' || fromPeerId !== this.hostPeerId) return true;
+    // Weryfikuj nonce Hosta przeciw obecności w pokoju, aby utrudnić podszycie się z zewnątrz
+    if (this.channel) {
+      const state = this.channel.presenceState<PresenceMetaEntry>();
+      const entries = state[this.hostPeerId];
+      if (Array.isArray(entries)) {
+        const presenceNonce = entries.find((m) => m?.role === 'host' && m?.hostNonce)?.hostNonce;
+        if (presenceNonce) {
+          this.verifiedHostNonce = presenceNonce;
+        }
+      }
+    }
+    if (this.verifiedHostNonce && hostNonce && hostNonce !== this.verifiedHostNonce) {
+      return false;
+    }
+    if (!this.verifiedHostNonce && hostNonce) {
+      this.verifiedHostNonce = hostNonce;
+    }
+    return true;
+  }
+
   private handleBroadcastMsg(envelope: SupabaseMsgEnvelope | undefined): void {
     if (!envelope || this.closed) return;
-    const { fromPeerId, toPeerId, payload } = envelope;
+    const { fromPeerId, toPeerId, hostNonce, payload } = envelope;
     if (!fromPeerId || fromPeerId === this.localPeerId) return;
     if (toPeerId && toPeerId !== this.localPeerId) return;
+    if (!this.isHostEnvelopeAuthentic(fromPeerId, hostNonce)) return;
     this.deliverPayload(fromPeerId, payload);
   }
 
   private handleBroadcastChunk(envelope: SupabaseChunkEnvelope | undefined): void {
     if (!envelope || this.closed) return;
-    const { fromPeerId, toPeerId, msgId, chunkIndex, totalChunks, data } = envelope;
+    const { fromPeerId, toPeerId, hostNonce, msgId, chunkIndex, totalChunks, data } = envelope;
     if (!fromPeerId || fromPeerId === this.localPeerId) return;
     if (toPeerId && toPeerId !== this.localPeerId) return;
+    if (!this.isHostEnvelopeAuthentic(fromPeerId, hostNonce)) return;
     const assembled = this.chunkReceiver.pushChunk(
       fromPeerId,
       msgId,
@@ -558,6 +599,8 @@ export class SupabaseRealtimeRoom {
 
   private deliverPayload(fromPeerId: string, payload: unknown): void {
     if (this.role === 'host') {
+      // Odrzuć pakiety z podszytym hostPeerId
+      if (fromPeerId === this.hostPeerId) return;
       let link = this.clientLinks.get(fromPeerId);
       if (!link) {
         link = new SupabasePeerConnection(

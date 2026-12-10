@@ -33,6 +33,7 @@ import {
   localizeUiTheme,
 } from '../../i18n/dataTranslations';
 import { useI18n } from '../../i18n/useI18n';
+import { activatePrestigeCloud } from '../../network/authManager';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 import { MCoinIcon } from '../HUD/MCoinIcon';
 
@@ -323,7 +324,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <button
                     type="button"
                     disabled={profile.level < PRESTIGE_REQUIRED_ACCOUNT_LEVEL}
-                    onClick={() => {
+                    onClick={async () => {
+                      if (!profile.isGuest && profile.isCloudVerified) {
+                        const cloudRes = await activatePrestigeCloud();
+                        if (cloudRes.ok && cloudRes.profile) {
+                          onUpdateProfile(cloudRes.profile);
+                          setPrestigeMsg(
+                            lang === 'en'
+                              ? `★ Prestige #${cloudRes.profile.prestigeLevel} activated (Cloud)! Claimed Golden Star, plot borders & +250 M!`
+                              : `★ Prestiż #${cloudRes.profile.prestigeLevel} aktywowany w chmurze! Złota Gwiazda, ramki działek i +250 M!`
+                          );
+                        } else if (cloudRes.error) {
+                          setPrestigeMsg(cloudRes.error);
+                        }
+                        return;
+                      }
                       const res = activatePrestige(profile);
                       if (res.ok) {
                         onUpdateProfile(res.profile);

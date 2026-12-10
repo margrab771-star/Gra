@@ -1,3 +1,4 @@
+import { hasBuildingTechDone } from './buildingTechUtils';
 import {
   ACHIEVEMENTS,
   type AchievementDefinition,
@@ -920,7 +921,7 @@ export function evaluateLiveAchievements(
   );
   check(
     'ach_flagship_builder',
-    ownedBuildings.some((b) => b.techTree.some((t) => t.status === 'done' && t.tier === 4))
+    ownedBuildings.some((b) => hasBuildingTechDone(b, (t) => t.tier === 4))
   );
   check(
     'ach_fog_scout',

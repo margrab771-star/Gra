@@ -1,6 +1,7 @@
 import { TOLL_RATE_CONFIG } from '../config/gameConfig';
 import { getArchetypeDefinition } from '../data/archetypes';
 import { getCurrentLanguage } from '../i18n';
+import { hasBuildingTechDone } from './buildingTechUtils';
 import { arePlayersAllied, hasActiveEmbargo } from './CoalitionSystem';
 import type {
   Building,
@@ -1041,6 +1042,30 @@ export function consumePlayerWarehouseStockAny(
   return Number(consumed.toFixed(2));
 }
 
+export function countReachableWarehousesForPlot(
+  state: GameState,
+  playerId: string,
+  dstPlot: Plot
+): number {
+  let count = 0;
+  for (let i = 0; i < state.plots.length; i++) {
+    const p = state.plots[i];
+    if (
+      p.ownerId === playerId &&
+      p.building &&
+      p.building.isActive &&
+      !p.building.destroyedRuins &&
+      (p.building.type === 'warehouse' || p.building.type === 'coldStorage')
+    ) {
+      const route = canTransportGoodsBetweenPlots(state, p, dstPlot, playerId);
+      if (route.reachable && route.mode !== 'blocked') {
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
 export function consumeReachableWarehouseStock(
   state: GameState,
   player: Player,
@@ -1057,25 +1082,45 @@ export function consumeReachableWarehouseStock(
   const plotsById = new Map<string, Plot>();
   for (const p of state.plots) plotsById.set(p.id, p);
 
+  // Usuń osierocone wpisy z stockLocations (nieistniejące działki), aby zapas nie był trwale uwięziony
+  for (const locPlotId of Object.keys(locs)) {
+    if (!plotsById.has(locPlotId)) {
+      delete locs[locPlotId];
+    }
+  }
+
   let remaining = needed;
   let totalConsumed = 0;
   const deliveries: { fromPlotId: string; mode: 'road' | 'sea' | 'air'; qty: number }[] = [];
 
+  // Sortuj osiągalne magazyny od najbliższych (preferując faktyczne magazyny i bezpośrednie drogi)
+  const candidates: { locPlotId: string; srcPlot: Plot; dist: number; isWh: boolean }[] = [];
   for (const [locPlotId, stockMap] of Object.entries(locs)) {
-    if (remaining <= 0.001) break;
     const avail = stockMap[resource] ?? 0;
     if (avail <= 0.001) continue;
     const srcPlot = plotsById.get(locPlotId);
     if (!srcPlot) continue;
-    const route = canTransportGoodsBetweenPlots(state, srcPlot, dstPlot, player.id, partnerId);
+    const isWh =
+      srcPlot.building?.type === 'warehouse' || srcPlot.building?.type === 'coldStorage';
+    const dist = Math.hypot(srcPlot.gridX - dstPlot.gridX, srcPlot.gridY - dstPlot.gridY);
+    candidates.push({ locPlotId, srcPlot, dist, isWh });
+  }
+  candidates.sort((a, b) => {
+    if (a.isWh !== b.isWh) return a.isWh ? -1 : 1;
+    return a.dist - b.dist;
+  });
+
+  for (const cand of candidates) {
+    if (remaining <= 0.001) break;
+    const route = canTransportGoodsBetweenPlots(state, cand.srcPlot, dstPlot, player.id, partnerId);
     if (!route.reachable || route.mode === 'blocked') continue;
 
-    const take = consumePlotWarehouseStock(player, locPlotId, resource, remaining);
+    const take = consumePlotWarehouseStock(player, cand.locPlotId, resource, remaining);
     if (take > 0) {
       remaining -= take;
       totalConsumed += take;
       deliveries.push({
-        fromPlotId: route.fromPlotId || locPlotId,
+        fromPlotId: route.fromPlotId || cand.locPlotId,
         mode: route.mode,
         qty: take,
       });
@@ -1246,6 +1291,8 @@ export function processTollsAndLogisticsTick(state: GameState): void {
   if (state.plots.length === 0) return;
 
   const plotsByCoord = getPlotsByCoordCached(state);
+  const livePlotsById = new Map<string, Plot>();
+  for (const pl of state.plots) livePlotsById.set(pl.id, pl);
   const playerById = new Map<string, Player>();
   for (const pl of state.players) playerById.set(pl.id, pl);
 
@@ -1311,7 +1358,8 @@ export function processTollsAndLogisticsTick(state: GameState): void {
           player.cash -= actualFee;
           owner.cash += actualFee;
           owner.totalRevenueEarned += actualFee;
-          rp.tollRevenueTotal = (rp.tollRevenueTotal ?? 0) + actualFee;
+          const livePlot = livePlotsById.get(rp.id) ?? rp;
+          livePlot.tollRevenueTotal = (livePlot.tollRevenueTotal ?? 0) + actualFee;
           if (owner.statsAccum) {
             owner.statsAccum.tollEarned = (owner.statsAccum.tollEarned ?? 0) + actualFee;
           }
@@ -1358,7 +1406,7 @@ export function computeEmergencyResponseEtaGrid(
   }
 
   const heliStations = stations.filter((s) =>
-    s.building?.techTree.some((n) => n.status === 'done' && n.effects.helicopterDispatch)
+    hasBuildingTechDone(s.building, (n) => Boolean(n.effects.helicopterDispatch))
   );
 
   // Dijkstra z wielu stacji jednocześnie dla sieci dróg

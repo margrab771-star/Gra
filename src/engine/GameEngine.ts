@@ -24,8 +24,10 @@ import {
   localizeTechNode,
 } from '../i18n/dataTranslations';
 import { formatGameDate, formatMoney } from '../utils/formatters';
+import { censorProfanity } from '../utils/profanityFilter';
 import { executeAITurn } from './AIBot';
 import { computePlayerUtilityAndResourceBalance } from './BalanceSystem';
+import { stripTechTreeFromBuilding } from './buildingTechUtils';
 import {
   cloneBuildingOnPlot,
   computeCorporationLevel,
@@ -693,6 +695,7 @@ function createBaseGameState(settings: GameSettings, players: Player[], currentP
     blastEffects: [],
     chatMessages: [],
     networkRevision: 1,
+    baseTaxRate: GAME_CONFIG.baseTaxRateCIT,
     taxRate: GAME_CONFIG.baseTaxRateCIT,
     zusMultiplier: 1.0,
     baseInterestRate: GAME_CONFIG.baseLoanInterestRate,
@@ -1521,6 +1524,18 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       return { ok: true };
     }
     case 'sellWarehouseStock': {
+      if (!Number.isFinite(action.amount) || action.amount <= 0) {
+        return { ok: false, message: en ? 'Invalid quantity.' : 'Nieprawidłowa ilość.' };
+      }
+      const lockTicks = player.actionCooldowns?.[`sell_lock_${action.resource}`] ?? 0;
+      if (lockTicks > 0) {
+        return {
+          ok: false,
+          message: en
+            ? `Goods under customs quarantine after black-market acquisition (${lockTicks} ticks remaining).`
+            : `Towar objęty kwarantanną celną po zakupie na czarnym rynku (pozostało ${lockTicks} tur).`,
+        };
+      }
       const stock = player.warehouseStockpile[action.resource] ?? 0;
       const qty = Math.min(stock, action.amount);
       if (qty <= 0) return { ok: false, message: en ? 'No stock in warehouse.' : 'Brak towaru w magazynie.' };
@@ -1551,7 +1566,9 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
           message: en ? 'This utility cannot be bought on the exchange.' : 'Tego medium nie można kupić na giełdzie.',
         };
       }
-      if (action.amount <= 0) return { ok: false, message: en ? 'Invalid quantity.' : 'Nieprawidłowa ilość.' };
+      if (!Number.isFinite(action.amount) || action.amount <= 0) {
+        return { ok: false, message: en ? 'Invalid quantity.' : 'Nieprawidłowa ilość.' };
+      }
       const unitPrice = getResourcePrice(state, action.resource);
       const totalCost = Math.round(action.amount * unitPrice);
       if (player.cash < totalCost) {
@@ -1949,8 +1966,8 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       };
     }
     case 'sendChatMessage': {
-      const cleanText = action.text.trim().slice(0, 240);
-      if (!cleanText && !action.pingPlot) {
+      const moderatedText = action.text ? censorProfanity(action.text).slice(0, 240) : '';
+      if (!moderatedText && !action.pingPlot) {
         return { ok: false, message: en ? 'Empty message.' : 'Pusta wiadomość.' };
       }
       state.chatMessages = state.chatMessages ?? [];
@@ -1961,7 +1978,7 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
         companyName: player.companyName,
         color: player.color,
         text:
-          cleanText ||
+          moderatedText ||
           (en
             ? `📍 Plot ping (${action.pingPlot?.gridX}, ${action.pingPlot?.gridY})`
             : `📍 Ping działki (${action.pingPlot?.gridX}, ${action.pingPlot?.gridY})`),
@@ -1975,6 +1992,19 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       return { ok: true };
     }
     case 'setSpeed': {
+      const isMpMode = state.settings.mode === 'mp_fast' || state.settings.mode === 'mp_long';
+      const hostPlayerId = state.players[0]?.id;
+      if (isMpMode && hostPlayerId && player.id !== hostPlayerId) {
+        return {
+          ok: false,
+          message: en
+            ? 'Only the Host can change game speed directly — send a speed request or start a vote.'
+            : 'Tylko Host może bezpośrednio zmieniać tempo gry — wyślij prośbę lub rozpocznij głosowanie.',
+        };
+      }
+      if (![0, 1, 2, 4, 10].includes(action.speed)) {
+        return { ok: false, message: en ? 'Invalid simulation speed.' : 'Nieprawidłowe tempo symulacji.' };
+      }
       state.speed = action.speed;
       state.speedRequest = null;
       state.speedVote = null;
@@ -2371,12 +2401,46 @@ const SLOT_LABELS: Record<SaveSlotId, string> = {
   slot3: 'Slot 3',
 };
 
-export function saveGameToSlot(slotId: SaveSlotId, state: GameState): boolean {
-  try {
-    const me = state.players.find((p) => p.id === state.currentPlayerId) ?? state.players[0];
-    const serialized = JSON.stringify(state);
-    localStorage.setItem(`${SAVE_SLOT_PREFIX}${slotId}`, serialized);
+export function prepareStateForSave(state: GameState): Record<string, unknown> {
+  const slimPlots = state.plots.map((p) => {
+    if (!p.building) return p;
+    const bCopy = { ...p.building };
+    stripTechTreeFromBuilding(bCopy);
+    return { ...p, building: bCopy };
+  });
+  const liveContracts = state.contracts.filter(
+    (c) => c.status === 'active' || c.status === 'pending' || c.status === 'open_listing'
+  );
+  const archivedContracts = state.contracts
+    .filter((c) => c.status !== 'active' && c.status !== 'pending' && c.status !== 'open_listing')
+    .slice(-15);
+  return {
+    ...state,
+    plots: slimPlots,
+    globalTechDefs: [],
+    entrepreneurSkillDefs: [],
+    news: state.news.slice(0, 30),
+    contracts: [...liveContracts, ...archivedContracts],
+    vehicles: [],
+    transportLines: [],
+    matchStatsHistory: (state.matchStatsHistory ?? []).slice(-60),
+    resourcePrices: state.resourcePrices.map((rp) => ({
+      ...rp,
+      history: rp.history.slice(-24),
+      candles: rp.candles.slice(-20),
+    })),
+    players: state.players.map((pl) => ({
+      ...pl,
+      financialHistory: pl.financialHistory.slice(-30),
+    })),
+  };
+}
 
+export function saveGameToSlot(slotId: SaveSlotId, state: GameState): boolean {
+  const me = state.players.find((p) => p.id === state.currentPlayerId) ?? state.players[0];
+  const serialized = JSON.stringify(prepareStateForSave(state));
+
+  const writeMeta = () => {
     const meta: SaveSlotMeta = {
       slotId,
       label: SLOT_LABELS[slotId],
@@ -2390,8 +2454,41 @@ export function saveGameToSlot(slotId: SaveSlotId, state: GameState): boolean {
     const allMeta = listSaveSlots().filter((m) => m.slotId !== slotId);
     allMeta.push(meta);
     localStorage.setItem(SAVE_META_KEY, JSON.stringify(allMeta));
+  };
+
+  try {
+    localStorage.setItem(`${SAVE_SLOT_PREFIX}${slotId}`, serialized);
+    writeMeta();
     return true;
-  } catch {
+  } catch (err) {
+    // Obsługa QuotaExceededError: zwolnij stary autozapis lub najstarszy slot inny niż docelowy i spróbuj ponownie raz
+    const isQuota =
+      err instanceof DOMException &&
+      (err.name === 'QuotaExceededError' || err.code === 22 || err.code === 1014);
+    if (!isQuota) return false;
+    try {
+      const existingSlots = listSaveSlots()
+        .filter((m) => m.slotId !== slotId)
+        .sort((a, b) => {
+          if (a.slotId === 'autosave' && b.slotId !== 'autosave') return -1;
+          if (b.slotId === 'autosave' && a.slotId !== 'autosave') return 1;
+          return a.savedAt - b.savedAt;
+        });
+      for (const victim of existingSlots) {
+        localStorage.removeItem(`${SAVE_SLOT_PREFIX}${victim.slotId}`);
+        const prunedMeta = listSaveSlots().filter((m) => m.slotId !== victim.slotId);
+        localStorage.setItem(SAVE_META_KEY, JSON.stringify(prunedMeta));
+        try {
+          localStorage.setItem(`${SAVE_SLOT_PREFIX}${slotId}`, serialized);
+          writeMeta();
+          return true;
+        } catch {
+          // Spróbuj zwolnić kolejny stary slot
+        }
+      }
+    } catch {
+      return false;
+    }
     return false;
   }
 }
@@ -2426,6 +2523,7 @@ export function migrateGameStateInPlace(state: GameState): void {
   state.blastEffects = state.blastEffects ?? [];
   state.chatMessages = state.chatMessages ?? [];
   state.networkRevision = state.networkRevision ?? 1;
+  state.baseTaxRate = state.baseTaxRate ?? GAME_CONFIG.baseTaxRateCIT;
   state.settings.disastersEnabled = state.settings.disastersEnabled ?? false;
   state.settings.victoryMode = state.settings.victoryMode ?? 'solo';
   state.settings.dominationThreshold = state.settings.dominationThreshold ?? 75;
@@ -2573,43 +2671,7 @@ export function migrateGameStateInPlace(state: GameState): void {
         pl.building.fuelSourceMode = pl.building.fuelSourceMode ?? 'none';
         pl.building.emergencyMarketImport = pl.building.emergencyMarketImport ?? false;
       }
-      const bDef = BUILDING_DEFINITIONS[pl.building.type];
-      if (bDef && Array.isArray(pl.building.techTree)) {
-        const existingMap = new Map(pl.building.techTree.map((n) => [n.id, n]));
-        const syncedTree = bDef.internalTechTree.map((defNode) => {
-          const prev = existingMap.get(defNode.id);
-          if (prev) {
-            return {
-              ...defNode,
-              progress: prev.progress ?? 0,
-              status: prev.status,
-            };
-          }
-          return {
-            ...defNode,
-            progress: 0,
-            status: (defNode.prerequisites.length === 0 ? 'available' : 'locked') as
-              | 'available'
-              | 'locked',
-          };
-        });
-        for (const node of syncedTree) {
-          if (node.status === 'locked') {
-            const prereqMet = node.prerequisites.every(
-              (pid) => syncedTree.find((x) => x.id === pid)?.status === 'done'
-            );
-            const excludedByDone = node.exclusiveWith?.some(
-              (eid) => syncedTree.find((x) => x.id === eid)?.status === 'done'
-            );
-            if (excludedByDone) {
-              node.status = 'excluded';
-            } else if (prereqMet) {
-              node.status = 'available';
-            }
-          }
-        }
-        pl.building.techTree = syncedTree;
-      }
+      stripTechTreeFromBuilding(pl.building);
       ensureBuildingInputBuffers(pl.building);
     }
     pl.synergyPercent = pl.synergyPercent ?? 0;

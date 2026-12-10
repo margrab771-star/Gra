@@ -158,7 +158,7 @@ export function evaluateNonFinancialRequirements(
           p.building.type === 'waterTreatmentPlant' ||
           p.building.type === 'desalinationPlant')
     );
-    const met = Boolean(plot?.hasWater) || hasPlant;
+    const met = Boolean(plot?.hasWater || plot?.terrain === 'coastal') || hasPlant;
     items.push({
       id: 'water_access',
       label: en ? 'Access to industrial water grid' : 'Dostęp do sieci wody przemysłowej',

@@ -1,4 +1,6 @@
+import { GAME_CONFIG } from '../config/gameConfig';
 import { BUILDING_DEFINITIONS } from '../data/buildings';
+import { getBuildingDoneTechNodes, hasBuildingTechDone } from './buildingTechUtils';
 import { INFLUENCE_ACTIONS } from '../data/influenceActions';
 import { RESOURCE_DEFINITIONS } from '../data/resources';
 import { getCurrentLanguage } from '../i18n';
@@ -236,7 +238,7 @@ export function executeTacticalMissileStrike(
       p.building?.type === 'militaryBase' &&
       p.building.isActive &&
       !p.building.destroyedRuins &&
-      p.building.techTree.some((t) => t.status === 'done' && t.effects.tacticalMissileUnlocked)
+      hasBuildingTechDone(p.building, (t) => Boolean(t.effects.tacticalMissileUnlocked))
   );
   if (!hasUnlockedBase) {
     return {
@@ -757,8 +759,8 @@ export function computeForcedBuyoutBreakdown(
         0
       );
       const baseBldgCost = (def?.baseCost ?? 150_000) + matCost;
-      const doneTechValue = plot.building.techTree.reduce(
-        (acc, node) => acc + (node.status === 'done' ? node.cost ?? 0 : 0),
+      const doneTechValue = getBuildingDoneTechNodes(plot.building).reduce(
+        (acc, node) => acc + (node.cost ?? 0),
         0
       );
       const levelScale = 1 + Math.max(0, (plot.building.level || 1) - 1) * 0.3;
@@ -966,7 +968,11 @@ export function executeInfluenceAction(
       if (!state.activeLaws.includes('corporate_deregulation')) {
         state.activeLaws.push('corporate_deregulation');
       }
-      state.taxRate = Math.max(0.13, Number((state.taxRate - 0.01).toFixed(2)));
+      state.baseTaxRate = Math.max(
+        0.13,
+        Number(((state.baseTaxRate ?? GAME_CONFIG.baseTaxRateCIT) - 0.01).toFixed(2))
+      );
+      state.taxRate = Math.max(0.06, Number((state.taxRate - 0.01).toFixed(2)));
       player.actionCooldowns[actionId] = action.cooldownTicks;
       pushInfluenceNews(
         state,
@@ -1028,8 +1034,8 @@ export function executeInfluenceAction(
           p.building?.isActive &&
           !p.building.destroyedRuins &&
           (p.building.type === 'lawFirm' ||
-            (p.building.type === 'lobbyOffice' && p.building.techTree.some((t) => t.status === 'done' && (t.id === 'lobby_legal' || t.id === 'lobby_apex'))) ||
-            (p.building.type === 'policeStation' && p.building.techTree.some((t) => t.status === 'done' && t.id === 'police_cyber')))
+            (p.building.type === 'lobbyOffice' && hasBuildingTechDone(p.building, (t) => t.id === 'lobby_legal' || t.id === 'lobby_apex')) ||
+            (p.building.type === 'policeStation' && hasBuildingTechDone(p.building, (t) => t.id === 'police_cyber')))
       );
       const defenseChance = Math.min(0.68, (targetHasLegalShield ? 0.38 : 0.08) + getPlayerGlobalTechModifiers(state, targetPlayer).sabotageDefense * 0.4);
 
@@ -1132,8 +1138,8 @@ export function executeInfluenceAction(
         )
         .reduce((acc, p) => {
           const b = p.building!;
-          const mod = b.techTree.reduce(
-            (s, t) => s + (t.status === 'done' ? t.effects.espionageDefenseBonus ?? 0 : 0),
+          const mod = getBuildingDoneTechNodes(b).reduce(
+            (s, t) => s + (t.effects.espionageDefenseBonus ?? 0),
             0
           );
           return acc + 0.08 + mod;
@@ -1298,7 +1304,11 @@ export function executeInfluenceAction(
       if (player.statsAccum) {
         player.statsAccum.hostilePressuresCount = (player.statsAccum.hostilePressuresCount ?? 0) + 1;
       }
-      state.taxRate = Math.max(0.12, Number((state.taxRate - 0.04).toFixed(2)));
+      state.baseTaxRate = Math.max(
+        0.12,
+        Number(((state.baseTaxRate ?? GAME_CONFIG.baseTaxRateCIT) - 0.04).toFixed(2))
+      );
+      state.taxRate = Math.max(0.06, Number((state.taxRate - 0.04).toFixed(2)));
       let seized = 0;
       for (const p of state.plots) {
         if (

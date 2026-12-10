@@ -394,6 +394,10 @@ export function calculatePlayerNetWorth(player: Player, state: GameState): numbe
     );
   }
 
+  const treasuryBondValue = (player.treasuryBonds ?? []).reduce(
+    (sum, tb) => sum + Math.max(0, tb.principal),
+    0
+  );
   const loanDebt = player.loans.reduce((sum, l) => sum + l.remainingAmount, 0);
   const bondDebt = (player.bonds ?? []).reduce((sum, b) => sum + b.remainingAmount, 0);
   const raw =
@@ -401,18 +405,44 @@ export function calculatePlayerNetWorth(player: Player, state: GameState): numbe
     plotValue +
     buildingValue +
     stockpileValue +
-    stockPortfolioValue -
+    stockPortfolioValue +
+    treasuryBondValue -
     externalDilutionValue -
     loanDebt -
     bondDebt;
   return Number.isFinite(raw) ? Math.round(raw) : Math.round(player.cash);
 }
 
-function getBuildingBookValue(building: Building): number {
-  const upgradeValue = building.techTree
-    .filter((t) => t.status === 'done')
-    .reduce((sum, t) => sum + t.cost * 0.8, 0);
-  return 100_000 + building.level * 65_000 + upgradeValue;
+export function getBuildingBookValue(building: Building): number {
+  const def = BUILDING_DEFINITIONS[building.type];
+  const baseCost = def?.baseCost ?? 120_000;
+  let levelInvestment = 0;
+  for (let lvl = 1; lvl < Math.max(1, building.level); lvl++) {
+    levelInvestment += Math.round(baseCost * (0.45 + (lvl - 1) * 0.25));
+  }
+  const doneIds = new Set<string>(building.unlockedTechIds ?? []);
+  if (Array.isArray(building.techTree)) {
+    for (const t of building.techTree) {
+      if (t.status === 'done') doneIds.add(t.id);
+    }
+  }
+  const upgradeValue = (def?.internalTechTree ?? [])
+    .filter((t) => doneIds.has(t.id))
+    .reduce((sum, t) => sum + t.cost * 0.75, 0);
+  return Math.round((baseCost + levelInvestment) * 0.75 + upgradeValue);
+}
+
+export function getUnifiedDebtStatus(player: Player): {
+  loanDebt: number;
+  bondDebt: number;
+  totalDebt: number;
+  maxTotalDebt: number;
+} {
+  const loanDebt = player.loans.reduce((s, l) => s + Math.max(0, l.remainingAmount), 0);
+  const bondDebt = (player.bonds ?? []).reduce((s, b) => s + Math.max(0, b.remainingAmount), 0);
+  const totalDebt = loanDebt + bondDebt;
+  const maxTotalDebt = Math.max(1_500_000, Math.round(Math.max(0, player.netWorth) * 1.15));
+  return { loanDebt, bondDebt, totalDebt, maxTotalDebt };
 }
 
 const TRACKED_MONOPOLY_RESOURCES: ResourceType[] = [
@@ -923,7 +953,7 @@ export function takeBankLoan(
         : 'Osiągnięto limit 3 aktywnych kredytów w trybie Multiplayer. Spłać istniejące zobowiązanie.',
     };
   }
-  if (amount <= 0 || amount > 5_000_000) {
+  if (!Number.isFinite(amount) || !Number.isFinite(months) || amount <= 0 || amount > 5_000_000 || months <= 0) {
     return {
       ok: false,
       error: en
@@ -931,14 +961,13 @@ export function takeBankLoan(
         : 'Kwota kredytu musi wynosić od 1 zł do 5 000 000 zł.',
     };
   }
-  const maxDebt = Math.max(1_500_000, player.netWorth * 1.1);
-  const currentDebt = player.loans.reduce((s, l) => s + l.remainingAmount, 0);
-  if (currentDebt + amount > maxDebt) {
+  const debtStatus = getUnifiedDebtStatus(player);
+  if (debtStatus.totalDebt + amount > debtStatus.maxTotalDebt) {
     return {
       ok: false,
       error: en
-        ? 'Exceeded conglomerate maximum credit capacity.'
-        : 'Przekroczono maksymalną zdolność kredytową konglomeratu.',
+        ? `Exceeded conglomerate combined credit & bond debt cap (${formatCompactMoney(debtStatus.totalDebt + amount)} / ${formatCompactMoney(debtStatus.maxTotalDebt)}).`
+        : `Przekroczono łączny limit zadłużenia (kredyty + obligacje: ${formatCompactMoney(debtStatus.totalDebt + amount)} / ${formatCompactMoney(debtStatus.maxTotalDebt)}).`,
     };
   }
 

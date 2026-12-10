@@ -65,14 +65,13 @@ export function isCloudAuthConfigured(): boolean {
   return isSupabaseRealtimeConfigured() && getSupabaseRealtimeClient() !== null;
 }
 
-function getRecoveryRedirectUrl(): string {
+export function getRecoveryRedirectUrl(): string {
   if (typeof window === 'undefined') return 'https://grabowski.github.io/';
-  const base =
-    typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
-      ? import.meta.env.BASE_URL
-      : '/';
-  const normalizedBase = base.startsWith('/') ? base : `/${base}`;
-  return `${window.location.origin}${normalizedBase}`;
+  // Używaj bieżącej ścieżki (np. https://user.github.io/Gra/ lub http://localhost:5173/) —
+  // base: './' z Vite nigdy nie może zredukować URL do '/./' (404 na GitHub Pages)!
+  const cleanPathname = (window.location.pathname || '/').replace(/index\.html$/i, '');
+  const ensuredTrailing = cleanPathname.endsWith('/') ? cleanPathname : `${cleanPathname}/`;
+  return `${window.location.origin}${ensuredTrailing}`;
 }
 
 function translateAuthError(rawMsg: string | undefined, lang: Language): string {
@@ -112,6 +111,29 @@ function translateAuthError(rawMsg: string | undefined, lang: Language): string 
   if (low.includes('already_owned')) {
     return en ? 'This item is already owned.' : 'Ten element jest już odblokowany.';
   }
+  if (low.includes('pro_required')) {
+    return en ? 'This item requires Market Dominion Pro.' : 'Ten element wymaga pakietu Market Dominion Pro.';
+  }
+  if (low.includes('reward_cooldown')) {
+    return en
+      ? 'Match reward cooldown active (wait 2 minutes between cloud match claims).'
+      : 'Cooldown nagród: odczekaj 2 minuty między kolejnymi odbiorami nagród za mecz.';
+  }
+  if (low.includes('report_rate_limited')) {
+    return en
+      ? 'Please wait 60 seconds before sending another report.'
+      : 'Odczekaj 60 sekund przed wysłaniem kolejnego zgłoszenia.';
+  }
+  if (low.includes('pass_level_not_reached') || low.includes('already_claimed')) {
+    return en
+      ? 'This Battle Pass reward cannot be claimed.'
+      : 'Tej nagrody Karnetu nie można obecnie odebrać.';
+  }
+  if (low.includes('prestige_level_required')) {
+    return en
+      ? 'Prestige requires Account Level 100.'
+      : 'Aktywacja Prestiżu wymaga Poziomu Konta 100.';
+  }
   if (low.includes('rate limit') || low.includes('too many requests')) {
     return en
       ? 'Too many attempts. Please wait a moment and try again.'
@@ -135,13 +157,14 @@ export function mergeCloudRowIntoLocalProfile(
     current.id === row.id || current.authUserId === row.id ? current : null;
   const extraState = row.profile_state ?? {};
   const cloudUnlocked = Array.isArray(row.unlocked_items) ? row.unlocked_items : [];
+  // Bezpieczeństwo (P0-SEC-02): źródłem prawdy odblokowań jest WYŁĄCZNIE serwerowa kolumna `row.unlocked_items`
+  // (NIGDY edytowalny JSON `profile_state.unlockedCosmetics`!)
   const mergedCosmetics = Array.from(
     new Set([
       'hq_classic',
       'frame_slate',
       'title_startup',
       'theme_fintech',
-      ...(Array.isArray(extraState.unlockedCosmetics) ? extraState.unlockedCosmetics : []),
       ...cloudUnlocked,
     ])
   );
@@ -583,11 +606,35 @@ export async function signOutCloudAccount(): Promise<UserAccountProfile> {
   return switchToGuestAccount();
 }
 
+function wipeLocalAccountPii(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const keysToWipe = [
+      'market_dominion_profiles_v1',
+      'market_dominion_active_profile_v1',
+      'market_dominion_supabase_auth_v1',
+      'market_dominion_last_mp_session_v1',
+    ];
+    for (const k of keysToWipe) {
+      localStorage.removeItem(k);
+    }
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith('sb-') || k.startsWith('market_dominion_mp_token_'))) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 export async function deleteCloudAccount(): Promise<AuthActionResult> {
   const lang = getCurrentLanguage();
   const en = lang === 'en';
   const client = getSupabaseRealtimeClient();
   if (!client) {
+    wipeLocalAccountPii();
     const guest = switchToGuestAccount();
     return {
       ok: true,
@@ -606,6 +653,7 @@ export async function deleteCloudAccount(): Promise<AuthActionResult> {
     } catch {
       // Session already deleted server-side
     }
+    wipeLocalAccountPii();
     const guest = switchToGuestAccount();
     return {
       ok: true,
@@ -622,18 +670,106 @@ export async function deleteCloudAccount(): Promise<AuthActionResult> {
   }
 }
 
-export async function purchaseShopItemCloud(itemId: string): Promise<UserAccountProfile | null> {
+export async function purchaseShopItemCloud(itemId: string): Promise<AuthActionResult> {
+  const lang = getCurrentLanguage();
+  const en = lang === 'en';
   const client = getSupabaseRealtimeClient();
   const active = getActiveProfile();
-  if (!client || !active.isCloudVerified) return null;
+  if (!client || !active.isCloudVerified) {
+    return {
+      ok: false,
+      error: en ? 'Cloud session unavailable.' : 'Brak aktywnej sesji chmurowej.',
+    };
+  }
   try {
     const { data: sessionData } = await client.auth.getSession();
-    if (!sessionData.session) return null;
+    if (!sessionData.session) {
+      return {
+        ok: false,
+        error: en ? 'Please sign in again to complete this purchase.' : 'Zaloguj się ponownie, aby sfinalizować zakup.',
+      };
+    }
     const { data, error } = await client.rpc('purchase_shop_item', { p_item_id: itemId });
-    if (error || !data) return null;
-    return mergeCloudRowIntoLocalProfile(data as CloudProfileRow, active.email);
-  } catch {
-    return null;
+    if (error) {
+      return { ok: false, error: translateAuthError(error.message, lang) };
+    }
+    if (!data) {
+      return {
+        ok: false,
+        error: en ? 'Purchase could not be confirmed by server.' : 'Serwer nie potwierdził zakupu.',
+      };
+    }
+    const profile = mergeCloudRowIntoLocalProfile(data as CloudProfileRow, active.email);
+    return { ok: true, profile };
+  } catch (err) {
+    return {
+      ok: false,
+      error: translateAuthError(err instanceof Error ? err.message : undefined, lang),
+    };
+  }
+}
+
+export async function claimBattlePassRewardCloud(level: number): Promise<AuthActionResult> {
+  const lang = getCurrentLanguage();
+  const en = lang === 'en';
+  const client = getSupabaseRealtimeClient();
+  const active = getActiveProfile();
+  if (!client || !active.isCloudVerified) {
+    return { ok: false, error: en ? 'Cloud session unavailable.' : 'Brak sesji w chmurze.' };
+  }
+  try {
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) {
+      return { ok: false, error: en ? 'Please sign in again.' : 'Zaloguj się ponownie.' };
+    }
+    const { data, error } = await client.rpc('claim_battle_pass_reward', { p_level: level });
+    if (error) {
+      return { ok: false, error: translateAuthError(error.message, lang) };
+    }
+    if (!data) {
+      return { ok: false, error: en ? 'Reward claim failed.' : 'Nie udało się odebrać nagrody.' };
+    }
+    return {
+      ok: true,
+      profile: mergeCloudRowIntoLocalProfile(data as CloudProfileRow, active.email),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: translateAuthError(err instanceof Error ? err.message : undefined, lang),
+    };
+  }
+}
+
+export async function activatePrestigeCloud(): Promise<AuthActionResult> {
+  const lang = getCurrentLanguage();
+  const en = lang === 'en';
+  const client = getSupabaseRealtimeClient();
+  const active = getActiveProfile();
+  if (!client || !active.isCloudVerified) {
+    return { ok: false, error: en ? 'Cloud session unavailable.' : 'Brak sesji w chmurze.' };
+  }
+  try {
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) {
+      return { ok: false, error: en ? 'Please sign in again.' : 'Zaloguj się ponownie.' };
+    }
+    const { data, error } = await client.rpc('activate_prestige');
+    if (error) {
+      return { ok: false, error: translateAuthError(error.message, lang) };
+    }
+    if (!data) {
+      return { ok: false, error: en ? 'Prestige activation failed.' : 'Nie udało się aktywować Prestiżu.' };
+    }
+    return {
+      ok: true,
+      profile: mergeCloudRowIntoLocalProfile(data as CloudProfileRow, active.email),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: translateAuthError(err instanceof Error ? err.message : undefined, lang),
+    };
   }
 }
 
@@ -673,7 +809,7 @@ export async function syncMatchRewardToCloud(opts: {
       p_victory: opts.won,
       p_net_worth: Math.round(opts.player.netWorth),
       p_score: Math.round(opts.score),
-      p_duration_seconds: Math.max(30, Math.round(opts.state.elapsedSeconds || opts.state.time.tick * 3)),
+      p_duration_seconds: Math.max(0, Math.round(opts.state.elapsedSeconds || opts.state.time.tick * 3)),
       p_mode: opts.state.settings.mode,
       p_is_pvp: isPvp,
       p_earned_coins: opts.mCoinsEarned,

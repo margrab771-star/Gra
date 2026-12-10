@@ -243,12 +243,21 @@ function evaluateAIContractAcceptance(
   const currentStock = ai.warehouseStockpile[resource] ?? 0;
 
   if (kind === 'barter') {
-    if (!barterResource || !barterQtyPerTick || barterQtyPerTick <= 0) return 'cancelled';
+    if (!barterResource || !barterQtyPerTick || barterQtyPerTick <= 0 || quantityPerTick <= 0) {
+      return 'cancelled';
+    }
     const wantBarterVal = barterQtyPerTick * getResourcePrice(state, barterResource);
     const giveVal = quantityPerTick * mkt;
     const aiGivesNeed = getAIResourceConsumptionAndOutput(state, ai, barterResource).needPerTick;
     const aiGivesStock = ai.warehouseStockpile[barterResource] ?? 0;
-    return (needPerTick > 0.05 || wantBarterVal <= giveVal * 1.1) &&
+    const fairValue =
+      giveVal > 0 &&
+      wantBarterVal > 0 &&
+      wantBarterVal <= giveVal * 1.05 &&
+      giveVal >= wantBarterVal * 0.9;
+    return needPerTick > 0.05 &&
+      fairValue &&
+      quantityPerTick <= Math.max(2, needPerTick * 2.0) &&
       aiGivesStock >= barterQtyPerTick &&
       (aiGivesNeed <= 0.01 || aiGivesStock > aiGivesNeed * 4)
       ? 'active'
@@ -726,6 +735,17 @@ export function processContractsTick(state: GameState): B2BFuelReceipt[] {
         }
       }
     }
+  }
+
+  // Przytnij stare zakończone/anulowane kontrakty, aby tablica nie rosła bez limitu w długich meczach i syncu MP
+  if (state.contracts.length > 40) {
+    const live = state.contracts.filter(
+      (c) => c.status === 'active' || c.status === 'pending' || c.status === 'open_listing'
+    );
+    const archived = state.contracts
+      .filter((c) => c.status !== 'active' && c.status !== 'pending' && c.status !== 'open_listing')
+      .slice(-15);
+    state.contracts = [...live, ...archived];
   }
   return receipts;
 }

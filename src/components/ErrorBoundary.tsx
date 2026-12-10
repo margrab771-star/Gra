@@ -48,14 +48,17 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   private handleResetSaves = (): void => {
     try {
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith('market_dominion_')) {
-          keysToRemove.push(key);
-        }
-      }
-      for (const k of keysToRemove) {
+      // Usuwaj WYŁĄCZNIE uszkodzone zapisy meczu i sesję MP — NIGDY profilu gracza, M-Coins, osiągnięć ani sesji Supabase!
+      const matchSaveKeys = [
+        'market_dominion_slot_autosave',
+        'market_dominion_slot_slot1',
+        'market_dominion_slot_slot2',
+        'market_dominion_slot_slot3',
+        'market_dominion_saves_meta_v2',
+        'market_dominion_save_v1',
+        'market_dominion_last_mp_session_v1',
+      ];
+      for (const k of matchSaveKeys) {
         localStorage.removeItem(k);
       }
     } catch {

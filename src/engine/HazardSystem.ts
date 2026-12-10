@@ -1,6 +1,7 @@
 import { SERVICE_VEHICLE_COST } from '../config/gameConfig';
 import { getCurrentLanguage } from '../i18n';
 import { formatGameDate, formatMoney } from '../utils/formatters';
+import { getBuildingDoneTechNodes, hasBuildingTechDone } from './buildingTechUtils';
 import { handleBuildingDestructionInsurance } from './BuildingSystem';
 import { getPlayerGlobalTechModifiers } from './EconomyEngine';
 import { recalculateSpatialNetwork } from './PlotSystem';
@@ -47,16 +48,16 @@ export interface SafetyCoverage {
 
 export function getStationEffectiveMaxFleet(b: Building): number {
   const base = b.maxFleetSize ?? 3;
-  const bonus = b.techTree.reduce(
-    (acc, n) => acc + (n.status === 'done' ? n.effects.fleetCapacityBonus ?? 0 : 0),
+  const bonus = getBuildingDoneTechNodes(b).reduce(
+    (acc, n) => acc + (n.effects.fleetCapacityBonus ?? 0),
     0
   );
   return base + bonus;
 }
 
 export function getStationSpeedMultiplier(b: Building): number {
-  const bonus = b.techTree.reduce(
-    (acc, n) => acc + (n.status === 'done' ? n.effects.fleetSpeedBonus ?? 0 : 0),
+  const bonus = getBuildingDoneTechNodes(b).reduce(
+    (acc, n) => acc + (n.effects.fleetSpeedBonus ?? 0),
     0
   );
   return 1 + bonus;
@@ -69,7 +70,7 @@ export function stationCanHandleKind(b: Building, serviceKind: EmergencyServiceK
     return (
       b.type === 'hazmatBase' ||
       (b.type === 'fireStation' &&
-        b.techTree.some((t) => t.status === 'done' && t.effects.hazmatUnlocked))
+        hasBuildingTechDone(b, (t) => Boolean(t.effects.hazmatUnlocked)))
     );
   }
   if (serviceKind === 'medical') return b.type === 'hospital';
@@ -257,9 +258,7 @@ export function getSafetyCoverageForPlot(
       if (kind === 'police') {
         totalPoliceFleet += p.building.fleetSize ?? 1;
       }
-      const hasHeli = p.building.techTree.some(
-        (n) => n.status === 'done' && n.effects.helicopterDispatch
-      );
+      const hasHeli = hasBuildingTechDone(p.building, (n) => Boolean(n.effects.helicopterDispatch));
       const speedMult = getStationSpeedMultiplier(p.building);
 
       let eta = Infinity;
@@ -369,9 +368,7 @@ export function triggerHazardForBuilding(
     if (stPlot?.building) {
       const busyCount = countActiveDispatchesFromStation(state, responderId);
       const fleet = stPlot.building.fleetSize ?? 1;
-      usesHeli = stPlot.building.techTree.some(
-        (n) => n.status === 'done' && n.effects.helicopterDispatch
-      );
+      usesHeli = hasBuildingTechDone(stPlot.building, (n) => Boolean(n.effects.helicopterDispatch));
       if (busyCount < fleet) {
         dispatchedStatus = dispatchEta <= 1 ? 'on_scene' : 'en_route';
       }
@@ -482,7 +479,7 @@ export function processHazardsTick(state: GameState): void {
               status,
               etaTicks: eta,
               totalEtaTicks: eta,
-              usesHelicopter: stPlot.building.techTree.some((t) => t.status === 'done' && t.effects.helicopterDispatch),
+              usesHelicopter: hasBuildingTechDone(stPlot.building, (t) => Boolean(t.effects.helicopterDispatch)),
             });
             b.activeHazard.responderBuildingId = respId;
           }

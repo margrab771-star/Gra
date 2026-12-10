@@ -58,6 +58,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmDeleteStep, setConfirmDeleteStep] = useState(false);
   const [showLegal, setShowLegal] = useState(false);
+  const [acceptedLegalAndAge, setAcceptedLegalAndAge] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -129,6 +130,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setNotice(null);
     if (password !== confirmPassword) {
       setError(en ? 'Passwords do not match.' : 'Hasła nie są identyczne.');
+      return;
+    }
+    if (!acceptedLegalAndAge) {
+      setError(t('auth.acceptLegalAgeRequired'));
       return;
     }
     setBusy(true);
@@ -556,9 +561,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   ))}
                 </div>
               </div>
+              <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={acceptedLegalAndAge}
+                  onChange={(e) => {
+                    setAcceptedLegalAndAge(e.target.checked);
+                    if (e.target.checked && error === t('auth.acceptLegalAgeRequired')) {
+                      setError(null);
+                    }
+                  }}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-600 bg-[#111827] text-emerald-500 focus:ring-emerald-400"
+                />
+                <span className="text-[11px] text-slate-300 leading-snug">
+                  {t('auth.acceptLegalAgePrefix')}
+                  <button
+                    type="button"
+                    onClick={(ev) => {
+                      ev.preventDefault();
+                      setShowLegal(true);
+                    }}
+                    className="text-sky-400 hover:text-sky-300 underline font-semibold"
+                  >
+                    {t('auth.acceptLegalAgeLink')}
+                  </button>
+                  {t('auth.acceptLegalAgeSuffix')}
+                </span>
+              </label>
               <button
                 type="submit"
-                disabled={busy}
+                disabled={busy || !acceptedLegalAndAge}
                 className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-sm"
               >
                 {busy ? t('common.loading') : t('auth.registerSubmit')}

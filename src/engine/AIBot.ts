@@ -8,6 +8,7 @@ import {
   constructBuildingOnPlot,
   demolishBuildingOnPlot,
   getBuildingConstructionCost,
+  getBuildingTechTree,
   getPowerPlantFuelSpec,
   repairBuilding,
   startBuildingTechResearch,
@@ -1856,7 +1857,7 @@ function ensureUtilitiesWithoutSpam(ctx: AITurnContext): boolean {
       if (upgradedUtility) break;
       for (const { building, plot } of ctx.ownedBuildings) {
         if (building.activeResearchId) continue;
-        for (const n of building.techTree) {
+        for (const n of getBuildingTechTree(building)) {
           if (n.status !== 'available' || ai.cash < n.cost + utilUpgFloor) continue;
           const isWaterStation =
             building.type === 'waterPlant' ||
@@ -1972,7 +1973,7 @@ function maintainUpgradeAndResearch(ctx: AITurnContext, allowDiscretionary: bool
     if (building.type === 'corporateHQ' && profitGensNow < 3) continue;
 
     let wantsTraining = false;
-    for (const node of building.techTree) {
+    for (const node of getBuildingTechTree(building)) {
       if (node.status !== 'available' || node.tier > profile.maxUpgradeTier) continue;
       const minSkill = node.requirements?.minWorkerSkill ?? 0;
       if (building.workerSkill < Math.min(profile.targetSkill, minSkill) && ai.cash > ctx.cashReserve + node.cost * 0.7) {

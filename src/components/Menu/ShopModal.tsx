@@ -52,16 +52,25 @@ export const ShopModal: React.FC<ShopModalProps> = ({
       const locName = rawItem ? localizeShopItem(rawItem, lang).name : '';
 
       if (!profile.isGuest && profile.isCloudVerified) {
-        const cloudProfile = await purchaseShopItemCloud(itemId);
-        if (cloudProfile) {
-          onUpdateProfile(cloudProfile);
+        // Dla kont chmurowych serwer RPC jest jedynym źródłem prawdy — brak lokalnego obejścia przy odrzuceniu!
+        const cloudRes = await purchaseShopItemCloud(itemId);
+        if (cloudRes.ok && cloudRes.profile) {
+          onUpdateProfile(cloudRes.profile);
           setFeedback({
             ok: true,
             text: lang === 'en' ? `Unlocked: ${locName}!` : `Odblokowano w chmurze: ${locName}!`,
           });
-          return;
+        } else {
+          setFeedback({
+            ok: false,
+            text:
+              cloudRes.error ??
+              (lang === 'en'
+                ? 'Server rejected purchase (insufficient M-Coins or already owned).'
+                : 'Serwer odrzucił zakup (brak Monet M lub przedmiot jest już posiadany).'),
+          });
         }
-        // Check local validation message if RPC rejected (insufficient balance / owned)
+        return;
       }
 
       const res = purchaseShopItem(profile, itemId);

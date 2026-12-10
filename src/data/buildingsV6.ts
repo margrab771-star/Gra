@@ -1470,72 +1470,15 @@ export const V6_BUILDING_DEFINITIONS: Record<
     unlockId: 'mon_founder',
     description: 'Nagroda Sezonu 1: statua założyciela z parametrami identycznymi jak Park Miejski (zero Pay-to-Win).',
   }),
-  season1DominionSpire: {
+  season1DominionSpire: makeDecorativeMonumentDef({
     type: 'season1DominionSpire',
-    name: 'Wieża Dominacji Sezonu 1',
+    name: 'Wieża Dominacji Sezonu 1 (Kosmetyczna)',
     shortName: 'Wieża Dominacji S1',
-    category: 'attractions',
-    requiredCorpLevel: 2,
     icon: '🏙️',
+    unlockId: 'bp_s1_dominion_spire',
     description:
-      'Ekskluzywna nagroda finałowa Karnetu Sezonu 1 (Poz. 30). Szklano-złoty wieżowiec prestiżu (maks. 1 na korporację): osłania dzielnicę przed smogiem i roztacza aurę +5% dla pobliskich biur i usług.',
-    strategyHint:
-      'Zbuduj raz w centrum swojej dzielnicy biznesowo-hotelowej, aby podnieść wartość działek, prestiż oraz zyski sąsiednich usług (+5%).',
-    baseCost: 420_000,
-    buildConstructionInputs: {},
-    requiredTerrain: ['grass', 'urban', 'coastal'],
-    maxWorkers: 22,
-    minSkillRequired: 55,
-    baseMaintenance: 1_450,
-    baseRevenue: 6_200,
-    inputs: {},
-    outputs: {},
-    electricityUsage: 14,
-    waterUsage: 10,
-    sewageUsage: 6,
-    wasteUsage: 5,
-    pollutionLevel: -4,
-    storageCapacity: 15,
-    requiredCosmeticUnlockId: 'bp_s1_dominion_spire',
-    specialEffects: [
-      'Maks. 1 budynek na gracza • Wyłącznie Karnet Sezon 1 (Poz. 30)',
-      'Aura +5% dla pobliskich biurowców, hoteli, galerii i usług w promieniu 3 pól',
-      'Neutralizuje smog w okolicy, podnosi atrakcyjność działek i reputację',
-    ],
-    internalTechTree: makeFiveNodeTree('s1spire', 420_000, {
-      n1: {
-        name: 'Pasaż Dyplomatyczny i Galeria Sztuki',
-        desc: 'Ekskluzywny parter handlowo-kulturalny przyciągający delegacje biznesowe.',
-        trade: '+12% przychodu bazowego i +10 wpływów społecznych.',
-        eff: { productionBonus: 0.12, influenceBonus: 10 },
-      },
-      n2: {
-        name: 'Fasada Fotowoltaiczna i Odzysk Wody',
-        desc: 'Dwupowłokowe szkło solarne z zamkniętym obiegiem wody użytkowej.',
-        trade: '-25% poboru prądu, -35% poboru wody, tarcza na suszę.',
-        eff: { electricityDelta: -0.25, waterDelta: -0.35, droughtProtection: true },
-      },
-      n3: {
-        name: 'Wiszące Tarasy Antysmogowe',
-        desc: 'Pionowe ogrody filtrujące powietrze wokół śródmiejskich wieżowców.',
-        trade: '+14% przychodu obiektu, -4 lokalnego smogu i czysty filtr.',
-        eff: { productionBonus: 0.14, pollutionDelta: -4, cleanFilter: true },
-      },
-      n4: {
-        name: 'Klub Giełdowy i Apartamenty VIP',
-        desc: 'Zamknięty szczytowy klub dla prezesów i inwestorów międzynarodowych.',
-        trade: '+20% przychodu i +18 wpływów finansowych.',
-        eff: { productionBonus: 0.2, influenceBonus: 18 },
-      },
-      flagship: {
-        name: 'Korona Świetlna Sezonu 1 (Projekt Flagowy)',
-        desc: 'Złota iglica nawigacyjna i centrum kongresowe na szczycie wieży.',
-        trade: '+26% przychodu, +32 wpływów i potężne oczyszczanie powietrza.',
-        eff: { productionBonus: 0.26, influenceBonus: 32, pollutionDelta: -6 },
-        reqs: { requiredCorpLevel: 3, minWorkerSkill: 70, requiredBuildings: ['university'] },
-      },
-    }, 2),
-  },
+      'Ekskluzywna dekoracyjna nagroda finałowa Karnetu Sezonu 1 (Poz. 30). Szklano-złota iglica prestiżu na mapie 2.5D — parametry ekonomiczne i antysmogowe 1:1 jak Park Miejski (100% zero Pay-to-Win).',
+  }),
 
   // ─── 5. Zaawansowana Infrastruktura Wodna v1.2 (Tier 2 i Tier 3) ────────────
   waterTreatmentPlant: {

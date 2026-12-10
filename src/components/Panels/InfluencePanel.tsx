@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { GOVERNMENT_CONFIGS, PLAYER_COLORS } from '../../config/gameConfig';
 import { INFLUENCE_ACTIONS } from '../../data/influenceActions';
+import { hasBuildingTechDone } from '../../engine/buildingTechUtils';
 import {
   arePlayersAllied,
   getMaxCoalitionMembers,
@@ -155,7 +156,7 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
       p.building?.type === 'militaryBase' &&
       p.building.isActive &&
       !p.building.destroyedRuins &&
-      p.building.techTree.some((t) => t.status === 'done' && t.effects.tacticalMissileUnlocked)
+      hasBuildingTechDone(p.building, (t) => Boolean(t.effects.tacticalMissileUnlocked))
   );
   const missileCooldown = currentPlayer.actionCooldowns['tactical_missile'] ?? 0;
 

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { SERVICE_VEHICLE_COST } from '../../config/gameConfig';
 import { RESOURCE_DEFINITIONS, TRADEABLE_RESOURCE_LIST } from '../../data/resources';
 import { BUILDING_DEFINITIONS } from '../../data/buildings';
+import { getBuildingTechTree, hasBuildingTechDone } from '../../engine/buildingTechUtils';
 import {
   getInsurancePremiumPerTick,
   getPhysicalInputSpecsForBuilding,
@@ -135,9 +136,10 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
     const { t, lang } = useI18n();
     const buildingName =
       lang === 'en' ? BUILDINGS_EN[building.type]?.name ?? building.name : building.name;
+    const buildingTechTree = getBuildingTechTree(building);
     const [tab, setTab] = useState<TabKey>('finance');
     const [confirmDemolish, setConfirmDemolish] = useState(false);
-    const [selectedTechId, setSelectedTechId] = useState<string>(building.techTree[0]?.id ?? '');
+    const [selectedTechId, setSelectedTechId] = useState<string>(buildingTechTree[0]?.id ?? '');
     const [setAsDefaultTpl, setSetAsDefaultTpl] = useState(true);
     const [includeBldgOffer, setIncludeBldgOffer] = useState(true);
     const suggestedBuyout = getSuggestedPlotBuyoutValuation(plot, includeBldgOffer);
@@ -217,7 +219,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
     const safety = getSafetyCoverageForPlot(gameState, building.ownerId, plot);
 
     const rawSelectedTechNode: BuildingTechNode | undefined =
-      building.techTree.find((n) => n.id === selectedTechId) ?? building.techTree[0];
+      buildingTechTree.find((n) => n.id === selectedTechId) ?? buildingTechTree[0];
     const selectedTechNode: BuildingTechNode | undefined = rawSelectedTechNode
       ? translateBuildingTechNode(rawSelectedTechNode, lang)
       : undefined;
@@ -674,7 +676,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                     ).length
                   }{' '}
                   · {lang === 'en' ? 'Helicopters:' : 'Śmigłowce:'}{' '}
-                  {building.techTree.some((t) => t.status === 'done' && t.effects.helicopterDispatch)
+                  {hasBuildingTechDone(building, (t) => Boolean(t.effects.helicopterDispatch))
                     ? t('bldg.fleetHeliYes')
                     : t('bldg.fleetHeliNo')}
                 </span>
@@ -1530,9 +1532,9 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
               <div className="relative min-w-[680px] h-[300px]">
                 <svg className="absolute inset-0 w-full h-full pointer-events-none">
                   {/* Połączenia zależności */}
-                  {building.techTree.map((node) =>
+                  {buildingTechTree.map((node) =>
                     node.prerequisites.map((preId) => {
-                      const pre = building.techTree.find((x) => x.id === preId);
+                      const pre = buildingTechTree.find((x) => x.id === preId);
                       if (!pre) return null;
                       const x1 = pre.graphPos.x + 150;
                       const y1 = pre.graphPos.y + 26;
@@ -1553,10 +1555,10 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                     })
                   )}
                   {/* Łącznik wykluczających się gałęzi */}
-                  {building.techTree.map((node) =>
+                  {buildingTechTree.map((node) =>
                     (node.exclusiveWith ?? []).map((exId) => {
                       if (node.id > exId) return null;
-                      const ex = building.techTree.find((x) => x.id === exId);
+                      const ex = buildingTechTree.find((x) => x.id === exId);
                       if (!ex) return null;
                       return (
                         <line
@@ -1575,7 +1577,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                   )}
                 </svg>
 
-                {building.techTree.map((rawNode) => {
+                {buildingTechTree.map((rawNode) => {
                   const node = translateBuildingTechNode(rawNode, lang);
                   const isSel = selectedTechNode?.id === node.id;
                   const st = node.status;

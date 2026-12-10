@@ -4,6 +4,7 @@ import { BUILDING_DEFINITIONS } from '../data/buildings';
 import { getCurrentLanguage } from '../i18n';
 import { localizeTollRate } from '../i18n/dataTranslations';
 import { formatMoney } from '../utils/formatters';
+import { hasBuildingTechDone } from './buildingTechUtils';
 import { getPlayerCoalition } from './CoalitionSystem';
 import { getPlayerEntrepreneurModifiers } from './EconomyEngine';
 import { refreshBuildingsRoadStatus } from './TransportSystem';
@@ -411,9 +412,7 @@ export function recalculateSpatialNetwork(plots: Plot[]): void {
       b.type === 'uraniumEnrichment' ||
       b.type === 'batteryFactory'
     ) {
-      const hasCleanFilter = b.techTree.some(
-        (tn) => tn.status === 'done' && tn.effects.cleanFilter
-      );
+      const hasCleanFilter = hasBuildingTechDone(b, (tn) => Boolean(tn.effects.cleanFilter));
       const hazmatLeak =
         b.activeHazard &&
         (b.activeHazard.kind === 'chemical_leak' || b.activeHazard.kind === 'radiation') &&
@@ -732,6 +731,15 @@ function executeSinglePlotBuyCore(
   refreshRoads = true
 ): { ok: boolean; pricePaid: number; error?: string } {
   const en = getCurrentLanguage() === 'en';
+  if (state.speed === 0) {
+    return {
+      ok: false,
+      pricePaid: 0,
+      error: en
+        ? 'Unpause the simulation to buy or sell land plots.'
+        : 'Wznów symulację (wyłącz pauzę), aby kupować lub sprzedawać działki.',
+    };
+  }
   if (plot.terrain === 'water') {
     return {
       ok: false,
@@ -770,15 +778,11 @@ function executeSinglePlotBuyCore(
   player.cash -= purchasePrice;
   plot.ownerId = player.id;
   plot.purchasable = false;
+  plot.lastPurchasePrice = purchasePrice;
   player.ownedPlotCount = getPlayerOwnedPlotCount(state, player.id);
 
-  for (const neighbor of state.plots) {
-    if (neighbor.id === plot.id || neighbor.terrain === 'water') continue;
-    const d = Math.hypot(neighbor.gridX - plot.gridX, neighbor.gridY - plot.gridY);
-    if (d <= 2.5) {
-      neighbor.basePrice = Math.round(neighbor.basePrice * 1.03);
-    }
-  }
+  // Wartość sąsiedztwa wynika wyłącznie z realnej zabudowy (recalculateSpatialNetwork),
+  // bez trwałego pompowania basePrice pustym kupowaniem i sprzedawaniem działek (anti-flip).
   state.networkRevision = (state.networkRevision ?? 0) + 1;
   recalculateSpatialNetwork(state.plots);
   if (refreshRoads) {
@@ -823,15 +827,6 @@ export function estimateBatchPlotsPurchaseCost(
     plot.ownerId = player.id;
     plot.purchasable = false;
     ownedCount++;
-
-    for (const neighbor of simPlots) {
-      if (neighbor.id === plot.id || neighbor.terrain === 'water') continue;
-      const d = Math.hypot(neighbor.gridX - plot.gridX, neighbor.gridY - plot.gridY);
-      if (d <= 2.5) {
-        neighbor.basePrice = Math.round(neighbor.basePrice * 1.03);
-      }
-    }
-    recalculateSpatialNetwork(simPlots);
   }
 
   return { count: perPlotPrices.length, totalCost, perPlotPrices };
@@ -852,6 +847,14 @@ export function sellPlotForPlayer(
   plot: Plot
 ): { ok: boolean; error?: string } {
   const en = getCurrentLanguage() === 'en';
+  if (state.speed === 0) {
+    return {
+      ok: false,
+      error: en
+        ? 'Unpause the simulation to sell land plots.'
+        : 'Wznów symulację (wyłącz pauzę), aby sprzedać działkę.',
+    };
+  }
   if (plot.ownerId !== player.id) {
     return { ok: false, error: en ? 'You do not own this plot.' : 'Nie jesteś właścicielem tej działki.' };
   }
@@ -862,9 +865,18 @@ export function sellPlotForPlayer(
     };
   }
 
-  const saleValue = Math.round(plot.price * 0.92);
+  // Sprawiedliwy zwrot bez pętli arbitrażu: maks. 78% z minimum(aktualnej ceny zakupu przy (n-1) działkach, realnie zapłaconej kwoty)
+  const ownedBeforeSell = getPlayerOwnedPlotCount(state, player.id);
+  const equivBuyPrice = getPlotPurchasePrice(plot, Math.max(0, ownedBeforeSell - 1));
+  const paidCap =
+    typeof plot.lastPurchasePrice === 'number' && plot.lastPurchasePrice > 0
+      ? Math.min(equivBuyPrice, plot.lastPurchasePrice)
+      : Math.min(equivBuyPrice, Math.round(plot.price));
+  const saleValue = Math.max(0, Math.round(paidCap * 0.78));
+
   player.cash += saleValue;
   plot.ownerId = null;
+  plot.lastPurchasePrice = undefined;
   plot.hasRoad = false;
   plot.roadType = 'none';
   plot.tollRate = 'free';

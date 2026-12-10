@@ -1,12 +1,16 @@
 -- ============================================================================
--- Market Dominion v1.3 - Production Online, Auth, Anti-Cheat & Cleanup SQL
--- Run this script in Supabase SQL Editor (idempotent / safe to re-run).
+-- Market Dominion v1.4.1 - Production Online, Auth, Anti-Cheat, RLS & GDPR SQL
+-- Run this script in Supabase SQL Editor (100% IDEMPOTENT / SAFE TO RE-RUN —
+-- NEVER truncates leaderboard or wipes live player data!).
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- ----------------------------------------------------------------------------
--- 1. Text Moderation Helper (XSS, HTML tags, reserved names & profanity)
+-- 1. Text Moderation Helper (XSS, HTML, Cyrillic homoglyphs, repeat-collapse,
+--    reserved impersonation & PL/EN profanity WITHOUT false positives on
+--    legitimate Polish/English business names like "Koleje Bałtyckie",
+--    "Moje Banki", "Twoje Badania", "Sklep i Zdrowie", "Solar System S.A.")
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.is_clean_player_text(p_text TEXT)
 RETURNS BOOLEAN
@@ -16,12 +20,17 @@ AS $$
 DECLARE
   v_raw TEXT;
   v_norm TEXT;
+  v_collapsed TEXT;
   v_compact TEXT;
+  v_word TEXT;
+  v_glued TEXT;
 BEGIN
   IF p_text IS NULL THEN
     RETURN FALSE;
   END IF;
-  v_raw := BTRIM(p_text);
+
+  -- Strip zero-width / invisible formatting chars
+  v_raw := BTRIM(REGEXP_REPLACE(p_text, E'[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]', '', 'g'));
   IF CHAR_LENGTH(v_raw) < 2 OR CHAR_LENGTH(v_raw) > 48 THEN
     RETURN FALSE;
   END IF;
@@ -31,22 +40,54 @@ BEGIN
     RETURN FALSE;
   END IF;
 
-  -- Normalize Polish diacritics & basic leetspeak
+  -- Normalize Polish diacritics, Cyrillic homoglyphs & leetspeak
   v_norm := LOWER(v_raw);
-  v_norm := TRANSLATE(v_norm, 'ąćęłńóśźż01!34@5$7', 'acelnoszzoiieaasst');
-  v_compact := REGEXP_REPLACE(v_norm, '[^a-z0-9]+', '', 'g');
+  v_norm := TRANSLATE(
+    v_norm,
+    'ąćęłńóśźżавсеёнкіїјмортсухѕѵшщ01!|34@5$78+',
+    'acelnoszzabceehkiijmopcyxsvww0iil3aass7bt'
+  );
+  -- Second pass for remaining numeric leetspeak (0->o, 3->e, 7->t)
+  v_norm := TRANSLATE(v_norm, '037', 'oet');
+  -- Collapse consecutive duplicate letters (kurrrwa -> kurwa, niggerr -> niger, faggot -> fagot, asshole -> ashole)
+  v_collapsed := REGEXP_REPLACE(v_norm, '([a-z])\1+', '\1', 'g');
+  v_compact := REGEXP_REPLACE(v_collapsed, '[^a-z0-9]+', '', 'g');
 
-  -- Reserved / impersonation terms
-  IF v_compact ~ '(^(admin|administrator|moderator|support|pomoc|system|marketdominion|gamemaster)$|^(admin|mod)_)' THEN
+  -- Reserved impersonation names ONLY as exact compact handle, admin_/mod_ prefix, or game brand
+  -- (Allows legitimate companies like "Solar System S.A.", "Pomoc Drogowa", "Global Support")
+  IF v_compact ~ '^(admin|administrator|moderator|mod|suport|pomoc|system|marketdominion|oficial|gamemaster|staf|devteam)$'
+     OR v_collapsed ~ '(^|\s)(admin|administrator|moderator|mod|gamemaster)($|[^a-z0-9])'
+     OR v_collapsed ~ 'market\s*dominion' THEN
     RETURN FALSE;
   END IF;
 
-  -- Core PL / EN profanity & hate roots
-  IF v_norm ~* '(^|[^a-z])(kurw|chuj|huj|pierdol|jeba|jebac|pizd|skurw|dziwk|suka|cipa|pedal|ciota|fuck|shit|bitch|cunt|nigger|nigga|faggot|whore|slut|hitler|nazi)' THEN
-    RETURN FALSE;
-  END IF;
-  IF v_compact ~* '(kurwa|chuj|pierdol|skurwysyn|jeba|pizda|fuck|bitch|nigger|nigga|faggot|hitler|nazi)' THEN
-    RETURN FALSE;
+  -- Check each whitespace-separated word after removing internal obfuscation dots/dashes (sh.it / je.bac)
+  -- WITHOUT gluing separate legitimate words across spaces (fixes "Koleje Bałtyckie", "Moje Banki", "Sklep i Zdrowie")
+  FOREACH v_word IN ARRAY REGEXP_SPLIT_TO_ARRAY(v_collapsed, '\s+') LOOP
+    v_glued := REGEXP_REPLACE(v_word, '[^a-z0-9]+', '', 'g');
+    IF v_glued = '' OR v_glued IN (
+      'scunthorpe', 'therapist', 'clas', 'clasic', 'pas', 'bas', 'aset', 'asets',
+      'glas', 'gras', 'mas', 'asistant', 'asesment', 'pedals', 'pedalboard', 'merkur', 'merkurwest'
+    ) THEN
+      CONTINUE;
+    END IF;
+
+    -- Exact blocked words (normalized with repeat-collapse so nigger->niger, faggot->fagot, asshole->ashole, bullshit->bulshit)
+    IF v_glued ~ '^(chuj|huj|chuja|chuje|chujek|chujnia|chujowy|hujowy|cipa|cipy|cipka|pizda|pizdy|pizdzie|pizde|kutas|kutasy|kutasa|jebak|jebac|jebe|jebany|jebana|jebane|zjeb|zjebany|wyjeb|wyjebane|przejebane|najebany|pojeb|pojebany|kurwa|kurva|kurwy|kurwe|kurwo|kurwiszcze|kurwisko|skurwiel|skurwysyn|skurwysynu|pierdol|pierdole|pierdolic|pierdolony|pierdolona|wpierdol|odpierdol|zapierdol|spierdalaj|wypierdalaj|dziwka|dziwki|dziwko|szmata|szmato|suka|suko|pedal|pedale|pedaly|ciota|cioto|cwel|cwele|debil|idiota|fuck|fucker|fucking|fack|fvck|fuk|phuck|motherfucker|shit|bulshit|bitch|bitches|cunt|cunts|ashole|dickhead|cocksucker|whore|slut|bastard|niger|nigers|niga|fagot|fag|retard|retarded|kike|spic|nazi|hitler|swastika)$' THEN
+      RETURN FALSE;
+    END IF;
+
+    -- Unambiguous strong stems checked ONLY within a single word token
+    IF v_glued ~ '(kurw|kurv|skurw|pierdol|spierdal|wypierdal|chuj|pizd|kutas|motherfuck|cocksuck|fuck|fack|fvck|niger|niga|fagot|ashole|bulshit|hitler)' THEN
+      RETURN FALSE;
+    END IF;
+  END LOOP;
+
+  -- Catch intentional single-character spaced evasion like "k u r w a", "f u c k", "n i g g e r"
+  IF v_collapsed ~ '(^|\s)([a-z0-9]\s+){2,}[a-z0-9](\s|$)' THEN
+    IF v_compact ~ '(kurw|kurv|chuj|pizd|kutas|pierdol|jebac|fuck|shit|bitch|cunt|niger|niga|fagot|ashole|bulshit|hitler)' THEN
+      RETURN FALSE;
+    END IF;
   END IF;
 
   RETURN TRUE;
@@ -69,14 +110,14 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   pvp_matches INTEGER NOT NULL DEFAULT 0 CHECK (pvp_matches >= 0),
   pvp_wins INTEGER NOT NULL DEFAULT 0 CHECK (pvp_wins >= 0),
   is_pro BOOLEAN NOT NULL DEFAULT FALSE,
-  unlocked_items JSONB NOT NULL DEFAULT '["hq_classic","theme_fintech","frame_none"]'::jsonb,
+  unlocked_items JSONB NOT NULL DEFAULT '["hq_classic","theme_fintech","frame_slate","title_startup"]'::jsonb,
   profile_state JSONB NOT NULL DEFAULT '{}'::jsonb,
   last_identity_change_at TIMESTAMPTZ,
+  last_reward_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Upgrade existing profiles table safely if some columns were added later
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS company_name TEXT NOT NULL DEFAULT 'Dominion Capital S.A.';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS avatar TEXT NOT NULL DEFAULT '👔';
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS xp INTEGER NOT NULL DEFAULT 0;
@@ -87,9 +128,10 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS prestige_level INTEGER NOT 
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS pvp_matches INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS pvp_wins INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_pro BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS unlocked_items JSONB NOT NULL DEFAULT '["hq_classic","theme_fintech","frame_none"]'::jsonb;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS unlocked_items JSONB NOT NULL DEFAULT '["hq_classic","theme_fintech","frame_slate","title_startup"]'::jsonb;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS profile_state JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS last_identity_change_at TIMESTAMPTZ;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS last_reward_at TIMESTAMPTZ;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
@@ -103,8 +145,6 @@ CREATE POLICY "profiles_select_own"
   TO authenticated
   USING (auth.uid() = id);
 
--- Block direct REST inserts/updates/deletes on profiles from client roles:
--- all progression, currency, identity & shop writes MUST pass through verified RPCs.
 DROP POLICY IF EXISTS "profiles_no_direct_insert" ON public.profiles;
 DROP POLICY IF EXISTS "profiles_no_direct_update" ON public.profiles;
 DROP POLICY IF EXISTS "profiles_no_direct_delete" ON public.profiles;
@@ -132,6 +172,116 @@ BEGIN
 END;
 $$;
 
+-- Helper: Sanitize client-submitted profile_state (strict key whitelist + cosmetic ownership check)
+CREATE OR REPLACE FUNCTION public.sanitize_profile_state(
+  p_input JSONB,
+  p_unlocked_items JSONB,
+  p_existing_state JSONB DEFAULT '{}'::jsonb
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+  v_src JSONB := CASE WHEN p_input IS NOT NULL AND jsonb_typeof(p_input) = 'object' THEN p_input ELSE '{}'::jsonb END;
+  v_old JSONB := CASE WHEN p_existing_state IS NOT NULL AND jsonb_typeof(p_existing_state) = 'object' THEN p_existing_state ELSE '{}'::jsonb END;
+  v_unlocked JSONB := COALESCE(p_unlocked_items, '[]'::jsonb);
+  v_out JSONB := '{}'::jsonb;
+  v_theme TEXT;
+  v_hq TEXT;
+  v_hq_unlock TEXT;
+  v_frame TEXT;
+  v_title TEXT;
+  v_matches_won INTEGER;
+BEGIN
+  -- Always preserve server-controlled claimedPassLevels from existing state (modified only via claim_battle_pass_reward RPC)
+  IF v_old ? 'claimedPassLevels' THEN
+    v_out := v_out || jsonb_build_object('claimedPassLevels', v_old->'claimedPassLevels');
+  END IF;
+
+  -- Validate uiThemeId against owned unlocks
+  v_theme := COALESCE(v_src->>'uiThemeId', v_old->>'uiThemeId', 'theme_fintech');
+  IF v_theme = 'theme_fintech' OR v_unlocked ? v_theme THEN
+    v_out := v_out || jsonb_build_object('uiThemeId', v_theme);
+  ELSE
+    v_out := v_out || jsonb_build_object('uiThemeId', COALESCE(v_old->>'uiThemeId', 'theme_fintech'));
+  END IF;
+
+  -- Validate hqVariant against owned unlocks
+  v_hq := COALESCE(v_src->>'hqVariant', v_old->>'hqVariant', 'classic');
+  v_hq_unlock := CASE v_hq
+    WHEN 'golden' THEN 'hq_golden'
+    WHEN 'eco_dome' THEN 'hq_eco_dome'
+    WHEN 'cyber_citadel' THEN 'hq_cyber_citadel'
+    WHEN 'monolith_obsidian' THEN 'hq_monolith'
+    WHEN 'platinum_spire' THEN 'hq_platinum'
+    ELSE 'hq_classic'
+  END;
+  IF v_hq = 'classic' OR v_unlocked ? v_hq_unlock THEN
+    v_out := v_out || jsonb_build_object('hqVariant', v_hq);
+  ELSE
+    v_out := v_out || jsonb_build_object('hqVariant', COALESCE(v_old->>'hqVariant', 'classic'));
+  END IF;
+
+  -- Validate frameId against owned unlocks
+  v_frame := COALESCE(v_src->>'frameId', v_old->>'frameId', 'frame_slate');
+  IF v_frame IN ('frame_slate', 'frame_none') OR v_unlocked ? v_frame THEN
+    v_out := v_out || jsonb_build_object('frameId', v_frame);
+  ELSE
+    v_out := v_out || jsonb_build_object('frameId', COALESCE(v_old->>'frameId', 'frame_slate'));
+  END IF;
+
+  -- Validate titleId against owned unlocks
+  v_title := COALESCE(v_src->>'titleId', v_old->>'titleId', 'title_startup');
+  IF v_title = 'title_startup' OR v_unlocked ? v_title THEN
+    v_out := v_out || jsonb_build_object('titleId', v_title);
+  ELSE
+    v_out := v_out || jsonb_build_object('titleId', COALESCE(v_old->>'titleId', 'title_startup'));
+  END IF;
+
+  -- Safe UI/meta fields (explicitly EXCLUDES unlockedCosmetics, coins_m, mCoins, isPro, xp, level!)
+  IF v_src ? 'pinnedBadgeIds' AND jsonb_typeof(v_src->'pinnedBadgeIds') = 'array' THEN
+    v_out := v_out || jsonb_build_object('pinnedBadgeIds', v_src->'pinnedBadgeIds');
+  ELSIF v_old ? 'pinnedBadgeIds' THEN
+    v_out := v_out || jsonb_build_object('pinnedBadgeIds', v_old->'pinnedBadgeIds');
+  END IF;
+
+  IF v_src ? 'unlockedAchievements' AND jsonb_typeof(v_src->'unlockedAchievements') = 'array' THEN
+    v_out := v_out || jsonb_build_object('unlockedAchievements', v_src->'unlockedAchievements');
+  ELSIF v_old ? 'unlockedAchievements' THEN
+    v_out := v_out || jsonb_build_object('unlockedAchievements', v_old->'unlockedAchievements');
+  END IF;
+
+  IF v_src ? 'questState' AND jsonb_typeof(v_src->'questState') = 'object' THEN
+    v_out := v_out || jsonb_build_object('questState', v_src->'questState');
+  ELSIF v_old ? 'questState' THEN
+    v_out := v_out || jsonb_build_object('questState', v_old->'questState');
+  END IF;
+
+  IF v_src ? 'records' AND jsonb_typeof(v_src->'records') = 'object' THEN
+    -- Ensure matchesWon is always a safe non-negative integer
+    v_matches_won := CASE
+      WHEN (v_src->'records'->>'matchesWon') ~ '^[0-9]{1,6}$' THEN (v_src->'records'->>'matchesWon')::INTEGER
+      ELSE 0
+    END;
+    v_out := v_out || jsonb_build_object(
+      'records',
+      (v_src->'records') || jsonb_build_object('matchesWon', v_matches_won)
+    );
+  ELSIF v_old ? 'records' THEN
+    v_out := v_out || jsonb_build_object('records', v_old->'records');
+  END IF;
+
+  IF v_src ? 'matchHistory' AND jsonb_typeof(v_src->'matchHistory') = 'array' THEN
+    v_out := v_out || jsonb_build_object('matchHistory', v_src->'matchHistory');
+  ELSIF v_old ? 'matchHistory' THEN
+    v_out := v_out || jsonb_build_object('matchHistory', v_old->'matchHistory');
+  END IF;
+
+  RETURN v_out;
+END;
+$$;
+
 -- Trigger on auth.users creation: provision clean profile row automatically
 CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
 RETURNS TRIGGER
@@ -147,7 +297,7 @@ DECLARE
 BEGIN
   v_raw_nick := COALESCE(NULLIF(BTRIM(NEW.raw_user_meta_data->>'nickname'), ''), 'CEO_' || SUBSTRING(NEW.id::text, 1, 6));
   v_raw_company := COALESCE(NULLIF(BTRIM(NEW.raw_user_meta_data->>'company_name'), ''), 'Dominion Capital S.A.');
-  v_avatar := COALESCE(NULLIF(BTRIM(NEW.raw_user_meta_data->>'avatar'), ''), '👔');
+  v_avatar := LEFT(COALESCE(NULLIF(BTRIM(NEW.raw_user_meta_data->>'avatar'), ''), '👔'), 8);
 
   IF NOT public.is_clean_player_text(v_raw_nick) THEN
     v_raw_nick := 'CEO_' || SUBSTRING(NEW.id::text, 1, 6);
@@ -176,7 +326,7 @@ CREATE TRIGGER on_auth_user_created
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_auth_user();
 
 -- ----------------------------------------------------------------------------
--- 3. Shop Catalog Server Authority Table & RPC (Anti-Cheat Currency Deduction)
+-- 3. Shop Catalog & Season 1 Battle Pass Server Authority Tables
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.shop_catalog_prices (
   item_id TEXT PRIMARY KEY,
@@ -215,6 +365,51 @@ ALTER TABLE public.shop_catalog_prices ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "shop_catalog_read_all" ON public.shop_catalog_prices;
 CREATE POLICY "shop_catalog_read_all" ON public.shop_catalog_prices FOR SELECT TO anon, authenticated USING (TRUE);
 
+CREATE TABLE IF NOT EXISTS public.battle_pass_rewards (
+  level INTEGER PRIMARY KEY CHECK (level BETWEEN 1 AND 30),
+  m_coins_bonus INTEGER NOT NULL DEFAULT 0 CHECK (m_coins_bonus >= 0),
+  unlocks JSONB NOT NULL DEFAULT '[]'::jsonb
+);
+
+INSERT INTO public.battle_pass_rewards (level, m_coins_bonus, unlocks) VALUES
+  (1, 60, '[]'::jsonb),
+  (2, 70, '[]'::jsonb),
+  (3, 80, '[]'::jsonb),
+  (4, 25, '["frame_emerald"]'::jsonb),
+  (5, 0, '["mon_fountain"]'::jsonb),
+  (6, 90, '[]'::jsonb),
+  (7, 100, '[]'::jsonb),
+  (8, 40, '["title_high_stakes"]'::jsonb),
+  (9, 105, '[]'::jsonb),
+  (10, 50, '["mon_obelisk"]'::jsonb),
+  (11, 110, '[]'::jsonb),
+  (12, 0, '["hq_golden"]'::jsonb),
+  (13, 120, '[]'::jsonb),
+  (14, 0, '["hq_monolith"]'::jsonb),
+  (15, 50, '["theme_emerald"]'::jsonb),
+  (16, 125, '[]'::jsonb),
+  (17, 0, '["frame_neon_pulse"]'::jsonb),
+  (18, 60, '["title_bp_tycoon"]'::jsonb),
+  (19, 130, '[]'::jsonb),
+  (20, 90, '["mon_helipad"]'::jsonb),
+  (21, 140, '[]'::jsonb),
+  (22, 0, '["theme_crimson"]'::jsonb),
+  (23, 150, '[]'::jsonb),
+  (24, 0, '["hq_cyber_citadel"]'::jsonb),
+  (25, 75, '["theme_gold"]'::jsonb),
+  (26, 0, '["frame_golden_aura"]'::jsonb),
+  (27, 175, '[]'::jsonb),
+  (28, 0, '["hq_platinum"]'::jsonb),
+  (29, 210, '[]'::jsonb),
+  (30, 300, '["bp_s1_dominion_spire"]'::jsonb)
+ON CONFLICT (level) DO UPDATE SET
+  m_coins_bonus = EXCLUDED.m_coins_bonus,
+  unlocks = EXCLUDED.unlocks;
+
+ALTER TABLE public.battle_pass_rewards ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "battle_pass_rewards_read_all" ON public.battle_pass_rewards;
+CREATE POLICY "battle_pass_rewards_read_all" ON public.battle_pass_rewards FOR SELECT TO anon, authenticated USING (TRUE);
+
 -- ----------------------------------------------------------------------------
 -- 4. Replay Protection Ledger for Match Rewards
 -- ----------------------------------------------------------------------------
@@ -227,11 +422,12 @@ CREATE TABLE IF NOT EXISTS public.claimed_match_rewards (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (user_id, match_id)
 );
+CREATE INDEX IF NOT EXISTS claimed_match_rewards_user_created_idx ON public.claimed_match_rewards (user_id, created_at DESC);
 ALTER TABLE public.claimed_match_rewards ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.claimed_match_rewards FROM anon, authenticated;
 
 -- ----------------------------------------------------------------------------
--- 5. SECURITY DEFINER RPCs for Profiles, Identity, Rewards, Shop & GDPR Delete
+-- 5. SECURITY DEFINER RPCs for Profiles, Rewards, Shop, Battle Pass, Prestige & GDPR
 -- ----------------------------------------------------------------------------
 
 -- 5A. Update nickname & company name (cooldown 5 minutes + uniqueness + profanity filter)
@@ -287,7 +483,7 @@ BEGIN
   UPDATE public.profiles
   SET nickname = v_nick,
       company_name = v_comp,
-      avatar = COALESCE(NULLIF(BTRIM(p_avatar), ''), avatar),
+      avatar = LEFT(COALESCE(NULLIF(BTRIM(p_avatar), ''), avatar), 8),
       last_identity_change_at = CASE WHEN v_changing_names THEN NOW() ELSE last_identity_change_at END,
       updated_at = NOW()
   WHERE id = v_uid
@@ -297,7 +493,7 @@ BEGIN
 END;
 $$;
 
--- 5B. Record Match Rewards (Anti-Cheat: replay protection, duration check & server caps)
+-- 5B. Record Match Rewards (Anti-Cheat: replay protection, 2-min cooldown, duration check & server caps)
 CREATE OR REPLACE FUNCTION public.record_match_reward(
   p_match_id TEXT,
   p_victory BOOLEAN,
@@ -324,6 +520,7 @@ DECLARE
   v_bp INTEGER;
   v_new_xp INTEGER;
   v_new_lvl INTEGER;
+  v_clean_state JSONB;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'AUTH_REQUIRED';
@@ -331,11 +528,21 @@ BEGIN
   IF p_match_id IS NULL OR CHAR_LENGTH(BTRIM(p_match_id)) < 3 THEN
     RAISE EXCEPTION 'INVALID_MATCH_ID';
   END IF;
-  IF COALESCE(p_duration_seconds, 0) < 25 THEN
+  IF COALESCE(p_duration_seconds, 0) < 30 THEN
     RAISE EXCEPTION 'MATCH_TOO_SHORT';
   END IF;
 
-  -- Server-side hard reward caps per match (stops forged high-reward payloads)
+  SELECT * INTO v_prof FROM public.profiles WHERE id = v_uid FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PROFILE_NOT_FOUND';
+  END IF;
+
+  -- Cooldown 2 minuty między odbiorami nagród za mecze (blokuje farmienie w pętli F12)
+  IF v_prof.last_reward_at IS NOT NULL AND v_prof.last_reward_at > NOW() - INTERVAL '2 minutes' THEN
+    RAISE EXCEPTION 'REWARD_COOLDOWN';
+  END IF;
+
+  -- Server-side hard reward caps per match
   v_coins := LEAST(450, GREATEST(0, COALESCE(p_earned_coins, 0)));
   v_xp := LEAST(3000, GREATEST(0, COALESCE(p_earned_xp, 0)));
   v_bp := LEAST(1800, GREATEST(0, COALESCE(p_earned_bp_xp, 0)));
@@ -344,13 +551,12 @@ BEGIN
   INSERT INTO public.claimed_match_rewards (user_id, match_id, earned_coins, earned_xp)
   VALUES (v_uid, BTRIM(p_match_id), v_coins, v_xp);
 
-  SELECT * INTO v_prof FROM public.profiles WHERE id = v_uid FOR UPDATE;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'PROFILE_NOT_FOUND';
-  END IF;
-
   v_new_xp := v_prof.xp + v_xp;
   v_new_lvl := public.compute_account_level(v_new_xp);
+  v_clean_state := CASE
+    WHEN p_extra_state IS NOT NULL THEN public.sanitize_profile_state(p_extra_state, v_prof.unlocked_items, v_prof.profile_state)
+    ELSE v_prof.profile_state
+  END;
 
   UPDATE public.profiles
   SET coins_m = coins_m + v_coins,
@@ -359,7 +565,8 @@ BEGIN
       battle_pass_xp = battle_pass_xp + v_bp,
       pvp_matches = pvp_matches + CASE WHEN p_is_pvp THEN 1 ELSE 0 END,
       pvp_wins = pvp_wins + CASE WHEN p_is_pvp AND p_victory THEN 1 ELSE 0 END,
-      profile_state = COALESCE(p_extra_state, profile_state),
+      profile_state = v_clean_state,
+      last_reward_at = NOW(),
       updated_at = NOW()
   WHERE id = v_uid
   RETURNING * INTO v_prof;
@@ -368,7 +575,7 @@ BEGIN
 END;
 $$;
 
--- 5C. Purchase Shop Item (Server validates catalog price and balance atomically)
+-- 5C. Purchase Shop Item (Server validates catalog price, Pro status and balance atomically)
 CREATE OR REPLACE FUNCTION public.purchase_shop_item(p_item_id TEXT)
 RETURNS public.profiles
 LANGUAGE plpgsql
@@ -426,8 +633,105 @@ BEGIN
 END;
 $$;
 
--- 5D. Save safe cosmetic selections / quest progress without touching protected columns
+-- 5D. Save safe cosmetic selections ONLY (whitelisted & verified against unlocked_items — blocks 0-M unlock exploit!)
 CREATE OR REPLACE FUNCTION public.save_cosmetic_preferences(p_profile_state JSONB)
+RETURNS public.profiles
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_prof public.profiles;
+  v_clean JSONB;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'AUTH_REQUIRED';
+  END IF;
+  IF p_profile_state IS NOT NULL AND OCTET_LENGTH(p_profile_state::text) > 32768 THEN
+    RAISE EXCEPTION 'PROFILE_STATE_TOO_LARGE';
+  END IF;
+
+  SELECT * INTO v_prof FROM public.profiles WHERE id = v_uid FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PROFILE_NOT_FOUND';
+  END IF;
+
+  v_clean := public.sanitize_profile_state(p_profile_state, v_prof.unlocked_items, v_prof.profile_state);
+
+  UPDATE public.profiles
+  SET profile_state = v_clean,
+      updated_at = NOW()
+  WHERE id = v_uid
+  RETURNING * INTO v_prof;
+
+  RETURN v_prof;
+END;
+$$;
+
+-- 5E. Claim Season 1 Battle Pass Reward (Cloud-persistent, atomic & server-verified!)
+CREATE OR REPLACE FUNCTION public.claim_battle_pass_reward(p_level INTEGER)
+RETURNS public.profiles
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_prof public.profiles;
+  v_tier public.battle_pass_rewards;
+  v_claimed JSONB;
+  v_merged_unlocks JSONB;
+  v_next_state JSONB;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'AUTH_REQUIRED';
+  END IF;
+
+  SELECT * INTO v_tier FROM public.battle_pass_rewards WHERE level = p_level;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'INVALID_PASS_LEVEL';
+  END IF;
+
+  SELECT * INTO v_prof FROM public.profiles WHERE id = v_uid FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PROFILE_NOT_FOUND';
+  END IF;
+
+  IF FLOOR(v_prof.battle_pass_xp / 250.0)::INTEGER < p_level THEN
+    RAISE EXCEPTION 'PASS_LEVEL_NOT_REACHED';
+  END IF;
+
+  v_claimed := COALESCE(v_prof.profile_state->'claimedPassLevels', '[]'::jsonb);
+  IF v_claimed @> to_jsonb(p_level) THEN
+    RAISE EXCEPTION 'ALREADY_CLAIMED';
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(DISTINCT elem), '[]'::jsonb)
+  INTO v_merged_unlocks
+  FROM (
+    SELECT jsonb_array_elements(v_prof.unlocked_items) AS elem
+    UNION
+    SELECT jsonb_array_elements(v_tier.unlocks) AS elem
+  ) s;
+
+  v_next_state := COALESCE(v_prof.profile_state, '{}'::jsonb) ||
+    jsonb_build_object('claimedPassLevels', v_claimed || to_jsonb(p_level));
+
+  UPDATE public.profiles
+  SET coins_m = coins_m + v_tier.m_coins_bonus,
+      unlocked_items = v_merged_unlocks,
+      profile_state = v_next_state,
+      updated_at = NOW()
+  WHERE id = v_uid
+  RETURNING * INTO v_prof;
+
+  RETURN v_prof;
+END;
+$$;
+
+-- 5F. Activate Prestige (Server-authoritative level 100 reset + +250 M)
+CREATE OR REPLACE FUNCTION public.activate_prestige()
 RETURNS public.profiles
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -441,8 +745,20 @@ BEGIN
     RAISE EXCEPTION 'AUTH_REQUIRED';
   END IF;
 
+  SELECT * INTO v_prof FROM public.profiles WHERE id = v_uid FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PROFILE_NOT_FOUND';
+  END IF;
+
+  IF v_prof.level < 100 THEN
+    RAISE EXCEPTION 'PRESTIGE_LEVEL_REQUIRED';
+  END IF;
+
   UPDATE public.profiles
-  SET profile_state = COALESCE(p_profile_state, '{}'::jsonb),
+  SET xp = 0,
+      level = 1,
+      prestige_level = prestige_level + 1,
+      coins_m = coins_m + 250,
       updated_at = NOW()
   WHERE id = v_uid
   RETURNING * INTO v_prof;
@@ -451,7 +767,7 @@ BEGIN
 END;
 $$;
 
--- 5E. Delete Account (GDPR hard delete)
+-- 5G. Delete Account (GDPR hard delete + full anonymization of reports PII)
 CREATE OR REPLACE FUNCTION public.delete_my_account()
 RETURNS VOID
 LANGUAGE plpgsql
@@ -467,7 +783,11 @@ BEGIN
 
   DELETE FROM public.leaderboard WHERE user_id = v_uid;
   DELETE FROM public.claimed_match_rewards WHERE user_id = v_uid;
-  UPDATE public.reports SET reporter_user_id = NULL WHERE reporter_user_id = v_uid;
+  UPDATE public.reports
+  SET reporter_user_id = NULL,
+      reporter_name = 'Deleted User',
+      metadata = '{}'::jsonb
+  WHERE reporter_user_id = v_uid;
   DELETE FROM public.profiles WHERE id = v_uid;
   DELETE FROM auth.users WHERE id = v_uid;
 END;
@@ -477,9 +797,11 @@ GRANT EXECUTE ON FUNCTION public.update_player_identity(TEXT, TEXT, TEXT) TO aut
 GRANT EXECUTE ON FUNCTION public.record_match_reward(TEXT, BOOLEAN, NUMERIC, INTEGER, INTEGER, TEXT, BOOLEAN, INTEGER, INTEGER, INTEGER, JSONB) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.purchase_shop_item(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.save_cosmetic_preferences(JSONB) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.claim_battle_pass_reward(INTEGER) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.activate_prestige() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_my_account() TO authenticated;
 
--- Safe public read-only ranking projection (never exposes private profile data)
+-- Safe public read-only ranking projection (regex-guarded cast prevents JSONB Global DoS!)
 CREATE OR REPLACE VIEW public.public_profile_rankings AS
 SELECT
   id,
@@ -490,7 +812,11 @@ SELECT
   coins_m,
   pvp_matches,
   pvp_wins,
-  COALESCE((profile_state->'records'->>'matchesWon')::INTEGER, 0) AS matches_won
+  CASE
+    WHEN (profile_state->'records'->>'matchesWon') ~ '^[0-9]{1,6}$'
+    THEN (profile_state->'records'->>'matchesWon')::INTEGER
+    ELSE 0
+  END AS matches_won
 FROM public.profiles
 ORDER BY coins_m DESC, level DESC
 LIMIT 100;
@@ -498,7 +824,8 @@ LIMIT 100;
 GRANT SELECT ON public.public_profile_rankings TO anon, authenticated;
 
 -- ----------------------------------------------------------------------------
--- 6. Leaderboard Cleanup, Hardening & Authenticated Submission RPC
+-- 6. Leaderboard Hardening & Rate-Limited Authenticated Submission RPC
+--    (IDEMPOTENT: NO TRUNCATE TABLE — preserves existing production scores!)
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.leaderboard (
   id BIGSERIAL PRIMARY KEY,
@@ -519,12 +846,9 @@ ALTER TABLE public.leaderboard ADD COLUMN IF NOT EXISTS scenario_id TEXT NOT NUL
 ALTER TABLE public.leaderboard ADD COLUMN IF NOT EXISTS date_label TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.leaderboard ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
--- HARD RESET: Remove all mock / unverified / legacy entries before production launch!
-TRUNCATE TABLE public.leaderboard RESTART IDENTITY;
-
 CREATE INDEX IF NOT EXISTS leaderboard_score_desc_idx ON public.leaderboard (score DESC);
 CREATE INDEX IF NOT EXISTS leaderboard_net_worth_desc_idx ON public.leaderboard (net_worth DESC);
-CREATE INDEX IF NOT EXISTS leaderboard_user_id_idx ON public.leaderboard (user_id);
+CREATE INDEX IF NOT EXISTS leaderboard_user_id_idx ON public.leaderboard (user_id, created_at DESC);
 
 ALTER TABLE public.leaderboard ENABLE ROW LEVEL SECURITY;
 
@@ -534,7 +858,6 @@ CREATE POLICY "leaderboard_read_all"
   TO anon, authenticated
   USING (TRUE);
 
--- Block direct REST inserts so guests / tampered clients cannot forge arbitrary scores
 DROP POLICY IF EXISTS "leaderboard_insert_all" ON public.leaderboard;
 DROP POLICY IF EXISTS "leaderboard_insert_auth" ON public.leaderboard;
 REVOKE INSERT, UPDATE, DELETE ON public.leaderboard FROM anon, authenticated;
@@ -558,6 +881,7 @@ DECLARE
   v_uid UUID := auth.uid();
   v_prof public.profiles;
   v_comp TEXT := BTRIM(COALESCE(p_company_name, ''));
+  v_strat TEXT := LEFT(BTRIM(COALESCE(p_strategy, 'Konglomerat')), 48);
   v_row public.leaderboard;
 BEGIN
   IF v_uid IS NULL THEN
@@ -569,18 +893,29 @@ BEGIN
     RAISE EXCEPTION 'PROFILE_NOT_FOUND';
   END IF;
 
+  -- Rate limit: 1 leaderboard submission per 2 minutes per user
+  IF EXISTS (
+    SELECT 1 FROM public.leaderboard
+    WHERE user_id = v_uid AND created_at > NOW() - INTERVAL '2 minutes'
+  ) THEN
+    RAISE EXCEPTION 'LEADERBOARD_COOLDOWN';
+  END IF;
+
   IF v_comp = '' THEN
     v_comp := v_prof.company_name;
   END IF;
   IF NOT public.is_clean_player_text(v_comp) THEN
     RAISE EXCEPTION 'PROFANITY_OR_RESERVED';
   END IF;
+  IF v_strat <> '' AND NOT public.is_clean_player_text(v_strat) THEN
+    v_strat := 'Konglomerat';
+  END IF;
 
   -- Plausibility bounds against blatant client-side score tampering
   IF COALESCE(p_score, 0) < 0 OR COALESCE(p_score, 0) > 10000000 THEN
     RAISE EXCEPTION 'SCORE_OUT_OF_RANGE';
   END IF;
-  IF COALESCE(p_net_worth, 0) < -1000000000 OR COALESCE(p_net_worth, 0) > 1000000000000 THEN
+  IF COALESCE(p_net_worth, 0) < -1000000000 OR COALESCE(p_net_worth, 0) > 500000000000 THEN
     RAISE EXCEPTION 'NET_WORTH_OUT_OF_RANGE';
   END IF;
 
@@ -592,7 +927,7 @@ BEGIN
     v_prof.nickname,
     v_comp,
     ROUND(p_net_worth),
-    LEFT(COALESCE(p_strategy, 'Konglomerat'), 64),
+    v_strat,
     p_score,
     LEFT(COALESCE(p_mode, 'endless'), 24),
     LEFT(COALESCE(p_scenario_id, 'sandbox'), 32),
@@ -607,7 +942,7 @@ $$;
 GRANT EXECUTE ON FUNCTION public.submit_leaderboard_score(TEXT, NUMERIC, TEXT, INTEGER, TEXT, TEXT, TEXT) TO authenticated;
 
 -- ----------------------------------------------------------------------------
--- 7. Public Lobbies Hardening & Automatic Stale Ghost Room Cleanup (> 2 min)
+-- 7. Public Lobbies Hardening (Owner-Authenticated RPCs + Server NOW() updated_at)
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.public_lobbies (
   room_code TEXT PRIMARY KEY,
@@ -623,15 +958,18 @@ CREATE TABLE IF NOT EXISTS public.public_lobbies (
   reward_multiplier NUMERIC NOT NULL DEFAULT 1.0,
   has_password BOOLEAN NOT NULL DEFAULT FALSE,
   game_started BOOLEAN NOT NULL DEFAULT FALSE,
-  transport TEXT NOT NULL DEFAULT 'supabase',
+  transport TEXT NOT NULL DEFAULT 'peerjs',
+  host_secret_hash TEXT,
   updated_at BIGINT NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT
 );
 
 ALTER TABLE public.public_lobbies ADD COLUMN IF NOT EXISTS has_password BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE public.public_lobbies ADD COLUMN IF NOT EXISTS game_started BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE public.public_lobbies ADD COLUMN IF NOT EXISTS transport TEXT NOT NULL DEFAULT 'supabase';
+ALTER TABLE public.public_lobbies ADD COLUMN IF NOT EXISTS transport TEXT NOT NULL DEFAULT 'peerjs';
+ALTER TABLE public.public_lobbies ADD COLUMN IF NOT EXISTS host_secret_hash TEXT;
 
--- Purge any ghost rooms older than 2 minutes (120,000 ms) immediately
+CREATE INDEX IF NOT EXISTS public_lobbies_updated_at_idx ON public.public_lobbies (updated_at DESC);
+
 DELETE FROM public.public_lobbies
 WHERE updated_at < ((EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT - 120000);
 
@@ -643,33 +981,129 @@ CREATE POLICY "public_lobbies_read_active"
   TO anon, authenticated
   USING (updated_at >= ((EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT - 120000));
 
+-- Zamknij otwarte INSERT / UPDATE / DELETE dla anon/authenticated (tylko zweryfikowane RPC z host_secret_hash!)
 DROP POLICY IF EXISTS "public_lobbies_upsert_valid" ON public.public_lobbies;
-CREATE POLICY "public_lobbies_upsert_valid"
-  ON public.public_lobbies FOR INSERT
-  TO anon, authenticated
-  WITH CHECK (
-    CHAR_LENGTH(BTRIM(room_code)) BETWEEN 3 AND 16
-    AND public.is_clean_player_text(room_name)
-    AND public.is_clean_player_text(host_name)
-    AND max_players BETWEEN 2 AND 8
-  );
-
 DROP POLICY IF EXISTS "public_lobbies_update_valid" ON public.public_lobbies;
-CREATE POLICY "public_lobbies_update_valid"
-  ON public.public_lobbies FOR UPDATE
-  TO anon, authenticated
-  USING (TRUE)
-  WITH CHECK (
-    public.is_clean_player_text(room_name)
-    AND public.is_clean_player_text(host_name)
-    AND max_players BETWEEN 2 AND 8
-  );
-
 DROP POLICY IF EXISTS "public_lobbies_delete_any" ON public.public_lobbies;
-CREATE POLICY "public_lobbies_delete_any"
-  ON public.public_lobbies FOR DELETE
-  TO anon, authenticated
-  USING (TRUE);
+REVOKE INSERT, UPDATE, DELETE ON public.public_lobbies FROM anon, authenticated;
+GRANT SELECT ON public.public_lobbies TO anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.upsert_public_lobby(
+  p_room_code TEXT,
+  p_host_secret_hash TEXT,
+  p_room_name TEXT,
+  p_host_name TEXT,
+  p_host_division TEXT DEFAULT 'startup',
+  p_host_prestige INTEGER DEFAULT 0,
+  p_scenario_id TEXT DEFAULT 'sandbox',
+  p_difficulty_preset TEXT DEFAULT 'standard',
+  p_map_size INTEGER DEFAULT 24,
+  p_player_count INTEGER DEFAULT 1,
+  p_max_players INTEGER DEFAULT 8,
+  p_reward_multiplier NUMERIC DEFAULT 1.0,
+  p_has_password BOOLEAN DEFAULT FALSE,
+  p_game_started BOOLEAN DEFAULT FALSE,
+  p_transport TEXT DEFAULT 'peerjs'
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_code TEXT := UPPER(BTRIM(COALESCE(p_room_code, '')));
+  v_secret TEXT := BTRIM(COALESCE(p_host_secret_hash, ''));
+  v_now_ms BIGINT := (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT;
+  v_existing RECORD;
+BEGIN
+  IF CHAR_LENGTH(v_code) < 3 OR CHAR_LENGTH(v_code) > 16 THEN
+    RAISE EXCEPTION 'INVALID_ROOM_CODE';
+  END IF;
+  IF CHAR_LENGTH(v_secret) < 12 OR CHAR_LENGTH(v_secret) > 128 THEN
+    RAISE EXCEPTION 'INVALID_HOST_SECRET';
+  END IF;
+  IF NOT public.is_clean_player_text(p_room_name) OR NOT public.is_clean_player_text(p_host_name) THEN
+    RAISE EXCEPTION 'PROFANITY_OR_RESERVED';
+  END IF;
+  IF COALESCE(p_max_players, 8) NOT BETWEEN 2 AND 8 THEN
+    RAISE EXCEPTION 'INVALID_MAX_PLAYERS';
+  END IF;
+
+  -- Opportunistic stale cleanup (>2 min old)
+  DELETE FROM public.public_lobbies WHERE updated_at < (v_now_ms - 120000);
+
+  SELECT host_secret_hash, updated_at INTO v_existing
+  FROM public.public_lobbies WHERE room_code = v_code FOR UPDATE;
+
+  IF FOUND AND v_existing.host_secret_hash IS NOT NULL
+     AND v_existing.host_secret_hash <> v_secret
+     AND v_existing.updated_at >= (v_now_ms - 120000) THEN
+    RAISE EXCEPTION 'ROOM_OWNED_BY_ANOTHER_HOST';
+  END IF;
+
+  INSERT INTO public.public_lobbies (
+    room_code, room_name, host_name, host_division, host_prestige,
+    scenario_id, difficulty_preset, map_size, player_count, max_players,
+    reward_multiplier, has_password, game_started, transport, host_secret_hash, updated_at
+  )
+  VALUES (
+    v_code,
+    LEFT(BTRIM(p_room_name), 48),
+    LEFT(BTRIM(p_host_name), 32),
+    LEFT(COALESCE(p_host_division, 'startup'), 24),
+    GREATEST(0, COALESCE(p_host_prestige, 0)),
+    LEFT(COALESCE(p_scenario_id, 'sandbox'), 32),
+    LEFT(COALESCE(p_difficulty_preset, 'standard'), 24),
+    GREATEST(12, LEAST(48, COALESCE(p_map_size, 24))),
+    GREATEST(1, LEAST(8, COALESCE(p_player_count, 1))),
+    GREATEST(2, LEAST(8, COALESCE(p_max_players, 8))),
+    GREATEST(0.25, LEAST(5.0, COALESCE(p_reward_multiplier, 1.0))),
+    COALESCE(p_has_password, FALSE),
+    COALESCE(p_game_started, FALSE),
+    CASE WHEN p_transport = 'supabase' THEN 'supabase' ELSE 'peerjs' END,
+    v_secret,
+    v_now_ms
+  )
+  ON CONFLICT (room_code) DO UPDATE SET
+    room_name = EXCLUDED.room_name,
+    host_name = EXCLUDED.host_name,
+    host_division = EXCLUDED.host_division,
+    host_prestige = EXCLUDED.host_prestige,
+    scenario_id = EXCLUDED.scenario_id,
+    difficulty_preset = EXCLUDED.difficulty_preset,
+    map_size = EXCLUDED.map_size,
+    player_count = EXCLUDED.player_count,
+    max_players = EXCLUDED.max_players,
+    reward_multiplier = EXCLUDED.reward_multiplier,
+    has_password = EXCLUDED.has_password,
+    game_started = EXCLUDED.game_started,
+    transport = EXCLUDED.transport,
+    host_secret_hash = EXCLUDED.host_secret_hash,
+    updated_at = v_now_ms;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.delete_public_lobby(
+  p_room_code TEXT,
+  p_host_secret_hash TEXT
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_code TEXT := UPPER(BTRIM(COALESCE(p_room_code, '')));
+  v_secret TEXT := BTRIM(COALESCE(p_host_secret_hash, ''));
+BEGIN
+  IF v_code = '' OR v_secret = '' THEN
+    RETURN;
+  END IF;
+  DELETE FROM public.public_lobbies
+  WHERE room_code = v_code
+    AND (host_secret_hash = v_secret OR updated_at < ((EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT - 120000));
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION public.cleanup_stale_lobbies()
 RETURNS INTEGER
@@ -687,10 +1121,12 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION public.cleanup_stale_lobbies() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.upsert_public_lobby(TEXT, TEXT, TEXT, TEXT, TEXT, INTEGER, TEXT, TEXT, INTEGER, INTEGER, INTEGER, NUMERIC, BOOLEAN, BOOLEAN, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_public_lobby(TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.cleanup_stale_lobbies() TO authenticated;
 
 -- ----------------------------------------------------------------------------
--- 8. Reports & Moderation Table (Bugs / Player Abuse)
+-- 8. Reports & Moderation Table (Rate-Limited + 4 KB Metadata Cap)
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.reports (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -705,11 +1141,13 @@ CREATE TABLE IF NOT EXISTS public.reports (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS reports_created_at_idx ON public.reports (created_at DESC);
+CREATE INDEX IF NOT EXISTS reports_user_created_idx ON public.reports (reporter_user_id, created_at DESC);
+
 ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "reports_insert_any" ON public.reports;
 DROP POLICY IF EXISTS "reports_select_own" ON public.reports;
--- Only allow reading your own submitted reports; writing goes through validated RPC
 CREATE POLICY "reports_select_own"
   ON public.reports FOR SELECT
   TO authenticated
@@ -734,6 +1172,9 @@ DECLARE
   v_uid UUID := auth.uid();
   v_id UUID;
   v_desc TEXT := BTRIM(COALESCE(p_description, ''));
+  v_rep_name TEXT := LEFT(COALESCE(NULLIF(BTRIM(p_reporter_name), ''), 'Player'), 40);
+  v_meta JSONB := COALESCE(p_metadata, '{}'::jsonb);
+  v_recent_count INTEGER := 0;
 BEGIN
   IF p_category NOT IN ('bug', 'player', 'abuse', 'balance', 'other') THEN
     RAISE EXCEPTION 'INVALID_REPORT_CATEGORY';
@@ -744,18 +1185,40 @@ BEGIN
   IF v_desc ~* '(<script|javascript:|onerror=|onload=)' THEN
     RAISE EXCEPTION 'INVALID_REPORT_CONTENT';
   END IF;
+  IF OCTET_LENGTH(v_meta::text) > 4096 THEN
+    RAISE EXCEPTION 'REPORT_METADATA_TOO_LARGE';
+  END IF;
+
+  -- Rate limiting: max 1 report / 60s for authenticated user, or max 3 reports / 5 min per anon burst
+  IF v_uid IS NOT NULL THEN
+    IF EXISTS (
+      SELECT 1 FROM public.reports
+      WHERE reporter_user_id = v_uid AND created_at > NOW() - INTERVAL '60 seconds'
+    ) THEN
+      RAISE EXCEPTION 'REPORT_RATE_LIMITED';
+    END IF;
+  ELSE
+    SELECT COUNT(*) INTO v_recent_count
+    FROM public.reports
+    WHERE reporter_user_id IS NULL
+      AND reporter_name = v_rep_name
+      AND created_at > NOW() - INTERVAL '5 minutes';
+    IF v_recent_count >= 3 THEN
+      RAISE EXCEPTION 'REPORT_RATE_LIMITED';
+    END IF;
+  END IF;
 
   INSERT INTO public.reports (
     reporter_user_id, reporter_name, category, target_name, room_code, description, metadata
   )
   VALUES (
     v_uid,
-    LEFT(COALESCE(NULLIF(BTRIM(p_reporter_name), ''), 'Player'), 40),
+    v_rep_name,
     p_category,
     NULLIF(LEFT(BTRIM(COALESCE(p_target_name, '')), 48), ''),
     NULLIF(LEFT(BTRIM(COALESCE(p_room_code, '')), 16), ''),
     v_desc,
-    COALESCE(p_metadata, '{}'::jsonb)
+    v_meta
   )
   RETURNING id INTO v_id;
 

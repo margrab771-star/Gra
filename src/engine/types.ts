@@ -458,6 +458,7 @@ export interface Plot {
   irradiatedTicks?: number;
   disasterDamagedTicks?: number;
   auctionReserveMult?: number;
+  lastPurchasePrice?: number;
 }
 
 export type MapPlot = Plot;
@@ -646,8 +647,11 @@ export interface Building {
   stockpileOutput: boolean;
   storage: Partial<Record<ResourceType, number>>;
   storageCapacity: number;
-  techTree: BuildingTechNode[];
+  unlockedTechIds?: string[];
   activeResearchId: string | null;
+  activeResearchProgress?: number;
+  /** @deprecated Legacy hydrated tree — read dynamically from BUILDING_DEFINITIONS via getBuildingTechTree() */
+  techTree?: BuildingTechNode[];
   revenue: number;
   costs: BuildingCosts;
   netProfit: number;
@@ -1158,6 +1162,7 @@ export interface LastMpSession {
   companyName: string;
   color: string;
   isHost: boolean;
+  sessionToken?: string;
   updatedAt: number;
 }
 
@@ -1565,6 +1570,7 @@ export interface GameState {
   blastEffects?: VisualBlastEffect[];
   chatMessages?: ChatMessage[];
   networkRevision?: number;
+  baseTaxRate?: number;
   taxRate: number;
   zusMultiplier: number;
   baseInterestRate: number;

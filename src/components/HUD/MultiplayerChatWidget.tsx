@@ -64,8 +64,9 @@ export const MultiplayerChatWidget: React.FC<MultiplayerChatWidgetProps> = ({
     const label = bName
       ? `${bName} (${selectedPlot.gridX},${selectedPlot.gridY})`
       : `${t('chat.plotLabel')} (${selectedPlot.gridX},${selectedPlot.gridY})`;
+    const cleanDraft = draft.trim() ? censorProfanity(draft) : '';
     onSendMessage(
-      draft.trim() ||
+      cleanDraft ||
         (lang === 'en'
           ? `Check this point on the map: ${label}`
           : `Sprawdź ten punkt na mapie: ${label}`),

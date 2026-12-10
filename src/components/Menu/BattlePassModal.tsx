@@ -13,6 +13,7 @@ import {
   localizeQuest,
 } from '../../i18n/dataTranslations';
 import { useI18n } from '../../i18n/useI18n';
+import { claimBattlePassRewardCloud } from '../../network/authManager';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 import { MCoinIcon } from '../HUD/MCoinIcon';
 
@@ -49,33 +50,77 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
     (tier) => bp.level >= tier.level && !profile.claimedPassLevels.includes(tier.level)
   ).map((tier) => tier.level);
 
-  const handleClaim = (lvl: number) => {
-    const res = claimBattlePassReward(profile, lvl);
-    if (res.ok) {
-      onUpdateProfile(res.profile);
-      setFeedback(
-        lang === 'en' ? `Claimed Tier ${lvl}!` : res.message ?? `Odebrano Poziom ${lvl}!`
-      );
+  const [claiming, setClaiming] = useState(false);
+
+  const handleClaim = async (lvl: number) => {
+    if (claiming) return;
+    setClaiming(true);
+    try {
+      if (!profile.isGuest && profile.isCloudVerified) {
+        const cloudRes = await claimBattlePassRewardCloud(lvl);
+        if (cloudRes.ok && cloudRes.profile) {
+          onUpdateProfile(cloudRes.profile);
+          setFeedback(lang === 'en' ? `Claimed Tier ${lvl} (Cloud)!` : `Odebrano Poziom ${lvl} (zapis w chmurze)!`);
+        } else {
+          setFeedback(cloudRes.error ?? (lang === 'en' ? 'Failed to claim reward.' : 'Nie udało się odebrać nagrody.'));
+        }
+        return;
+      }
+      const res = claimBattlePassReward(profile, lvl);
+      if (res.ok) {
+        onUpdateProfile(res.profile);
+        setFeedback(
+          lang === 'en' ? `Claimed Tier ${lvl}!` : res.message ?? `Odebrano Poziom ${lvl}!`
+        );
+      }
+    } finally {
+      setClaiming(false);
     }
   };
 
-  const handleClaimAll = () => {
-    let cur = profile;
-    let count = 0;
-    for (const lvl of claimableLevels) {
-      const res = claimBattlePassReward(cur, lvl);
-      if (res.ok) {
-        cur = res.profile;
-        count++;
+  const handleClaimAll = async () => {
+    if (claiming || claimableLevels.length === 0) return;
+    setClaiming(true);
+    try {
+      if (!profile.isGuest && profile.isCloudVerified) {
+        let latestProfile = profile;
+        let count = 0;
+        for (const lvl of claimableLevels) {
+          const cloudRes = await claimBattlePassRewardCloud(lvl);
+          if (cloudRes.ok && cloudRes.profile) {
+            latestProfile = cloudRes.profile;
+            count++;
+          }
+        }
+        if (count > 0) {
+          onUpdateProfile(latestProfile);
+          setFeedback(
+            lang === 'en'
+              ? `Claimed ${count} Season 1 Pass rewards (Cloud)!`
+              : `Odebrano ${count} nagród z Karnetu Sezon 1 (chmura)!`
+          );
+        }
+        return;
       }
-    }
-    if (count > 0) {
-      onUpdateProfile(cur);
-      setFeedback(
-        lang === 'en'
-          ? `Claimed ${count} Season 1 Pass rewards!`
-          : `Odebrano ${count} nagród z Karnetu Sezon 1!`
-      );
+      let cur = profile;
+      let count = 0;
+      for (const lvl of claimableLevels) {
+        const res = claimBattlePassReward(cur, lvl);
+        if (res.ok) {
+          cur = res.profile;
+          count++;
+        }
+      }
+      if (count > 0) {
+        onUpdateProfile(cur);
+        setFeedback(
+          lang === 'en'
+            ? `Claimed ${count} Season 1 Pass rewards!`
+            : `Odebrano ${count} nagród z Karnetu Sezon 1!`
+        );
+      }
+    } finally {
+      setClaiming(false);
     }
   };
 

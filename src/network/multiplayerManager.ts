@@ -7,6 +7,7 @@ import {
   PLAYER_COLORS,
 } from '../config/gameConfig';
 import { computeRewardMultiplier } from '../data/shopCatalog';
+import { stripTechTreeFromBuilding } from '../engine/buildingTechUtils';
 import { getCurrentLanguage } from '../i18n';
 import { getProfanityErrorMessage, validateCleanText } from '../utils/profanityFilter';
 import type {
@@ -38,18 +39,90 @@ import {
 
 export type SyncHealthStatus = 'stable' | 'slow_host';
 
+export interface CompactBuildingMetricPatch {
+  p: string; // plotId
+  r: number; // revenue
+  n: number; // netProfit
+  c: number; // condition
+  d: number; // damagePercent
+  e: number; // efficiency
+  fs?: number; // fuelStored
+  fl?: number; // fuelLevel
+  nf?: number; // status bitmask: 1=noFuel, 2=noPower, 4=noWater, 8=missingInputs, 16=storageFull, 32=noRoadLink
+  ap?: number; // activeResearchProgress
+}
+
+export interface CompactResourcePriceUpdate {
+  type: GameState['resourcePrices'][number]['type'];
+  price: number;
+  previousPrice: number;
+  changePercent: number;
+  supply: number;
+  demand: number;
+  /** Compact OHLC candle tuple [tick, open, high, low, close] (~24 B vs ~95 B JSON object) */
+  c?: [number, number, number, number, number];
+}
+
+export interface CompactPlayerDelta {
+  id: string;
+  cash: number;
+  netWorth: number;
+  incomePerMin: number;
+  expensesPerMin: number;
+  cashFlowPerMin: number;
+  electricityBalance: number;
+  waterBalance: number;
+  sewageBalance?: number;
+  wasteBalance?: number;
+  researchPoints: number;
+  skillPoints: number;
+  reputation: number;
+  militaryPower: number;
+  influence: GameState['players'][number]['influence'];
+  corporationLevel: GameState['players'][number]['corporationLevel'];
+  ownedPlotCount?: number;
+  inspectionRisk: number;
+  isEliminated: boolean;
+  insolvencyGraceTicks?: number;
+  activeTaxReliefTicks: number;
+  totalRevenueEarned: number;
+  coalitionId?: string | null;
+  leftCoalitionCooldown?: number;
+  strategicStrikesFired?: number;
+  sanctionsTicksRemaining?: number;
+  latestFinancialPoint?: GameState['players'][number]['financialHistory'][number];
+  warehouseStockpile?: GameState['players'][number]['warehouseStockpile'];
+  stockLocations?: GameState['players'][number]['stockLocations'];
+  actionCooldowns?: GameState['players'][number]['actionCooldowns'];
+  lastTickRevenueByCategory?: GameState['players'][number]['lastTickRevenueByCategory'];
+  lastTickCostsByCategory?: GameState['players'][number]['lastTickCostsByCategory'];
+  lastTickTaxes?: GameState['players'][number]['lastTickTaxes'];
+  globalTech?: GameState['players'][number]['globalTech'];
+  entrepreneurSkills?: GameState['players'][number]['entrepreneurSkills'];
+  loans?: GameState['players'][number]['loans'];
+  bonds?: GameState['players'][number]['bonds'];
+  treasuryBonds?: GameState['players'][number]['treasuryBonds'];
+  spiedPlayers?: GameState['players'][number]['spiedPlayers'];
+  secretGoals?: GameState['players'][number]['secretGoals'];
+  revealedFogPlots?: GameState['players'][number]['revealedFogPlots'];
+  statsAccum?: GameState['players'][number]['statsAccum'];
+  connectionStatus?: GameState['players'][number]['connectionStatus'];
+}
+
 export interface GameStateDelta {
   __delta: true;
   seq?: number;
   hostSyncHealth?: SyncHealthStatus;
   changedPlots: Plot[];
-  snapshotMeta: Omit<
-    GameState,
-    'plots' | 'globalTechDefs' | 'entrepreneurSkillDefs' | 'vehicles' | 'transportLines'
-  > & {
-    vehicles?: GameState['vehicles'];
-    transportLines?: GameState['transportLines'];
-  };
+  buildingMetrics?: CompactBuildingMetricPatch[];
+  resourcePriceUpdates?: CompactResourcePriceUpdate[];
+  playerDeltas?: CompactPlayerDelta[];
+  latestMatchStatSample?: NonNullable<GameState['matchStatsHistory']>[number];
+  /** Nowo dodane artykuły (zawsze z początku kolejki slice(0, 16)), dokładane przyrostowo u klienta */
+  newsAdded?: GameState['news'];
+  snapshotMeta: Partial<
+    Omit<GameState, 'plots' | 'globalTechDefs' | 'entrepreneurSkillDefs'>
+  >;
 }
 
 export type ConnectionStage =
@@ -84,9 +157,12 @@ export type NetworkMessage =
       color: string;
       archetype?: ArchetypeId;
       playerCard?: PlayerCardProfile;
-      password?: string;
+      /** SHA-256(roomCode + ':' + password) — nigdy jawne hasło! */
+      passwordHash?: string;
+      /** Tajny token sesji do bezpiecznego reconnectu po zerwaniu łącza */
+      sessionToken?: string;
     }
-  | { kind: 'join_accepted'; assignedPlayerId: string; lobby: LobbyState }
+  | { kind: 'join_accepted'; assignedPlayerId: string; sessionToken?: string; lobby: LobbyState }
   | { kind: 'join_rejected'; reason: string }
   | { kind: 'kicked'; reason: string }
   | { kind: 'lobby_update'; lobby: LobbyState }
@@ -120,7 +196,7 @@ export type NetworkMessage =
       data: string;
     }
   | { kind: 'GAME_STARTED_ACK'; playerId: string }
-  | { kind: 'REQUEST_FULL_SYNC'; playerId: string }
+  | { kind: 'REQUEST_FULL_SYNC'; playerId: string; sessionToken?: string }
   | { kind: 'player_action'; action: PlayerAction }
   | { kind: 'action_feedback'; targetPlayerId: string; ok: boolean; message: string }
   | { kind: 'ping'; ts: number };
@@ -145,6 +221,114 @@ const START_RETRY_INTERVAL_MS = 1_500;
 const MAX_START_RETRIES = 5;
 // 16 KB to bezpieczny próg SCTP WebRTC DataChannel (szczególnie przez TURN i relay)
 export const MAX_WEBRTC_CHUNK_BYTES = 16 * 1024;
+// 28 KB dla Supabase Realtime WS (bezpiecznie poniżej limitu 32 KB — minimalizuje liczbę wiadomości!)
+export const MAX_SUPABASE_CHUNK_BYTES = 28_000;
+const SESSION_TOKEN_STORAGE_PREFIX = 'market_dominion_mp_token_';
+
+export async function hashRoomPasswordSha256(roomCode: string, password: string): Promise<string> {
+  const cleanPass = password.trim();
+  if (!cleanPass) return '';
+  const salted = `md-room-v1:${roomCode.trim().toUpperCase()}:${cleanPass}`;
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const bytes = new TextEncoder().encode(salted);
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // Fallback dla środowisk bez WebCrypto subtle
+  }
+  // Deterministyczny fallback 64-bit FNV-1a (dwa ziarna) w środowiskach HTTP bez subtle
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < salted.length; i++) {
+    const c = salted.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
+  }
+  return `fb_${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function generateSessionToken(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID().replace(/-/g, '');
+    }
+  } catch {
+    // fallback
+  }
+  return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function saveRoomSessionToken(roomCode: string, token: string): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(`${SESSION_TOKEN_STORAGE_PREFIX}${roomCode}`, token);
+    }
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(`${SESSION_TOKEN_STORAGE_PREFIX}${roomCode}`, token);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadRoomSessionToken(roomCode: string): string | undefined {
+  try {
+    const s = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(`${SESSION_TOKEN_STORAGE_PREFIX}${roomCode}`) : null;
+    if (s) return s;
+    const l = typeof localStorage !== 'undefined' ? localStorage.getItem(`${SESSION_TOKEN_STORAGE_PREFIX}${roomCode}`) : null;
+    return l || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function validateIncomingPlayerActionNumbers(action: PlayerAction): boolean {
+  const checkFinite = (val: unknown, opts?: { positive?: boolean; nonNegative?: boolean }): boolean => {
+    if (val === undefined) return true;
+    if (typeof val !== 'number' || !Number.isFinite(val)) return false;
+    if (opts?.positive && val <= 0) return false;
+    if (opts?.nonNegative && val < 0) return false;
+    return true;
+  };
+  const a = action as unknown as Record<string, unknown>;
+  switch (action.type) {
+    case 'sellWarehouseStock':
+    case 'buyWarehouseStock':
+    case 'takeLoan':
+    case 'issueBond':
+    case 'buyTreasuryBond':
+    case 'transferCashB2B':
+      return checkFinite(a.amount, { positive: true }) && checkFinite(a.months, { positive: true });
+    case 'tradeStock':
+      return checkFinite(a.shareDeltaPercent) && (a.shareDeltaPercent as number) !== 0;
+    case 'hireWorkers':
+    case 'fireWorkers':
+      return checkFinite(a.count, { positive: true });
+    case 'proposeContract':
+      return (
+        checkFinite(a.quantityPerTick, { positive: true }) &&
+        checkFinite(a.pricePerUnit, { nonNegative: true }) &&
+        checkFinite(a.durationTicks, { positive: true }) &&
+        checkFinite(a.barterQtyPerTick, { positive: true })
+      );
+    case 'proposePlotOffer':
+      return checkFinite(a.offeredPrice, { positive: true });
+    case 'respondPlotOffer':
+      return checkFinite(a.counterPrice, { positive: true });
+    case 'placeAuctionBid':
+      return checkFinite(a.bidAmount, { positive: true });
+    case 'setSpeed':
+    case 'requestSpeedChange':
+    case 'startSpeedVote':
+      return typeof a.speed === 'number' && [0, 1, 2, 4, 10].includes(a.speed);
+    default:
+      return true;
+  }
+}
 // Jeśli bufor DataChannel przekracza 256 KB, wstrzymujemy zwykłe tick-synce
 const MAX_BUFFERED_AMOUNT_BYTES = 256 * 1024;
 // 6-sekundowa tolerancja przed uznaniem rozłączenia za trwałe
@@ -307,7 +491,7 @@ export function getPeerOptions(opts?: { forceRelay?: boolean }): PeerOptions {
     typeof window !== 'undefined' ? window.location.protocol === 'https:' : true;
   const forceRelay = opts?.forceRelay ?? getForceTurnRelay();
   return {
-    debug: 1,
+    debug: 0,
     secure: isHttps,
     config: {
       iceServers: getIceServers(),
@@ -582,12 +766,38 @@ export class StateChunkAssembler {
   }
 }
 
-function stripLegacySseFromPlot(pl: Plot): Plot {
+function isPlotSurveyedForViewer(plot: Plot, viewerPlayerId: string, state?: GameState): boolean {
+  if (plot.surveyedBy?.[viewerPlayerId]) return true;
+  if (state?.coalitions && state.coalitions.length > 0) {
+    const coal = state.coalitions.find((c) => c.shareGeology && c.memberIds.includes(viewerPlayerId));
+    if (coal) {
+      for (const mid of coal.memberIds) {
+        if (plot.surveyedBy?.[mid]) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function stripLegacySseFromPlot(pl: Plot, viewerPlayerId?: string, state?: GameState): Plot {
   const raw = pl as unknown as Record<string, unknown>;
   const hasLegacySynergy = pl.activeSynergies?.some((s) => (s.kind as string) === 'sse_zone');
-  if (!('isSseZone' in raw) && !('sseExpiresTick' in raw) && !hasLegacySynergy) {
+  const shouldRedactDeposits =
+    Boolean(viewerPlayerId) &&
+    pl.deposits.length > 0 &&
+    !isPlotSurveyedForViewer(pl, viewerPlayerId!, state);
+  const needsBuildingStrip = Boolean(pl.building && Array.isArray(pl.building.techTree));
+
+  if (
+    !('isSseZone' in raw) &&
+    !('sseExpiresTick' in raw) &&
+    !hasLegacySynergy &&
+    !shouldRedactDeposits &&
+    !needsBuildingStrip
+  ) {
     return pl;
   }
+
   const rest = { ...raw };
   delete rest.isSseZone;
   delete rest.sseExpiresTick;
@@ -596,115 +806,208 @@ function stripLegacySseFromPlot(pl: Plot): Plot {
       (s) => s.kind !== 'sse_zone'
     );
   }
+  if (shouldRedactDeposits) {
+    rest.deposits = [];
+  }
+  if (pl.building) {
+    const bCopy = { ...pl.building };
+    stripTechTreeFromBuilding(bCopy);
+    rest.building = bCopy;
+  }
   return rest as unknown as Plot;
 }
 
+function redactPlayerForViewer(
+  pl: GameState['players'][number],
+  viewerPlayerId?: string
+): GameState['players'][number] {
+  const base = {
+    ...pl,
+    financialHistory: pl.financialHistory.slice(-24),
+  };
+  if (viewerPlayerId && pl.id !== viewerPlayerId && (base.secretGoals?.length ?? 0) > 0) {
+    base.secretGoals = [];
+  }
+  return base;
+}
+
+function encodeBuildingStatusMask(b: NonNullable<Plot['building']>): number {
+  let mask = 0;
+  if (b.status.noFuel) mask |= 1;
+  if (b.status.noPower) mask |= 2;
+  if (b.status.noWater) mask |= 4;
+  if (b.status.missingInputs) mask |= 8;
+  if (b.status.storageFull) mask |= 16;
+  if (b.status.noRoadLink) mask |= 32;
+  return mask;
+}
+
+function jsonShallowDiff(a: unknown, b: unknown): boolean {
+  if (a === b) return false;
+  return JSON.stringify(a) !== JSON.stringify(b);
+}
+
+function buildCompactSnapshotMeta(state: GameState, includePlots: true, viewerPlayerId?: string): GameState;
 function buildCompactSnapshotMeta(
   state: GameState,
   includePlots: false,
+  viewerPlayerId?: string,
   prev?: GameState
-): Omit<
-  GameState,
-  'plots' | 'globalTechDefs' | 'entrepreneurSkillDefs' | 'vehicles' | 'transportLines'
-> & {
-  vehicles?: GameState['vehicles'];
-  transportLines?: GameState['transportLines'];
-};
-function buildCompactSnapshotMeta(state: GameState, includePlots: true): GameState;
+): Partial<Omit<GameState, 'plots' | 'globalTechDefs' | 'entrepreneurSkillDefs'>>;
 function buildCompactSnapshotMeta(
   state: GameState,
   includePlots: boolean,
+  viewerPlayerId?: string,
   prev?: GameState
-): GameState | (Omit<
-  GameState,
-  'plots' | 'globalTechDefs' | 'entrepreneurSkillDefs' | 'vehicles' | 'transportLines'
-> & {
-  vehicles?: GameState['vehicles'];
-  transportLines?: GameState['transportLines'];
-}) {
-  const compactResourcePrices = state.resourcePrices.map((rp) => ({
-    ...rp,
-    history: rp.history.slice(-24),
-    candles: rp.candles.slice(-20),
-  }));
-
-  const compactPlayers = state.players.map((pl) => ({
-    ...pl,
-    financialHistory: pl.financialHistory.slice(-24),
-  }));
-
-  const compactStocks = (state.stocks ?? []).map((s) => ({
-    ...s,
-    priceHistory: s.priceHistory.slice(-24),
-  }));
-
+): GameState | Partial<Omit<GameState, 'plots' | 'globalTechDefs' | 'entrepreneurSkillDefs'>> {
   const domThresh = state.settings?.dominationThreshold ?? state.monopolyThreshold ?? 75;
   const netTarget = state.settings?.netWorthTarget ?? DEFAULT_BILLIONAIRE_TARGET;
 
-  const baseMeta = {
-    ...state,
-    settings: {
-      ...state.settings,
-      dominationThreshold: domThresh,
-      netWorthTarget: netTarget,
-    },
-    monopolyThreshold: domThresh,
-    players: compactPlayers,
-    resourcePrices: compactResourcePrices,
-    news: state.news.slice(-16),
-    notifications: state.notifications.slice(-12),
-    activeEvents: state.activeEvents.slice(0, 6),
-    pendingForecasts: state.pendingForecasts.slice(0, 4),
-    dispatches: (state.dispatches ?? []).slice(-20),
-    fuelDeliveries: (state.fuelDeliveries ?? []).slice(0, 20),
-    b2bRoutes: (state.b2bRoutes ?? []).slice(0, 12),
-    stocks: compactStocks,
-    cashTransfers: (state.cashTransfers ?? []).slice(-40),
-    plotOffers: state.plotOffers.slice(-30),
-    matchStatsHistory: (state.matchStatsHistory ?? []).slice(-48),
-    lastSyncTimestamp: Date.now(),
-  };
+  const liveContracts = state.contracts.filter(
+    (c) => c.status === 'active' || c.status === 'pending' || c.status === 'open_listing'
+  );
+  const archivedContracts = state.contracts
+    .filter((c) => c.status !== 'active' && c.status !== 'pending' && c.status !== 'open_listing')
+    .slice(-12);
+  const compactContracts = [...liveContracts, ...archivedContracts];
 
-  if (includePlots) {
-    return toJsonSafe({
-      ...baseMeta,
-      plots: state.plots.map(stripLegacySseFromPlot),
-      vehicles: state.vehicles.slice(0, 28),
-      transportLines: state.transportLines.slice(0, 40),
-    } as GameState);
+  if (includePlots || !prev) {
+    const compactResourcePrices = state.resourcePrices.map((rp) => ({
+      ...rp,
+      history: rp.history.slice(-24),
+      candles: rp.candles.slice(-20),
+    }));
+    const compactPlayers = state.players.map((pl) => redactPlayerForViewer(pl, viewerPlayerId));
+    const compactStocks = (state.stocks ?? []).map((s) => ({
+      ...s,
+      priceHistory: s.priceHistory.slice(-24),
+    }));
+    const fullMeta = {
+      ...state,
+      settings: {
+        ...state.settings,
+        dominationThreshold: domThresh,
+        netWorthTarget: netTarget,
+      },
+      monopolyThreshold: domThresh,
+      players: compactPlayers,
+      resourcePrices: compactResourcePrices,
+      // NAPRAWA: news są sortowane od NAJNOWSZYCH (unshift), więc bierzemy slice(0, 16), nie slice(-16)!
+      news: state.news.slice(0, 16),
+      contracts: compactContracts,
+      notifications: state.notifications.slice(0, 10),
+      activeEvents: state.activeEvents.slice(0, 6),
+      pendingForecasts: state.pendingForecasts.slice(0, 4),
+      dispatches: (state.dispatches ?? []).slice(-16),
+      fuelDeliveries: (state.fuelDeliveries ?? []).slice(0, 15),
+      b2bRoutes: (state.b2bRoutes ?? []).slice(0, 10),
+      stocks: compactStocks,
+      cashTransfers: (state.cashTransfers ?? []).slice(-30),
+      plotOffers: state.plotOffers.slice(-24),
+      matchStatsHistory: (state.matchStatsHistory ?? []).slice(-48),
+      lastSyncTimestamp: Date.now(),
+    };
+    if (includePlots) {
+      return toJsonSafe({
+        ...fullMeta,
+        plots: state.plots.map((pl) => stripLegacySseFromPlot(pl, viewerPlayerId, state)),
+        vehicles: state.vehicles.slice(0, 24),
+        transportLines: state.transportLines.slice(0, 32),
+      } as GameState);
+    }
+    const {
+      plots: _omitPlots,
+      globalTechDefs: _omitTech,
+      entrepreneurSkillDefs: _omitEnt,
+      ...restFull
+    } = fullMeta;
+    return toJsonSafe(restFull);
   }
 
-  const {
-    plots: _omitPlots,
-    globalTechDefs: _omitTech,
-    entrepreneurSkillDefs: _omitEnt,
-    vehicles: _omitVehicles,
-    transportLines: _omitLines,
-    ...restMeta
-  } = baseMeta;
+  // Prawdziwy lekki Delta Meta — wysyłamy TYLKO rdzeń ticka + sekcje, które faktycznie się zmieniły względem `prev`!
+  const deltaMeta: Partial<Omit<GameState, 'plots' | 'globalTechDefs' | 'entrepreneurSkillDefs'>> = {
+    phase: state.phase,
+    speed: state.speed,
+    time: state.time,
+    elapsedSeconds: state.elapsedSeconds,
+    lastSyncTimestamp: Date.now(),
+    challengeTimeRemaining: state.challengeTimeRemaining,
+    challengeCompleted: state.challengeCompleted,
+    winnerId: state.winnerId,
+    winningCoalitionId: state.winningCoalitionId,
+    victoryReason: state.victoryReason,
+    networkRevision: state.networkRevision,
+    baseTaxRate: state.baseTaxRate,
+    taxRate: state.taxRate,
+    zusMultiplier: state.zusMultiplier,
+    baseInterestRate: state.baseInterestRate,
+    voterMood: state.voterMood,
+    laborShortageIndex: state.laborShortageIndex,
+    monopolyThreshold: domThresh,
+    greenTransitionEntered: state.greenTransitionEntered,
+    carbonTaxActive: state.carbonTaxActive,
+    fuelDeliveries: (state.fuelDeliveries ?? []).slice(0, 15),
+    b2bRoutes: (state.b2bRoutes ?? []).slice(0, 10),
+  };
 
-  const includeDynamicTraffic =
-    !prev ||
+  if (jsonShallowDiff(prev.speedRequest, state.speedRequest)) deltaMeta.speedRequest = state.speedRequest;
+  if (jsonShallowDiff(prev.speedVote, state.speedVote)) deltaMeta.speedVote = state.speedVote;
+  if (jsonShallowDiff(prev.disconnectAlert, state.disconnectAlert)) deltaMeta.disconnectAlert = state.disconnectAlert;
+  if (jsonShallowDiff(prev.liveAuction, state.liveAuction)) deltaMeta.liveAuction = state.liveAuction;
+  if (jsonShallowDiff(prev.activeMissileAlert, state.activeMissileAlert)) deltaMeta.activeMissileAlert = state.activeMissileAlert;
+  if (jsonShallowDiff(prev.missileFlights, state.missileFlights)) deltaMeta.missileFlights = state.missileFlights;
+  if (jsonShallowDiff(prev.blastEffects, state.blastEffects)) deltaMeta.blastEffects = state.blastEffects;
+
+  // News są przesyłane przyrostowo w delta.newsAdded (tylko nowe artykuły z slice(0, 16))
+  if (state.news.length < prev.news.length) {
+    deltaMeta.news = state.news.slice(0, 16);
+  }
+  if (prev.notifications[0]?.id !== state.notifications[0]?.id || prev.notifications.length !== state.notifications.length) {
+    deltaMeta.notifications = state.notifications.slice(0, 10);
+  }
+  if (jsonShallowDiff(prev.contracts, state.contracts)) deltaMeta.contracts = compactContracts;
+  if (jsonShallowDiff(prev.stocks, state.stocks)) {
+    deltaMeta.stocks = (state.stocks ?? []).map((s) => ({ ...s, priceHistory: s.priceHistory.slice(-24) }));
+  }
+  if (jsonShallowDiff(prev.activeEvents, state.activeEvents)) deltaMeta.activeEvents = state.activeEvents.slice(0, 6);
+  if (jsonShallowDiff(prev.pendingForecasts, state.pendingForecasts)) deltaMeta.pendingForecasts = state.pendingForecasts.slice(0, 4);
+  if (jsonShallowDiff(prev.coalitions, state.coalitions)) deltaMeta.coalitions = state.coalitions;
+  if (jsonShallowDiff(prev.naps, state.naps)) deltaMeta.naps = state.naps;
+  if (jsonShallowDiff(prev.embargoes, state.embargoes)) deltaMeta.embargoes = state.embargoes;
+  if (jsonShallowDiff(prev.patents, state.patents)) deltaMeta.patents = state.patents;
+  if (jsonShallowDiff(prev.tenders, state.tenders)) deltaMeta.tenders = state.tenders;
+  if (jsonShallowDiff(prev.marketCycles, state.marketCycles)) deltaMeta.marketCycles = state.marketCycles;
+  if (jsonShallowDiff(prev.plotOffers, state.plotOffers)) deltaMeta.plotOffers = state.plotOffers.slice(-24);
+  if (jsonShallowDiff(prev.cashTransfers, state.cashTransfers)) deltaMeta.cashTransfers = (state.cashTransfers ?? []).slice(-30);
+  if (jsonShallowDiff(prev.chatMessages, state.chatMessages)) deltaMeta.chatMessages = state.chatMessages;
+  if (jsonShallowDiff(prev.government, state.government)) deltaMeta.government = state.government;
+  if (jsonShallowDiff(prev.activeLaws, state.activeLaws)) deltaMeta.activeLaws = state.activeLaws;
+  if (jsonShallowDiff(prev.activeBreakthrough, state.activeBreakthrough)) deltaMeta.activeBreakthrough = state.activeBreakthrough;
+  if (jsonShallowDiff(prev.dispatches, state.dispatches)) deltaMeta.dispatches = (state.dispatches ?? []).slice(-16);
+
+  if (
     (prev.networkRevision ?? 0) !== (state.networkRevision ?? 0) ||
-    prev.vehicles.length !== state.vehicles.length ||
-    state.time.tick % 5 === 0;
-
-  const includeTransportLines =
-    !prev ||
+    prev.vehicles.length !== state.vehicles.length
+  ) {
+    deltaMeta.vehicles = state.vehicles.slice(0, 24);
+  }
+  if (
     (prev.networkRevision ?? 0) !== (state.networkRevision ?? 0) ||
-    prev.transportLines.length !== state.transportLines.length;
+    prev.transportLines.length !== state.transportLines.length
+  ) {
+    deltaMeta.transportLines = state.transportLines.slice(0, 32);
+  }
 
-  return toJsonSafe({
-    ...restMeta,
-    ...(includeDynamicTraffic ? { vehicles: state.vehicles.slice(0, 28) } : {}),
-    ...(includeTransportLines ? { transportLines: state.transportLines.slice(0, 40) } : {}),
-  });
+  return toJsonSafe(deltaMeta);
 }
 
-function isPlotUnchangedForDelta(pp: Plot | undefined, np: Plot): boolean {
-  if (!pp) return false;
-  if (pp === np) return true;
-  if (pp.id !== np.id) return false;
+function classifyPlotDelta(
+  pp: Plot | undefined,
+  np: Plot
+): 'unchanged' | 'metrics_only' | 'full_plot' {
+  if (!pp) return 'full_plot';
+  if (pp === np) return 'unchanged';
+  if (pp.id !== np.id) return 'full_plot';
 
   if (
     pp.ownerId !== np.ownerId ||
@@ -725,62 +1028,297 @@ function isPlotUnchangedForDelta(pp: Plot | undefined, np: Plot): boolean {
     Object.keys(pp.surveyedBy ?? {}).length !== Object.keys(np.surveyedBy ?? {}).length ||
     (pp.blockedPlayers?.length ?? 0) !== (np.blockedPlayers?.length ?? 0)
   ) {
-    return false;
+    return 'full_plot';
   }
 
   if (pp.building === null && np.building === null) {
-    return true;
+    return 'unchanged';
   }
   if (!pp.building || !np.building) {
-    return false;
+    return 'full_plot';
   }
   if (pp.building === np.building) {
-    return true;
+    return 'unchanged';
   }
-  return JSON.stringify(pp) === JSON.stringify(np);
+
+  const pb = pp.building;
+  const nb = np.building;
+  // Sprawdź zmiany strukturalne budynku — jeśli się zmieniły, wyślij pełny kafelek (bez techTree!)
+  if (
+    pb.id !== nb.id ||
+    pb.type !== nb.type ||
+    pb.ownerId !== nb.ownerId ||
+    pb.level !== nb.level ||
+    pb.visualTier !== nb.visualTier ||
+    Boolean(pb.destroyedRuins) !== Boolean(nb.destroyedRuins) ||
+    pb.ruinsCause !== nb.ruinsCause ||
+    pb.isActive !== nb.isActive ||
+    pb.workers !== nb.workers ||
+    pb.maxWorkers !== nb.maxWorkers ||
+    pb.workerSkill !== nb.workerSkill ||
+    pb.stockpileOutput !== nb.stockpileOutput ||
+    pb.activeResearchId !== nb.activeResearchId ||
+    (pb.unlockedTechIds?.length ?? 0) !== (nb.unlockedTechIds?.length ?? 0) ||
+    Boolean(pb.insured) !== Boolean(nb.insured) ||
+    pb.autoRepairEnabled !== nb.autoRepairEnabled ||
+    pb.autoRepairThreshold !== nb.autoRepairThreshold ||
+    pb.hasRoadConnection !== nb.hasRoadConnection ||
+    pb.logisticsMode !== nb.logisticsMode ||
+    pb.fleetSize !== nb.fleetSize ||
+    pb.fuelSourceMode !== nb.fuelSourceMode ||
+    pb.emergencyMarketImport !== nb.emergencyMarketImport ||
+    pb.sabotagedTicks !== nb.sabotagedTicks ||
+    pb.boycottedTicks !== nb.boycottedTicks ||
+    (pb.blackoutTicks ?? 0) !== (nb.blackoutTicks ?? 0) ||
+    (pb.strikeTicks ?? 0) !== (nb.strikeTicks ?? 0) ||
+    Boolean(pb.activeHazard) !== Boolean(nb.activeHazard) ||
+    (pb.activeHazard && nb.activeHazard && jsonShallowDiff(pb.activeHazard, nb.activeHazard)) ||
+    jsonShallowDiff(pb.storage, nb.storage)
+  ) {
+    return 'full_plot';
+  }
+
+  // Jeśli zmieniły się wyłącznie bieżące metryki ticka, wyślij mikro-patch (~55 B zamiast ~1,4 KB!)
+  if (
+    pb.revenue !== nb.revenue ||
+    pb.netProfit !== nb.netProfit ||
+    pb.condition !== nb.condition ||
+    pb.damagePercent !== nb.damagePercent ||
+    pb.efficiency !== nb.efficiency ||
+    pb.fuelStored !== nb.fuelStored ||
+    pb.fuelLevel !== nb.fuelLevel ||
+    pb.activeResearchProgress !== nb.activeResearchProgress ||
+    encodeBuildingStatusMask(pb) !== encodeBuildingStatusMask(nb)
+  ) {
+    return 'metrics_only';
+  }
+
+  return 'unchanged';
+}
+
+function buildCompactPlayerDelta(
+  prevPlayer: GameState['players'][number] | undefined,
+  nextPlayer: GameState['players'][number],
+  viewerPlayerId?: string,
+  includeStatsAccum = true
+): CompactPlayerDelta {
+  const delta: CompactPlayerDelta = {
+    id: nextPlayer.id,
+    cash: nextPlayer.cash,
+    netWorth: nextPlayer.netWorth,
+    incomePerMin: nextPlayer.incomePerMin,
+    expensesPerMin: nextPlayer.expensesPerMin,
+    cashFlowPerMin: nextPlayer.cashFlowPerMin,
+    electricityBalance: nextPlayer.electricityBalance,
+    waterBalance: nextPlayer.waterBalance,
+    sewageBalance: nextPlayer.sewageBalance,
+    wasteBalance: nextPlayer.wasteBalance,
+    researchPoints: Number(nextPlayer.researchPoints.toFixed(2)),
+    skillPoints: nextPlayer.skillPoints,
+    reputation: Number(nextPlayer.reputation.toFixed(1)),
+    militaryPower: Number(nextPlayer.militaryPower.toFixed(1)),
+    influence: nextPlayer.influence,
+    corporationLevel: nextPlayer.corporationLevel,
+    ownedPlotCount: nextPlayer.ownedPlotCount,
+    inspectionRisk: nextPlayer.inspectionRisk,
+    isEliminated: nextPlayer.isEliminated,
+    insolvencyGraceTicks: nextPlayer.insolvencyGraceTicks,
+    activeTaxReliefTicks: nextPlayer.activeTaxReliefTicks,
+    totalRevenueEarned: Math.round(nextPlayer.totalRevenueEarned),
+    coalitionId: nextPlayer.coalitionId,
+    leftCoalitionCooldown: nextPlayer.leftCoalitionCooldown,
+    strategicStrikesFired: nextPlayer.strategicStrikesFired,
+    sanctionsTicksRemaining: nextPlayer.sanctionsTicksRemaining,
+    connectionStatus: nextPlayer.connectionStatus,
+  };
+
+  const nextLastFin = nextPlayer.financialHistory[nextPlayer.financialHistory.length - 1];
+  const prevLastFin = prevPlayer?.financialHistory[prevPlayer.financialHistory.length - 1];
+  if (nextLastFin && (!prevLastFin || prevLastFin.tick !== nextLastFin.tick)) {
+    delta.latestFinancialPoint = nextLastFin;
+  }
+
+  if (!prevPlayer || jsonShallowDiff(prevPlayer.warehouseStockpile, nextPlayer.warehouseStockpile)) {
+    delta.warehouseStockpile = nextPlayer.warehouseStockpile;
+  }
+  if (!prevPlayer || jsonShallowDiff(prevPlayer.stockLocations, nextPlayer.stockLocations)) {
+    delta.stockLocations = nextPlayer.stockLocations;
+  }
+  if (!prevPlayer || jsonShallowDiff(prevPlayer.actionCooldowns, nextPlayer.actionCooldowns)) {
+    delta.actionCooldowns = nextPlayer.actionCooldowns;
+  }
+  if (!prevPlayer || jsonShallowDiff(prevPlayer.lastTickRevenueByCategory, nextPlayer.lastTickRevenueByCategory)) {
+    delta.lastTickRevenueByCategory = nextPlayer.lastTickRevenueByCategory;
+  }
+  if (!prevPlayer || jsonShallowDiff(prevPlayer.lastTickCostsByCategory, nextPlayer.lastTickCostsByCategory)) {
+    delta.lastTickCostsByCategory = nextPlayer.lastTickCostsByCategory;
+  }
+  if (!prevPlayer || jsonShallowDiff(prevPlayer.lastTickTaxes, nextPlayer.lastTickTaxes)) {
+    delta.lastTickTaxes = nextPlayer.lastTickTaxes;
+  }
+  if (!prevPlayer || jsonShallowDiff(prevPlayer.globalTech, nextPlayer.globalTech)) {
+    delta.globalTech = nextPlayer.globalTech;
+  }
+  if (!prevPlayer || jsonShallowDiff(prevPlayer.entrepreneurSkills, nextPlayer.entrepreneurSkills)) {
+    delta.entrepreneurSkills = nextPlayer.entrepreneurSkills;
+  }
+  if (!prevPlayer || jsonShallowDiff(prevPlayer.loans, nextPlayer.loans)) {
+    delta.loans = nextPlayer.loans;
+  }
+  if (!prevPlayer || jsonShallowDiff(prevPlayer.bonds, nextPlayer.bonds)) {
+    delta.bonds = nextPlayer.bonds;
+  }
+  if (!prevPlayer || jsonShallowDiff(prevPlayer.treasuryBonds, nextPlayer.treasuryBonds)) {
+    delta.treasuryBonds = nextPlayer.treasuryBonds;
+  }
+  if (!prevPlayer || jsonShallowDiff(prevPlayer.spiedPlayers, nextPlayer.spiedPlayers)) {
+    delta.spiedPlayers = nextPlayer.spiedPlayers;
+  }
+  const canSeeGoals = !viewerPlayerId || nextPlayer.id === viewerPlayerId;
+  if (canSeeGoals && (!prevPlayer || jsonShallowDiff(prevPlayer.secretGoals, nextPlayer.secretGoals))) {
+    delta.secretGoals = nextPlayer.secretGoals;
+  }
+  if (!prevPlayer || jsonShallowDiff(prevPlayer.revealedFogPlots, nextPlayer.revealedFogPlots)) {
+    delta.revealedFogPlots = nextPlayer.revealedFogPlots;
+  }
+  if (includeStatsAccum && (!prevPlayer || jsonShallowDiff(prevPlayer.statsAccum, nextPlayer.statsAccum))) {
+    delta.statsAccum = nextPlayer.statsAccum;
+  }
+
+  return delta;
 }
 
 /**
  * Tworzy lekki, w pełni serializowalny JSON snapshot stanu gry bez zbędnej historii wykresów
  * ani struktur nienatywnych dla WebRTC DataConnection (Set/Map/funkcje/cykle).
  */
-export function sanitizeStateForNetwork(state: GameState): GameState {
-  return buildCompactSnapshotMeta(state, true);
+export function sanitizeStateForNetwork(state: GameState, viewerPlayerId?: string): GameState {
+  return buildCompactSnapshotMeta(state, true, viewerPlayerId);
 }
 
 export function buildStateDelta(
   prev: GameState,
   next: GameState,
   seq?: number,
-  hostSyncHealth?: SyncHealthStatus
+  hostSyncHealth?: SyncHealthStatus,
+  viewerPlayerId?: string
 ): GameStateDelta {
   const prevPlots = prev.plots;
   const nextPlots = next.plots;
   const changedPlots: Plot[] = [];
+  const buildingMetrics: CompactBuildingMetricPatch[] = [];
 
   for (let i = 0; i < nextPlots.length; i++) {
     const np = nextPlots[i];
     const pp = prevPlots[i];
-    if (isPlotUnchangedForDelta(pp, np)) {
-      continue;
+    const kind = classifyPlotDelta(pp, np);
+    if (kind === 'unchanged') continue;
+    if (kind === 'metrics_only' && np.building) {
+      const nb = np.building;
+      const patch: CompactBuildingMetricPatch = {
+        p: np.id,
+        r: nb.revenue,
+        n: nb.netProfit,
+        c: nb.condition,
+        d: nb.damagePercent,
+        e: nb.efficiency,
+        nf: encodeBuildingStatusMask(nb),
+      };
+      if (nb.fuelStored !== undefined) patch.fs = nb.fuelStored;
+      if (nb.fuelLevel !== undefined) patch.fl = nb.fuelLevel;
+      if (nb.activeResearchProgress !== undefined && nb.activeResearchId) {
+        patch.ap = nb.activeResearchProgress;
+      }
+      buildingMetrics.push(patch);
+    } else {
+      changedPlots.push(toJsonSafe(stripLegacySseFromPlot(np, viewerPlayerId, next)));
     }
-    changedPlots.push(toJsonSafe(stripLegacySseFromPlot(np)));
   }
 
-  const snapshotMeta = buildCompactSnapshotMeta(next, false as const, prev);
+  // Tylko bieżące zmiany cen surowców (zamiast 24x historii i 20x świec co tick!)
+  const resourcePriceUpdates: CompactResourcePriceUpdate[] = [];
+  for (let i = 0; i < next.resourcePrices.length; i++) {
+    const nrp = next.resourcePrices[i];
+    const prp = prev.resourcePrices[i];
+    const lastCandle = nrp.candles[nrp.candles.length - 1];
+    const prevLastCandle = prp?.candles[prp.candles.length - 1];
+    if (
+      !prp ||
+      prp.price !== nrp.price ||
+      prp.supply !== nrp.supply ||
+      prp.demand !== nrp.demand ||
+      (lastCandle && lastCandle.tick !== prevLastCandle?.tick)
+    ) {
+      const candleTuple: [number, number, number, number, number] | undefined =
+        lastCandle && lastCandle.tick !== prevLastCandle?.tick
+          ? [
+              lastCandle.tick,
+              lastCandle.open,
+              lastCandle.high,
+              lastCandle.low,
+              lastCandle.close,
+            ]
+          : undefined;
+      resourcePriceUpdates.push({
+        type: nrp.type,
+        price: nrp.price,
+        previousPrice: nrp.previousPrice,
+        changePercent: nrp.changePercent,
+        supply: Number(nrp.supply.toFixed(1)),
+        demand: Number(nrp.demand.toFixed(1)),
+        ...(candleTuple ? { c: candleTuple } : {}),
+      });
+    }
+  }
 
-  return {
-    __delta: true,
+  // Lekkie różnice graczy (statsAccum synchronizowane co 10 ticków lub po zakończeniu meczu)
+  const includeStatsAccum = next.time.tick % 10 === 0 || Boolean(next.winnerId);
+  const prevById = new Map(prev.players.map((p) => [p.id, p]));
+  const playerDeltas = next.players.map((np) =>
+    buildCompactPlayerDelta(prevById.get(np.id), np, viewerPlayerId, includeStatsAccum)
+  );
+
+  // Przyrostowe artykuły prasowe: zawsze najnowsze 16 (slice(0, 16)), wysyłane tylko nowo dodane (~0.3 KB zamiast ~6.5 KB!)
+  let newsAdded: GameState['news'] | undefined;
+  if (next.news.length >= prev.news.length && (prev.news[0]?.id !== next.news[0]?.id || prev.news.length !== next.news.length)) {
+    const prevNewsIds = new Set(prev.news.slice(0, 24).map((n) => n.id));
+    const fresh = next.news.slice(0, 16).filter((n) => !prevNewsIds.has(n.id));
+    if (fresh.length > 0) {
+      newsAdded = fresh;
+    }
+  }
+
+  // Najnowsza próbka statystyk meczu (zamiast 48 próbek co tick!)
+  const nextStats = next.matchStatsHistory ?? [];
+  const prevStats = prev.matchStatsHistory ?? [];
+  const latestMatchStatSample =
+    nextStats.length > 0 &&
+    (nextStats.length !== prevStats.length ||
+      nextStats[nextStats.length - 1]?.tick !== prevStats[prevStats.length - 1]?.tick)
+      ? nextStats[nextStats.length - 1]
+      : undefined;
+
+  const snapshotMeta = buildCompactSnapshotMeta(next, false as const, viewerPlayerId, prev);
+
+  return toJsonSafe({
+    __delta: true as const,
     ...(seq !== undefined ? { seq } : {}),
     ...(hostSyncHealth !== undefined ? { hostSyncHealth } : {}),
     changedPlots,
+    ...(buildingMetrics.length > 0 ? { buildingMetrics } : {}),
+    ...(resourcePriceUpdates.length > 0 ? { resourcePriceUpdates } : {}),
+    playerDeltas,
+    ...(latestMatchStatSample ? { latestMatchStatSample } : {}),
+    ...(newsAdded ? { newsAdded } : {}),
     snapshotMeta,
-  };
+  });
 }
 
 export function applyStateDelta(current: GameState, delta: GameStateDelta): GameState {
   let updatedPlots = current.plots;
-  if (delta.changedPlots.length > 0) {
+  const hasPlotPatches =
+    delta.changedPlots.length > 0 || (delta.buildingMetrics?.length ?? 0) > 0;
+  if (hasPlotPatches) {
     updatedPlots = [...current.plots];
     const idxById = new Map<string, number>();
     for (let i = 0; i < updatedPlots.length; i++) {
@@ -792,11 +1330,150 @@ export function applyStateDelta(current: GameState, delta: GameStateDelta): Game
         updatedPlots[idx] = stripLegacySseFromPlot(cp);
       }
     }
+    if (delta.buildingMetrics && delta.buildingMetrics.length > 0) {
+      for (const m of delta.buildingMetrics) {
+        const idx = idxById.get(m.p);
+        if (idx === undefined) continue;
+        const origPlot = updatedPlots[idx];
+        if (!origPlot.building) continue;
+        const mask = m.nf ?? 0;
+        const nextBldg = {
+          ...origPlot.building,
+          revenue: m.r,
+          netProfit: m.n,
+          condition: m.c,
+          damagePercent: m.d,
+          efficiency: m.e,
+          ...(m.fs !== undefined ? { fuelStored: m.fs } : {}),
+          ...(m.fl !== undefined ? { fuelLevel: m.fl } : {}),
+          ...(m.ap !== undefined ? { activeResearchProgress: m.ap } : {}),
+          status: {
+            ...origPlot.building.status,
+            noFuel: Boolean(mask & 1),
+            noPower: Boolean(mask & 2),
+            noWater: Boolean(mask & 4),
+            missingInputs: Boolean(mask & 8),
+            storageFull: Boolean(mask & 16),
+            noRoadLink: Boolean(mask & 32),
+          },
+        };
+        updatedPlots[idx] = { ...origPlot, building: nextBldg };
+      }
+    }
+  }
+
+  let updatedResourcePrices = delta.snapshotMeta.resourcePrices ?? current.resourcePrices;
+  if (delta.resourcePriceUpdates && delta.resourcePriceUpdates.length > 0) {
+    const updMap = new Map(delta.resourcePriceUpdates.map((u) => [u.type, u]));
+    updatedResourcePrices = updatedResourcePrices.map((rp) => {
+      const u = updMap.get(rp.type);
+      if (!u) return rp;
+      const decodedCandle = u.c
+        ? {
+            tick: u.c[0],
+            open: u.c[1],
+            high: u.c[2],
+            low: u.c[3],
+            close: u.c[4],
+          }
+        : undefined;
+      const isNewCandle =
+        Boolean(decodedCandle) && rp.candles[rp.candles.length - 1]?.tick !== decodedCandle!.tick;
+      const nextHistory = isNewCandle ? [...rp.history.slice(-23), u.price] : rp.history;
+      const nextCandles = isNewCandle ? [...rp.candles.slice(-19), decodedCandle!] : rp.candles;
+      return {
+        ...rp,
+        price: u.price,
+        previousPrice: u.previousPrice,
+        changePercent: u.changePercent,
+        supply: u.supply,
+        demand: u.demand,
+        history: nextHistory,
+        candles: nextCandles,
+      };
+    });
+  }
+
+  let updatedPlayers = delta.snapshotMeta.players ?? current.players;
+  if (delta.playerDeltas && delta.playerDeltas.length > 0) {
+    const pdMap = new Map(delta.playerDeltas.map((pd) => [pd.id, pd]));
+    updatedPlayers = updatedPlayers.map((pl) => {
+      const pd = pdMap.get(pl.id);
+      if (!pd) return pl;
+      const nextFinHistory =
+        pd.latestFinancialPoint &&
+        pl.financialHistory[pl.financialHistory.length - 1]?.tick !== pd.latestFinancialPoint.tick
+          ? [...pl.financialHistory.slice(-23), pd.latestFinancialPoint]
+          : pl.financialHistory;
+      return {
+        ...pl,
+        cash: pd.cash,
+        netWorth: pd.netWorth,
+        incomePerMin: pd.incomePerMin,
+        expensesPerMin: pd.expensesPerMin,
+        cashFlowPerMin: pd.cashFlowPerMin,
+        electricityBalance: pd.electricityBalance,
+        waterBalance: pd.waterBalance,
+        sewageBalance: pd.sewageBalance ?? pl.sewageBalance,
+        wasteBalance: pd.wasteBalance ?? pl.wasteBalance,
+        researchPoints: pd.researchPoints,
+        skillPoints: pd.skillPoints,
+        reputation: pd.reputation,
+        militaryPower: pd.militaryPower,
+        influence: pd.influence,
+        corporationLevel: pd.corporationLevel,
+        ownedPlotCount: pd.ownedPlotCount ?? pl.ownedPlotCount,
+        inspectionRisk: pd.inspectionRisk,
+        isEliminated: pd.isEliminated,
+        insolvencyGraceTicks: pd.insolvencyGraceTicks ?? pl.insolvencyGraceTicks,
+        activeTaxReliefTicks: pd.activeTaxReliefTicks,
+        totalRevenueEarned: pd.totalRevenueEarned,
+        coalitionId: pd.coalitionId !== undefined ? pd.coalitionId : pl.coalitionId,
+        leftCoalitionCooldown: pd.leftCoalitionCooldown ?? pl.leftCoalitionCooldown,
+        strategicStrikesFired: pd.strategicStrikesFired ?? pl.strategicStrikesFired,
+        sanctionsTicksRemaining: pd.sanctionsTicksRemaining ?? pl.sanctionsTicksRemaining,
+        connectionStatus: pd.connectionStatus ?? pl.connectionStatus,
+        financialHistory: nextFinHistory,
+        warehouseStockpile: pd.warehouseStockpile ?? pl.warehouseStockpile,
+        stockLocations: pd.stockLocations ?? pl.stockLocations,
+        actionCooldowns: pd.actionCooldowns ?? pl.actionCooldowns,
+        lastTickRevenueByCategory: pd.lastTickRevenueByCategory ?? pl.lastTickRevenueByCategory,
+        lastTickCostsByCategory: pd.lastTickCostsByCategory ?? pl.lastTickCostsByCategory,
+        lastTickTaxes: pd.lastTickTaxes ?? pl.lastTickTaxes,
+        globalTech: pd.globalTech ?? pl.globalTech,
+        entrepreneurSkills: pd.entrepreneurSkills ?? pl.entrepreneurSkills,
+        loans: pd.loans ?? pl.loans,
+        bonds: pd.bonds ?? pl.bonds,
+        treasuryBonds: pd.treasuryBonds ?? pl.treasuryBonds,
+        spiedPlayers: pd.spiedPlayers ?? pl.spiedPlayers,
+        secretGoals: pd.secretGoals ?? pl.secretGoals,
+        revealedFogPlots: pd.revealedFogPlots ?? pl.revealedFogPlots,
+        statsAccum: pd.statsAccum ?? pl.statsAccum,
+      };
+    });
+  }
+
+  let updatedMatchStats = delta.snapshotMeta.matchStatsHistory ?? current.matchStatsHistory ?? [];
+  if (
+    delta.latestMatchStatSample &&
+    updatedMatchStats[updatedMatchStats.length - 1]?.tick !== delta.latestMatchStatSample.tick
+  ) {
+    updatedMatchStats = [...updatedMatchStats.slice(-47), delta.latestMatchStatSample];
+  }
+
+  let updatedNews = delta.snapshotMeta.news ?? current.news;
+  if (delta.newsAdded && delta.newsAdded.length > 0) {
+    const addedIds = new Set(delta.newsAdded.map((n) => n.id));
+    updatedNews = [...delta.newsAdded, ...updatedNews.filter((n) => !addedIds.has(n.id))].slice(0, 16);
   }
 
   return {
     ...current,
     ...delta.snapshotMeta,
+    news: updatedNews,
+    players: updatedPlayers,
+    resourcePrices: updatedResourcePrices,
+    matchStatsHistory: updatedMatchStats,
     vehicles: delta.snapshotMeta.vehicles ?? current.vehicles,
     transportLines: delta.snapshotMeta.transportLines ?? current.transportLines,
     plots: updatedPlots,
@@ -807,13 +1484,14 @@ export function applyStateDelta(current: GameState, delta: GameStateDelta): Game
 
 function chunkSerializedPayload(
   payloadJson: string,
-  transferIdPrefix: string
+  transferIdPrefix: string,
+  maxChunkBytes = MAX_WEBRTC_CHUNK_BYTES
 ): NetworkMessage[] {
   const transferId = `${transferIdPrefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const payloadEnvelopeBytes = 256;
   const rawChunks = splitJsonIntoByteChunks(
     payloadJson,
-    Math.floor((MAX_WEBRTC_CHUNK_BYTES - payloadEnvelopeBytes) * 0.72)
+    Math.floor((maxChunkBytes - payloadEnvelopeBytes) * 0.78)
   );
 
   const finalChunks: string[] = [];
@@ -827,13 +1505,13 @@ function chunkSerializedPayload(
         data: part,
       })
     );
-    if (wrappedLen <= MAX_WEBRTC_CHUNK_BYTES) {
+    if (wrappedLen <= maxChunkBytes) {
       finalChunks.push(part);
     } else {
       finalChunks.push(
         ...splitJsonIntoByteChunks(
           part,
-          Math.floor((MAX_WEBRTC_CHUNK_BYTES - payloadEnvelopeBytes) * 0.5)
+          Math.floor((maxChunkBytes - payloadEnvelopeBytes) * 0.55)
         )
       );
     }
@@ -853,31 +1531,35 @@ export function buildStateDeltaMessages(
   next: GameState,
   transferIdPrefix = 'delta',
   seq?: number,
-  hostSyncHealth?: SyncHealthStatus
+  hostSyncHealth?: SyncHealthStatus,
+  opts?: { maxChunkBytes?: number; viewerPlayerId?: string }
 ): NetworkMessage[] {
-  const delta = buildStateDelta(prev, next, seq, hostSyncHealth);
+  const maxChunkBytes = opts?.maxChunkBytes ?? MAX_WEBRTC_CHUNK_BYTES;
+  const delta = buildStateDelta(prev, next, seq, hostSyncHealth, opts?.viewerPlayerId);
   const directMsg: NetworkMessage = { kind: 'STATE_DELTA', delta };
   const directJson = JSON.stringify(directMsg);
-  if (getUtf8ByteLength(directJson) <= MAX_WEBRTC_CHUNK_BYTES) {
+  if (getUtf8ByteLength(directJson) <= maxChunkBytes) {
     return [directMsg];
   }
-  return chunkSerializedPayload(JSON.stringify(delta), transferIdPrefix);
+  return chunkSerializedPayload(JSON.stringify(delta), transferIdPrefix, maxChunkBytes);
 }
 
 /**
- * Buduje listę komunikatów (pojedynczy STATE_SYNC albo chunki <= 16 KB) do wysłania przez DataChannel.
+ * Buduje listę komunikatów (pojedynczy STATE_SYNC albo chunki <= maxChunkBytes) do wysłania przez DataChannel / WS.
  */
 export function buildStateSyncMessages(
   state: GameState,
-  transferIdPrefix = 'sync'
+  transferIdPrefix = 'sync',
+  opts?: { maxChunkBytes?: number; viewerPlayerId?: string }
 ): NetworkMessage[] {
-  const safe = sanitizeStateForNetwork(state);
+  const maxChunkBytes = opts?.maxChunkBytes ?? MAX_WEBRTC_CHUNK_BYTES;
+  const safe = sanitizeStateForNetwork(state, opts?.viewerPlayerId);
   const directMsg: NetworkMessage = { kind: 'STATE_SYNC', state: safe };
   const directJson = JSON.stringify(directMsg);
-  if (getUtf8ByteLength(directJson) <= MAX_WEBRTC_CHUNK_BYTES) {
+  if (getUtf8ByteLength(directJson) <= maxChunkBytes) {
     return [directMsg];
   }
-  return chunkSerializedPayload(JSON.stringify(safe), transferIdPrefix);
+  return chunkSerializedPayload(JSON.stringify(safe), transferIdPrefix, maxChunkBytes);
 }
 
 export function translatePeerError(err: unknown): string {
@@ -1126,6 +1808,9 @@ export class MultiplayerManager {
   private activeTransport: NetworkTransportMode = getPreferredTransportMode();
   private supabaseRoom: SupabaseRealtimeRoom | null = null;
   private hostRoomPassword = '';
+  private hostRoomPasswordHash = '';
+  private playerSessionTokens: Map<string, string> = new Map();
+  private localSessionToken: string | null = null;
   private bannedPeerIds: Set<string> = new Set();
   private bannedIdentityKeys: Set<string> = new Set();
   private lastRoomCreatedAt = 0;
@@ -1233,6 +1918,9 @@ export class MultiplayerManager {
     this.disconnect();
     this.hostRoomPassword = (opts?.roomPassword ?? '').trim().slice(0, 24);
     const roomCode = generateRoomCode();
+    this.hostRoomPasswordHash = this.hostRoomPassword
+      ? await hashRoomPasswordSha256(roomCode, this.hostRoomPassword)
+      : '';
     const peerId = roomCodeToPeerId(roomCode);
     this.isHostFlag = true;
     this.localPlayerId = 'player_1';
@@ -1482,7 +2170,7 @@ export class MultiplayerManager {
         return;
       }
 
-      if (this.hostRoomPassword && (msg.password ?? '').trim() !== this.hostRoomPassword) {
+      if (this.hostRoomPasswordHash && (msg.passwordHash ?? '') !== this.hostRoomPasswordHash) {
         conn.send({
           kind: 'join_rejected',
           reason: en
@@ -1505,13 +2193,16 @@ export class MultiplayerManager {
       }
 
       if (this.lobby.gameStarted) {
-        // Pozwól na ponowne dołączenie gracza po odświeżeniu strony / 60s oknie powrotu
-        const reconnecting = this.lobby.players.find(
-          (p) =>
-            !p.isAI &&
-            !p.isHost &&
-            ((p.name && p.name === nickCheck.sanitized) || (p.companyName && p.companyName === compCheck.sanitized))
-        );
+        // Bezpieczny reconnect po zerwaniu łącza — WYMAGA dopasowanego tajnego sessionToken (blokuje przejęcie slotu po samym nicku!)
+        const providedToken = (msg.sessionToken ?? '').trim();
+        const reconnecting = providedToken
+          ? this.lobby.players.find(
+              (p) =>
+                !p.isAI &&
+                !p.isHost &&
+                this.playerSessionTokens.get(p.id) === providedToken
+            )
+          : undefined;
         if (reconnecting) {
           reconnecting.peerId = conn.peer;
           reconnecting.connected = true;
@@ -1520,6 +2211,7 @@ export class MultiplayerManager {
           conn.send({
             kind: 'join_accepted',
             assignedPlayerId: reconnecting.id,
+            sessionToken: providedToken,
             lobby: this.lobby,
           } satisfies NetworkMessage);
           this.callbacks.onClientReconnected?.(reconnecting.id);
@@ -1532,8 +2224,8 @@ export class MultiplayerManager {
         conn.send({
           kind: 'join_rejected',
           reason: en
-            ? 'This match has already started.'
-            : 'Rozgrywka w tym pokoju już się rozpoczęła.',
+            ? 'This match has already started (valid session token required to reconnect).'
+            : 'Rozgrywka w tym pokoju już się rozpoczęła (powrót wymaga ważnego tokenu sesji).',
         } satisfies NetworkMessage);
         return;
       }
@@ -1547,6 +2239,7 @@ export class MultiplayerManager {
         conn.send({
           kind: 'join_accepted',
           assignedPlayerId: existingPlayer.id,
+          sessionToken: this.playerSessionTokens.get(existingPlayer.id),
           lobby: this.lobby,
         } satisfies NetworkMessage);
         return;
@@ -1571,6 +2264,8 @@ export class MultiplayerManager {
 
       const nextIdx = this.lobby.players.length + 1;
       const newPlayerId = `player_${Date.now().toString(36).slice(-4)}_${nextIdx}`;
+      const sessionToken = generateSessionToken();
+      this.playerSessionTokens.set(newPlayerId, sessionToken);
       const usedColors = new Set(this.lobby.players.map((p) => p.color));
       const pickedColor =
         !usedColors.has(msg.color) && msg.color
@@ -1581,8 +2276,8 @@ export class MultiplayerManager {
       const lp: LobbyPlayer = {
         id: newPlayerId,
         peerId: conn.peer,
-        name: msg.name || `Gracz ${nextIdx}`,
-        companyName: msg.companyName || `Korporacja ${nextIdx}`,
+        name: nickCheck.sanitized || `Gracz ${nextIdx}`,
+        companyName: compCheck.sanitized || `Korporacja ${nextIdx}`,
         color: pickedColor,
         isHost: false,
         isAI: false,
@@ -1599,24 +2294,64 @@ export class MultiplayerManager {
       conn.send({
         kind: 'join_accepted',
         assignedPlayerId: newPlayerId,
+        sessionToken,
         lobby: this.lobby,
       } satisfies NetworkMessage);
 
       this.broadcastLobby();
     } else if (msg.kind === 'player_ready') {
-      const lp = this.lobby.players.find((p) => p.id === msg.playerId);
+      // Bezwzględna weryfikacja nadawcy: klient może zmieniać gotowość wyłącznie dla własnego ID!
+      const boundPid = this.peerToPlayerId.get(conn.peer);
+      if (!boundPid || boundPid !== msg.playerId) {
+        return;
+      }
+      const lp = this.lobby.players.find((p) => p.id === boundPid);
       if (lp) {
-        lp.ready = msg.ready;
-        if (msg.name) lp.name = msg.name;
-        if (msg.companyName) lp.companyName = msg.companyName;
+        lp.ready = Boolean(msg.ready);
+        if (msg.name) {
+          const nc = validateCleanText(msg.name, { minLen: 2, maxLen: 24 });
+          if (nc.ok) lp.name = nc.sanitized;
+        }
+        if (msg.companyName) {
+          const cc = validateCleanText(msg.companyName, { minLen: 2, maxLen: 36 });
+          if (cc.ok) lp.companyName = cc.sanitized;
+        }
         if (msg.color) lp.color = msg.color;
         if (msg.archetype) lp.archetype = msg.archetype;
         if (msg.playerCard) lp.playerCard = msg.playerCard;
         this.broadcastLobby();
       }
     } else if (msg.kind === 'player_action') {
-      const scenarioId = this.lastBroadcastedState?.settings?.scenarioId ?? this.lobby?.scenarioId;
+      const boundPid = this.peerToPlayerId.get(conn.peer);
       const act = msg.action;
+      // P0-SEC-01: Bezwzględna autoryzacja nadawcy — odrzuć każdą próbę podszycia się pod Hosta lub innego gracza!
+      if (!boundPid || !act || act.playerId !== boundPid) {
+        console.warn('[MP Security] Rejected spoofed player_action from peer', conn.peer, {
+          boundPid,
+          claimedPlayerId: act?.playerId,
+          type: act?.type,
+        });
+        return;
+      }
+      // Walidacja wszystkich parametrów liczbowych (blokuje NaN / Infinity / ujemne kwoty)
+      if (!validateIncomingPlayerActionNumbers(act)) {
+        console.warn('[MP Security] Rejected invalid numeric player_action from', boundPid, act.type);
+        return;
+      }
+      // Zablokuj bezpośrednią zmianę prędkości przez klienta (klient wysyła requestSpeedChange / startSpeedVote)
+      if (act.type === 'setSpeed') {
+        const en = getCurrentLanguage() === 'en';
+        this.sendActionFeedbackToClient(
+          boundPid,
+          false,
+          en
+            ? 'Only the Host can change game speed directly.'
+            : 'Tylko Host może bezpośrednio zmieniać prędkość gry.'
+        );
+        return;
+      }
+
+      const scenarioId = this.lastBroadcastedState?.settings?.scenarioId ?? this.lobby?.scenarioId;
       const isMissileOnlyAction =
         act.type === 'launchSiloMissile' ||
         (act.type === 'buildOnPlot' &&
@@ -1624,7 +2359,7 @@ export class MultiplayerManager {
       if (isMissileOnlyAction && scenarioId !== 'missile_warfare') {
         const en = getCurrentLanguage() === 'en';
         this.sendActionFeedbackToClient(
-          act.playerId,
+          boundPid,
           false,
           en
             ? 'Missile Silos and Anti-Missile Shields are restricted to Missile Warfare.'
@@ -1632,23 +2367,29 @@ export class MultiplayerManager {
         );
         return;
       }
-      this.callbacks.onClientAction?.(act);
+      this.callbacks.onClientAction?.({ ...act, playerId: boundPid });
     } else if (msg.kind === 'GAME_STARTED_ACK') {
-      const pid = msg.playerId || this.peerToPlayerId.get(conn.peer);
-      if (pid) {
-        this.ackedPlayerIds.add(pid);
+      const boundPid = this.peerToPlayerId.get(conn.peer);
+      if (boundPid) {
+        this.ackedPlayerIds.add(boundPid);
         if (this.areAllClientsAcked()) {
           this.stopStartRetry();
         }
       }
     } else if (msg.kind === 'REQUEST_FULL_SYNC') {
-      const pid = msg.playerId || this.peerToPlayerId.get(conn.peer) || '';
-      if (pid) {
-        this.peerToPlayerId.set(conn.peer, pid);
+      let authorizedPid = this.peerToPlayerId.get(conn.peer);
+      if (!authorizedPid && msg.playerId && msg.sessionToken) {
+        if (this.playerSessionTokens.get(msg.playerId) === msg.sessionToken) {
+          authorizedPid = msg.playerId;
+          this.peerToPlayerId.set(conn.peer, authorizedPid);
+        }
+      }
+      if (!authorizedPid) {
+        return;
       }
       const currentState = this.callbacks.onRequestFullSync?.() ?? this.lastBroadcastedState;
       if (currentState) {
-        this.sendStartAndSyncToConn(conn, pid, currentState);
+        this.sendStartAndSyncToConn(conn, authorizedPid, currentState);
       }
     }
   }
@@ -1704,6 +2445,10 @@ export class MultiplayerManager {
         if (this.joinAttemptSeq !== attemptToken) return;
         accepted = true;
         this.localPlayerId = msg.assignedPlayerId;
+        if (msg.sessionToken) {
+          this.localSessionToken = msg.sessionToken;
+          saveRoomSessionToken(normalizedCode, msg.sessionToken);
+        }
         const normalizedLobby: LobbyState = {
           ...msg.lobby,
           disastersEnabled: msg.lobby.disastersEnabled ?? false,
@@ -1835,6 +2580,8 @@ export class MultiplayerManager {
     }
 
     this.hostConn = link as unknown as DataConnection;
+    const passwordHash = password ? await hashRoomPasswordSha256(normalizedCode, password) : undefined;
+    const existingToken = loadRoomSessionToken(normalizedCode);
     const joinPayload: NetworkMessage = {
       kind: 'join_request',
       name: playerName,
@@ -1842,7 +2589,8 @@ export class MultiplayerManager {
       color,
       archetype,
       playerCard,
-      password,
+      passwordHash,
+      sessionToken: existingToken,
     };
 
     return new Promise((resolve) => {
@@ -2062,15 +2810,23 @@ export class MultiplayerManager {
               ? 'Connected to Host — awaiting approval...'
               : 'Połączono z Hostem — oczekiwanie na dołączenie...'
           );
-          conn.send({
-            kind: 'join_request',
-            name: playerName,
-            companyName,
-            color,
-            archetype,
-            playerCard,
-            password,
-          } satisfies NetworkMessage);
+          void (async () => {
+            const passwordHash = password
+              ? await hashRoomPasswordSha256(normalizedCode, password)
+              : undefined;
+            const existingToken = loadRoomSessionToken(normalizedCode);
+            if (settled || this.joinAttemptSeq !== attemptToken || this.hostConn !== conn) return;
+            conn.send({
+              kind: 'join_request',
+              name: playerName,
+              companyName,
+              color,
+              archetype,
+              playerCard,
+              passwordHash,
+              sessionToken: existingToken,
+            } satisfies NetworkMessage);
+          })();
         });
 
         this.bindClientJoinHandshakeHandlers({
@@ -2558,6 +3314,7 @@ export class MultiplayerManager {
     this.hostConn.send({
       kind: 'REQUEST_FULL_SYNC',
       playerId: this.localPlayerId,
+      sessionToken: this.localSessionToken ?? undefined,
     } satisfies NetworkMessage);
   }
 
@@ -2759,6 +3516,12 @@ export class MultiplayerManager {
     }
   }
 
+  private getActiveChunkLimit(): number {
+    return this.activeTransport === 'supabase'
+      ? MAX_SUPABASE_CHUNK_BYTES
+      : MAX_WEBRTC_CHUNK_BYTES;
+  }
+
   private sendStartAndSyncToConn(
     conn: DataConnection,
     assignedPlayerId: string,
@@ -2776,7 +3539,12 @@ export class MultiplayerManager {
       startedAt,
     } satisfies NetworkMessage);
 
-    const msgs = precomputedMessages ?? buildStateSyncMessages(state, 'full');
+    const msgs =
+      precomputedMessages ??
+      buildStateSyncMessages(state, 'full', {
+        maxChunkBytes: this.getActiveChunkLimit(),
+        viewerPlayerId: assignedPlayerId || undefined,
+      });
     this.sendMessagesToConn(conn, msgs);
   }
 
@@ -2826,28 +3594,16 @@ export class MultiplayerManager {
     this.lastStartTimestamp = Date.now();
     this.lastSyncSentAt = Date.now();
 
-    const syncMessages = buildStateSyncMessages(state, 'start');
+    const chunkLimit = this.getActiveChunkLimit();
     const startedAt = this.lastStartTimestamp;
-    if (this.activeTransport === 'supabase' && this.supabaseRoom) {
-      for (const [peerId, conn] of this.clientConns.entries()) {
-        if (!conn.open) continue;
-        const pid = this.peerToPlayerId.get(peerId) ?? '';
-        conn.send({
-          kind: 'GAME_START',
-          lobby: this.lobby,
-          mapSize: state.settings.mapSize,
-          seedTick: state.time.tick,
-          assignedPlayerId: pid,
-          startedAt,
-        } satisfies NetworkMessage);
-      }
-      this.supabaseRoom.broadcastMessagesToAll(syncMessages);
-    } else {
-      for (const [peerId, conn] of this.clientConns.entries()) {
-        if (!conn.open) continue;
-        const pid = this.peerToPlayerId.get(peerId) ?? '';
-        this.sendStartAndSyncToConn(conn, pid, state, syncMessages);
-      }
+    for (const [peerId, conn] of this.clientConns.entries()) {
+      if (!conn.open) continue;
+      const pid = this.peerToPlayerId.get(peerId) ?? '';
+      const perClientMsgs = buildStateSyncMessages(state, 'start', {
+        maxChunkBytes: chunkLimit,
+        viewerPlayerId: pid || undefined,
+      });
+      this.sendStartAndSyncToConn(conn, pid, state, perClientMsgs);
     }
 
     this.stopStartRetry();
@@ -2859,36 +3615,20 @@ export class MultiplayerManager {
           return;
         }
         const latestState = this.callbacks.onRequestFullSync?.() ?? this.lastBroadcastedState ?? state;
-        const retryMessages = buildStateSyncMessages(latestState, `retry${this.startRetryAttempts}`);
-        if (this.activeTransport === 'supabase' && this.supabaseRoom && this.lobby) {
-          let sentAny = false;
-          for (const [peerId, conn] of this.clientConns.entries()) {
-            if (!conn.open) continue;
-            const pid = this.peerToPlayerId.get(peerId) ?? peerId;
-            if (pid && this.ackedPlayerIds.has(pid)) continue;
-            sentAny = true;
-            conn.send({
-              kind: 'GAME_START',
-              lobby: this.lobby,
-              mapSize: latestState.settings.mapSize,
-              seedTick: latestState.time.tick,
-              assignedPlayerId: pid,
-              startedAt: this.lastStartTimestamp || Date.now(),
-            } satisfies NetworkMessage);
-          }
-          if (sentAny) {
-            this.supabaseRoom.broadcastMessagesToAll(retryMessages);
-          }
-        } else {
-          for (const [peerId, conn] of this.clientConns.entries()) {
-            if (!conn.open) continue;
-            const pid = this.peerToPlayerId.get(peerId) ?? peerId;
-            if (pid && this.ackedPlayerIds.has(pid)) continue;
-            this.sendStartAndSyncToConn(conn, pid, latestState, retryMessages);
-          }
+        const limit = this.getActiveChunkLimit();
+        for (const [peerId, conn] of this.clientConns.entries()) {
+          if (!conn.open) continue;
+          const pid = this.peerToPlayerId.get(peerId) ?? '';
+          if (pid && this.ackedPlayerIds.has(pid)) continue;
+          const retryMsgs = buildStateSyncMessages(latestState, `retry${this.startRetryAttempts}`, {
+            maxChunkBytes: limit,
+            viewerPlayerId: pid || undefined,
+          });
+          this.sendStartAndSyncToConn(conn, pid, latestState, retryMsgs);
         }
       }, START_RETRY_INTERVAL_MS) as unknown as number;
     }
+    void startedAt;
   }
 
   broadcastGameOver(state: GameState): void {
@@ -3024,15 +3764,8 @@ export class MultiplayerManager {
       now - this.lastFullSyncAt >= FULL_SYNC_MAX_AGE_MS;
 
     const nextSeq = sendFull ? this.outboundDeltaSeq : ++this.outboundDeltaSeq;
-    const syncMessages = sendFull
-      ? buildStateSyncMessages(state, 'tick')
-      : buildStateDeltaMessages(
-          this.lastDeltaBaseline!,
-          state,
-          'delta',
-          nextSeq,
-          this.syncHealthState
-        );
+    const prevBaseline = this.lastDeltaBaseline;
+    const chunkLimit = this.getActiveChunkLimit();
 
     this.lastDeltaBaseline = state;
     if (sendFull) {
@@ -3042,18 +3775,26 @@ export class MultiplayerManager {
       this.deltasSinceFull += 1;
     }
 
-    if (this.activeTransport === 'supabase' && this.supabaseRoom) {
-      this.supabaseRoom.broadcastMessagesToAll(syncMessages);
-      return;
-    }
-
-    for (const conn of this.clientConns.values()) {
+    // Per-client redaction (anty-maphack: ukrywa niezeskanowane złoża i tajne cele rywali przed F12!)
+    for (const [peerId, conn] of this.clientConns.entries()) {
       if (!conn.open) continue;
-      const buffered = (conn as unknown as { dataChannel?: { bufferedAmount?: number } }).dataChannel
-        ?.bufferedAmount ?? 0;
-      if (!force && buffered > MAX_BUFFERED_AMOUNT_BYTES) {
-        continue;
+      if (this.activeTransport !== 'supabase') {
+        const buffered = (conn as unknown as { dataChannel?: { bufferedAmount?: number } }).dataChannel
+          ?.bufferedAmount ?? 0;
+        if (!force && buffered > MAX_BUFFERED_AMOUNT_BYTES) {
+          continue;
+        }
       }
+      const viewerId = this.peerToPlayerId.get(peerId) || undefined;
+      const syncMessages = sendFull
+        ? buildStateSyncMessages(state, 'tick', {
+            maxChunkBytes: chunkLimit,
+            viewerPlayerId: viewerId,
+          })
+        : buildStateDeltaMessages(prevBaseline!, state, 'delta', nextSeq, this.syncHealthState, {
+            maxChunkBytes: chunkLimit,
+            viewerPlayerId: viewerId,
+          });
       this.sendMessagesToConn(conn, syncMessages);
     }
   }
@@ -3224,6 +3965,9 @@ export class MultiplayerManager {
     this.lobby = null;
     this.isHostFlag = false;
     this.hostRoomPassword = '';
+    this.hostRoomPasswordHash = '';
+    this.playerSessionTokens.clear();
+    this.localSessionToken = null;
     this.bannedPeerIds.clear();
     this.bannedIdentityKeys.clear();
     this.setStage('idle', '');

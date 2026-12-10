@@ -1,4 +1,4 @@
-import { DIFFICULTY_PRESETS, GOVERNMENT_CONFIGS } from '../config/gameConfig';
+import { DIFFICULTY_PRESETS, GAME_CONFIG, GOVERNMENT_CONFIGS } from '../config/gameConfig';
 import { BUILDING_DEFINITIONS } from '../data/buildings';
 import { EVENT_TEMPLATES } from '../data/events';
 import { RESOURCE_DEFINITIONS } from '../data/resources';
@@ -424,9 +424,10 @@ export function computeDynamicTaxAndZUS(state: GameState): { effectiveTaxRate: n
   const govTax = govCfg?.taxDelta ?? 0;
   const govZus = govCfg ? govCfg.zusMult - 1 : 0;
   const lawTaxCut = state.activeLaws.includes('corporate_deregulation') ? -0.02 : 0;
+  const baseTax = state.baseTaxRate ?? GAME_CONFIG.baseTaxRateCIT;
   return {
-    effectiveTaxRate: Math.max(0.06, Math.min(0.42, state.taxRate * preset.taxMult + taxDelta + govTax + lawTaxCut)),
-    effectiveZusMult: Math.max(0.7, Math.min(1.75, 1.0 + zusDelta + govZus)),
+    effectiveTaxRate: Math.max(0.06, Math.min(0.42, Number((baseTax * preset.taxMult + taxDelta + govTax + lawTaxCut).toFixed(4)))),
+    effectiveZusMult: Math.max(0.7, Math.min(1.75, Number((1.0 + zusDelta + govZus).toFixed(4)))),
   };
 }
 

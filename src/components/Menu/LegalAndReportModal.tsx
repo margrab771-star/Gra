@@ -52,50 +52,79 @@ export const LegalModal: React.FC<LegalModalProps> = ({ onClose }) => {
         <div className="p-5 overflow-y-auto space-y-4 text-xs sm:text-[13px] text-slate-300 leading-relaxed">
           <section className="space-y-1.5">
             <h3 className="font-bold text-amber-300 text-sm">
-              {en ? '1. Account Data & Privacy (GDPR / RODO)' : '1. Dane Konta i Prywatność (RODO / GDPR)'}
+              {en ? '1. Data Controller, Contact & Minimum Age (GDPR / RODO)' : '1. Administrator Danych, Kontakt i Minimalny Wiek (RODO / GDPR)'}
             </h3>
             <p>
               {en
-                ? 'Market Dominion stores only the minimum data needed to operate online accounts and multiplayer sessions: your email address (handled by Supabase Auth), chosen CEO nickname, company name, cosmetic unlocks, XP, level, M-Coins balance, and verified match results.'
-                : 'Market Dominion przechowuje wyłącznie dane niezbędne do działania kont online i sesji multiplayer: adres e-mail (obsługiwany przez Supabase Auth), wybrany pseudonim Prezesa, nazwę firmy, odblokowania kosmetyczne, XP, poziom, saldo Monet M oraz zweryfikowane wyniki meczów.'}
+                ? 'The Data Controller for Market Dominion Online is the operator of the Market Dominion web service. For all privacy, account, and GDPR/RODO inquiries, contact the operator via the built-in Report & Contact form ("Other" category) or the publisher contact address listed on the official project page.'
+                : 'Administratorem danych osobowych w serwisie Market Dominion Online jest operator projektu Market Dominion. W sprawach dotyczących prywatności, konta oraz realizacji praw RODO możesz skontaktować się przez wbudowany formularz zgłoszeń (kategoria „Inne”) lub adres kontaktowy wskazany na oficjalnej stronie projektu.'}
             </p>
             <p>
               {en
-                ? 'Guest Mode saves progress locally in browser storage (localStorage). Registered users may permanently delete their account and associated profile data at any time from Account Settings.'
-                : 'Tryb Gościa zapisuje postępy lokalnie w przeglądarce (localStorage). Zarejestrowani gracze mogą w dowolnym momencie trwale usunąć swoje konto oraz powiązane dane w Ustawieniach Konta.'}
+                ? 'Creating an online Cloud Account requires being at least 16 years old (in accordance with Art. 8 GDPR / Polish data protection law) or having verifiable parental/guardian consent. Guest Mode requires no account and stores progress strictly locally in your browser (localStorage).'
+                : 'Założenie konta w Chmurze wymaga ukończenia co najmniej 16 roku życia (zgodnie z art. 8 RODO) lub zgody opiekuna prawnego. Tryb Gościa nie wymaga rejestracji i zapisuje postęp wyłącznie lokalnie w Twojej przeglądarce (localStorage).'}
             </p>
           </section>
 
           <section className="space-y-1.5">
             <h3 className="font-bold text-sky-300 text-sm">
-              {en ? '2. Fair Play, Anti-Cheat & Virtual Currency' : '2. Zasady Fair Play, Anty-Cheat i Waluta M'}
+              {en ? '2. Data Processed, Purposes & Legal Bases (Art. 6 GDPR)' : '2. Zakres Danych, Cele i Podstawy Prawne (Art. 6 RODO)'}
+            </h3>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>
+                {en
+                  ? 'Account & Profile Data (Art. 6(1)(b) GDPR — service delivery): email address (authentication & password recovery via Supabase Auth), CEO nickname, company name, cosmetic unlocks, Battle Pass claims, XP, level, M-Coins balance, and verified leaderboard entries.'
+                  : 'Dane konta i profilu (art. 6 ust. 1 lit. b RODO — wykonanie usługi): adres e-mail (logowanie i odzyskiwanie hasła w Supabase Auth), pseudonim Prezesa, nazwa firmy, odblokowania kosmetyczne, postęp Karnetu, XP, poziom, saldo Monet M oraz zweryfikowane wyniki rankingu.'}
+              </li>
+              <li>
+                {en
+                  ? 'Security, Anti-Cheat & Reports (Art. 6(1)(f) GDPR — legitimate interest): rate-limit timestamps, session validation tokens, lobby directory metadata, and optional bug/abuse reports submitted by players to protect fair play and service availability.'
+                  : 'Bezpieczeństwo, Anty-Cheat i Zgłoszenia (art. 6 ust. 1 lit. f RODO — prawnie uzasadniony interes): znaczniki anty-spamowe, tokeny sesji, metadane pokoi oraz zgłoszenia błędów/nadużyć w celu zapewnienia bezpieczeństwa i uczciwej rozgrywki.'}
+              </li>
+            </ul>
+          </section>
+
+          <section className="space-y-1.5">
+            <h3 className="font-bold text-purple-300 text-sm">
+              {en ? '3. Sub-Processors & Multiplayer P2P IP Disclosure Notice' : '3. Podmioty Przetwarzające i Informacja o Adresie IP w Trybie P2P'}
             </h3>
             <p>
               {en
-                ? 'M-Coins are earned solely through gameplay progression and can only unlock cosmetic themes, HQ skins, frames, monuments, and non-P2W scenarios/archetypes. Attempting to tamper with network packets, client requests, or scores triggers server rejection.'
-                : 'Monety M zdobywa się wyłącznie poprzez rozgrywkę i służą do odblokowywania kosmetyki, skórek HQ, ramek, pomników oraz zbalansowanych scenariuszy i archetypów (0% Pay-to-Win). Próby manipulacji pakietami, żądaniami lub wynikami są odrzucane po stronie serwera.'}
+                ? 'To deliver the game online, data may be processed by trusted technical sub-processors: Supabase Inc. (authentication, PostgreSQL database, Realtime WebSocket relay), GitHub Pages / Cloudflare (static hosting & CDN), and PeerJS signaling / STUN-TURN relay providers (Metered) for establishing multiplayer connections. Where data is transferred outside the EEA, transfers rely on Standard Contractual Clauses (SCC).'
+                : 'W celu działania gry online korzystamy z zaufanych dostawców infrastruktury: Supabase Inc. (uwierzytelnianie, baza PostgreSQL, przekaźnik Realtime WebSocket), GitHub Pages / Cloudflare (hosting aplikacji i CDN) oraz serwerów sygnalizacyjnych PeerJS i przekaźników STUN/TURN (Metered). W przypadku transferu danych poza EOG stosowane są Standardowe Klauzule Umowne (SCC).'}
             </p>
+            <div className="p-2.5 rounded-lg bg-amber-950/35 border border-amber-500/40 text-amber-200 text-[11px] sm:text-xs">
+              <strong>{en ? '⚠️ Important P2P Privacy Notice: ' : '⚠️ Ważna informacja o prywatności P2P: '}</strong>
+              {en
+                ? 'In Standard Multiplayer Mode (direct WebRTC P2P), your public IP address is technically visible to other players in the same lobby so browsers can connect directly. If you prefer not to share your IP address with peers, switch to Fallback / Cloud Mode (Hotspot / Relay) in the Multiplayer Lobby or play Single Player.'
+                : 'W Trybie Standardowym Multiplayer (bezpośrednie połączenie WebRTC P2P) Twój publiczny adres IP jest technicznie widoczny dla pozostałych uczestników tego samego pokoju w celu zestawienia połączenia. Jeśli nie chcesz udostępniać adresu IP innym graczom, przełącz pokój na Tryb Awaryjny / Chmura (Hotspot) lub graj w Single Player.'}
+            </div>
           </section>
 
           <section className="space-y-1.5">
             <h3 className="font-bold text-emerald-300 text-sm">
-              {en ? '3. Community Conduct & Moderation' : '3. Kultura Rozgrywki i Moderacja'}
+              {en ? '4. Retention Periods & Your GDPR Rights (Art. 15–21)' : '4. Okres Przechowywania i Twoje Prawa RODO (Art. 15–21)'}
             </h3>
             <p>
               {en
-                ? 'Profanity, hate speech, XSS/HTML payloads, and impersonation of administrators or moderators are prohibited in nicknames, company names, lobby titles, and live chat. Room Hosts may kick disruptive participants from their lobby.'
-                : 'Zabronione jest używanie wulgaryzmów, mowy nienawiści, wstrzykiwania HTML/XSS oraz podszywania się pod administrację lub moderatorów w nickach, nazwach firm, nazwach pokoi i czacie. Host pokoju może usunąć gracza łamiącego zasady.'}
+                ? 'Cloud account data is retained until you delete your account. Idle public lobby entries are automatically purged after 2 minutes of inactivity. Submitted reports are kept for up to 12 months and are anonymized if you delete your account.'
+                : 'Dane konta w chmurze są przechowywane do momentu jego usunięcia. Nieaktywne wpisy na liście pokoi publicznych są automatycznie usuwane po 2 minutach. Zgłoszenia błędów i nadużyć przechowujemy maksymalnie 12 miesięcy — przy usunięciu konta zostają zanonimizowane.'}
+            </p>
+            <p>
+              {en
+                ? 'You have the right to access (Art. 15), rectify (Art. 16), erase ("right to be forgotten", Art. 17 — available immediately via "Permanently delete account" in Account Settings, which deletes your cloud profile, leaderboard records, and local PII), restrict processing (Art. 18), export local profile data (Art. 20), and object to processing (Art. 21). You also have the right to lodge a complaint with a supervisory authority (in Poland: Prezes Urzędu Ochrony Danych Osobowych — PUODO, uodo.gov.pl).'
+                : 'Masz prawo dostępu do danych (art. 15), ich sprostowania (art. 16), usunięcia („prawo do bycia zapomnianym”, art. 17 — dostępne natychmiast przyciskiem „Trwale usuń konto” w Ustawieniach Konta, które usuwa profil w chmurze, wpisy w rankingu i lokalne dane), ograniczenia przetwarzania (art. 18), przenoszenia danych (art. 20 — eksport profilu) oraz sprzeciwu (art. 21). Przysługuje Ci również prawo wniesienia skargi do organu nadzorczego: Prezesa Urzędu Ochrony Danych Osobowych (PUODO, uodo.gov.pl).'}
             </p>
           </section>
 
           <section className="space-y-1.5">
             <h3 className="font-bold text-rose-300 text-sm">
-              {en ? '4. Online Reports & Multiplayer Disclaimer' : '4. Zgłoszenia i Rozgrywka Sieciowa'}
+              {en ? '5. Fair Play, 0% Pay-to-Win & Community Conduct' : '5. Fair Play, 0% Pay-to-Win i Kultura Rozgrywki'}
             </h3>
             <p>
               {en
-                ? 'Players can report technical bugs or abusive behavior using the built-in Report form. Multiplayer rooms rely on real-time WebSocket / WebRTC connections with a 60-second reconnection window on accidental drops.'
-                : 'Gracze mogą zgłaszać błędy techniczne lub nadużycia za pomocą wbudowanego formularza. Sesje multiplayer korzystają z połączeń WebSocket / WebRTC z 60-sekundowym oknem na powrót po zerwaniu łącza.'}
+                ? 'M-Coins are earned strictly through gameplay and unlock only cosmetic themes, HQ skins, frames, decorative monuments (0% Pay-to-Win, identical stats to standard parks), and balanced scenarios/archetypes. Tampering with packets, scores, or client requests triggers server-side rejection. Profanity, hate speech, XSS/HTML payloads, and staff impersonation are prohibited in nicknames, company names, lobby titles, and chat; room Hosts may kick disruptive participants. Multiplayer sessions support a 60-second reconnection window.'
+                : 'Monety M zdobywa się wyłącznie w rozgrywce i służą do odblokowywania kosmetyki, skórek HQ, ramek, dekoracyjnych pomników (0% Pay-to-Win — statystyki identyczne ze zwykłym parkiem) oraz zbalansowanych scenariuszy i archetypów. Próby manipulacji pakietami, wynikami lub żądaniami są odrzucane po stronie serwera. Zabronione są wulgaryzmy, mowa nienawiści, wstrzykiwanie HTML/XSS oraz podszywanie się pod administrację; Host pokoju może wyrzucić gracza łamiącego zasady. Sesje online oferują 60-sekundowe okno ponownego połączenia.'}
             </p>
           </section>
         </div>

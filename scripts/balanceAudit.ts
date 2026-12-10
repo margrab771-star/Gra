@@ -11,13 +11,19 @@ import {
   processContractsTick,
   proposeB2BContract,
 } from '../src/engine/ContractSystem';
-import { estimateBuildingTickEconomics } from '../src/engine/EconomyEngine';
+import {
+  calculatePlayerNetWorth,
+  estimateBuildingTickEconomics,
+  getBuildingBookValue,
+  takeBankLoan,
+} from '../src/engine/EconomyEngine';
 import { processLiveAuctionTick, placeLiveAuctionBid } from '../src/engine/EventSystem';
 import {
   applyPlayerAction,
   getEligibleSpeedVoterIds,
   initializeMultiplayerGame,
   initializeSinglePlayerGame,
+  prepareStateForSave,
   resolveSpeedVoteIfReadyOrExpired,
   stepGameSimulation,
 } from '../src/engine/GameEngine';
@@ -34,19 +40,26 @@ import {
 import {
   SOFT_CAP_PRICE,
   batchBuyPlotsForPlayer,
+  buyPlotForPlayer,
   estimateBatchPlotsPurchaseCost,
   getExpansionPriceMultiplier,
   getPlotPurchasePrice,
   recalculateSpatialNetwork,
+  sellPlotForPlayer,
   surveyPlotForPlayer,
 } from '../src/engine/PlotSystem';
 import {
   buyTreasuryBondForPlayer,
+  executeGreyMarketActionForPlayer,
   issueCorporateBondForPlayer,
   processStockDividendsAndBondsTick,
+  tradeCorporateStock,
 } from '../src/engine/StockMarketSystem';
+import { evaluateSynergyForPlotAndType } from '../src/engine/SynergySystem';
 import { addPlotWarehouseStock } from '../src/engine/TransportSystem';
 import type { BuildingType, GameSettings, GameState, LobbyState, Player, Plot } from '../src/engine/types';
+import { applyStateDelta, buildStateDelta } from '../src/network/multiplayerManager';
+import { validateCleanText } from '../src/utils/profanityFilter';
 
 // Polyfill minimal localStorage for Node headless verification
 if (typeof globalThis.localStorage === 'undefined') {
@@ -560,10 +573,522 @@ assert.equal(expChanged, true);
 assert.equal(mpState.speedVote, null);
 console.log('   PASS: MP 3-player majority speed voting + pause resolution + cooldown verified.');
 
+console.log('9) Auditing v1.4.1 Warehouse -> Nuclear Plant & Large Factory Delivery Throughput + Zero Duplication...');
+{
+  const nucState = initializeSinglePlayerGame(
+    { ...BASE_SETTINGS, playerCount: 1, aiCount: 0, economyMultiplier: 1 },
+    'NukeMgr',
+    'Atom Logistics SA',
+    '#10b981'
+  );
+  const np = nucState.players[0];
+  np.cash = 100_000_000;
+  np.corporationLevel = 5;
+  for (const key of Object.keys(np.globalTech)) np.globalTech[key].status = 'done';
+
+  const lots = prepareRoadCorridor(nucState, np, 9);
+  const whPlot = lots[0];
+  const watPlot = lots[1];
+  const nucPlot = lots[2];
+  const steelPlot = lots[3];
+  const minePlot = lots[4];
+  const sewPlot = lots[5];
+  const hsPlot = lots[6];
+  const uniPlot = lots[7];
+  const rdPlot = lots[8];
+
+  watPlot.terrain = 'coastal';
+  watPlot.hasWater = true;
+  const adjWater = nucState.plots.find((pl) => pl.gridX === watPlot.gridX + 1 && pl.gridY === watPlot.gridY);
+  if (adjWater) {
+    adjWater.terrain = 'water';
+    adjWater.building = null;
+    adjWater.hasRoad = false;
+  }
+  recalculateSpatialNetwork(nucState.plots);
+  watPlot.hasWater = true;
+  nucPlot.hasWater = true;
+  nucPlot.terrain = 'grass';
+  steelPlot.terrain = 'grass';
+  hsPlot.terrain = 'grass';
+  uniPlot.terrain = 'urban';
+  rdPlot.terrain = 'urban';
+  minePlot.terrain = 'mountain';
+  minePlot.surveyed = true;
+  minePlot.surveyedBy = { [np.id]: true };
+  minePlot.deposits = [{ type: 'uranium', amount: 10_000, richness: 1, discovered: true }];
+
+  // Give builder ample construction materials before building advanced utilities/plants
+  np.warehouseStockpile.steel = 300;
+  np.warehouseStockpile.prefabs = 300;
+  np.warehouseStockpile.electronics = 300;
+  np.warehouseStockpile.chemicals = 300;
+  np.warehouseStockpile.copper = 300;
+  np.warehouseStockpile.semiconductors = 100;
+
+  assert.equal(applyPlayerAction(nucState, { type: 'buildOnPlot', playerId: np.id, plotId: hsPlot.id, buildingType: 'highSchool' }).ok, true);
+  assert.equal(applyPlayerAction(nucState, { type: 'buildOnPlot', playerId: np.id, plotId: uniPlot.id, buildingType: 'university' }).ok, true);
+  assert.equal(applyPlayerAction(nucState, { type: 'buildOnPlot', playerId: np.id, plotId: rdPlot.id, buildingType: 'rdLab' }).ok, true);
+  const bWh = applyPlayerAction(nucState, { type: 'buildOnPlot', playerId: np.id, plotId: whPlot.id, buildingType: 'warehouse' });
+  assert.equal(bWh.ok, true, `warehouse build failed: ${bWh.message}`);
+  const bWat = applyPlayerAction(nucState, { type: 'buildOnPlot', playerId: np.id, plotId: watPlot.id, buildingType: 'waterTreatmentPlant' });
+  assert.equal(bWat.ok, true, `waterTreatmentPlant build failed: ${bWat.message}`);
+  const bSew = applyPlayerAction(nucState, { type: 'buildOnPlot', playerId: np.id, plotId: sewPlot.id, buildingType: 'closedLoopSewagePlant' });
+  assert.equal(bSew.ok, true, `closedLoopSewagePlant build failed: ${bSew.message}`);
+  const bNuc = applyPlayerAction(nucState, { type: 'buildOnPlot', playerId: np.id, plotId: nucPlot.id, buildingType: 'nuclearPowerPlant' });
+  assert.equal(bNuc.ok, true, `nuclearPowerPlant build failed: ${bNuc.message}`);
+  const bStl = applyPlayerAction(nucState, { type: 'buildOnPlot', playerId: np.id, plotId: steelPlot.id, buildingType: 'steelMill' });
+  assert.equal(bStl.ok, true, `steelMill build failed: ${bStl.message}`);
+
+  // Max out staffing + 100% training + L5 upgrade on Nuclear Plant and L4 on Steel Mill
+  for (const pl of [whPlot, watPlot, sewPlot, nucPlot, steelPlot]) {
+    const b = pl.building!;
+    if (pl === nucPlot) b.level = 5;
+    if (pl === steelPlot) b.level = 4;
+    b.workers = b.maxWorkers;
+    b.workerSkill = 100;
+    b.condition = 100;
+  }
+
+  // Stock the connected central warehouse heavily (stored at whPlot.id)
+  addPlotWarehouseStock(np, whPlot.id, 'uranium', 400);
+  addPlotWarehouseStock(np, whPlot.id, 'ironOre', 400);
+  addPlotWarehouseStock(np, whPlot.id, 'coal', 400);
+  np.warehouseStockpile.uranium = 400;
+  np.warehouseStockpile.ironOre = 400;
+  np.warehouseStockpile.coal = 400;
+
+  const nucB = nucPlot.building!;
+  const steelB = steelPlot.building!;
+  const startUranium = np.warehouseStockpile.uranium ?? 0;
+  const startFuelBuf = nucB.fuelStored ?? 0;
+  let totalUraniumConsumed = 0;
+
+  for (let tick = 0; tick < 10; tick++) {
+    const uBefore = (np.warehouseStockpile.uranium ?? 0) + (nucB.fuelStored ?? 0);
+    stepGameSimulation(nucState);
+    const uAfter = (np.warehouseStockpile.uranium ?? 0) + (nucB.fuelStored ?? 0);
+    const deltaU = uBefore - uAfter;
+    assert.ok(deltaU > 0.5, `Tick ${tick + 1}: Nuclear Plant must actually burn uranium from warehouse (delta=${deltaU.toFixed(2)})`);
+    totalUraniumConsumed += deltaU;
+    assert.equal(Boolean(nucB.noFuel), false, `Tick ${tick + 1}: Full-staff L5 Nuclear Plant must NOT starve of fuel with stocked warehouse`);
+    assert.ok((nucB.fuelStored ?? 0) > 0, `Tick ${tick + 1}: Nuclear Plant fuel buffer must stay > 0 (got ${nucB.fuelStored})`);
+    assert.ok(nucB.efficiency >= 100, `Tick ${tick + 1}: Nuclear Plant efficiency must stay >= 100% (got ${nucB.efficiency}%)`);
+    assert.equal(Boolean(steelB.missingInputs), false, `Tick ${tick + 1}: Full-staff L4 Steel Mill must NOT miss inputs with stocked warehouse`);
+    assert.ok(steelB.efficiency >= 100, `Tick ${tick + 1}: Steel Mill efficiency must stay >= 100% (got ${steelB.efficiency}%)`);
+  }
+
+  const endUranium = np.warehouseStockpile.uranium ?? 0;
+  const endFuelBuf = nucB.fuelStored ?? 0;
+  const nucEff10t = nucB.efficiency;
+  const steelEff10t = steelB.efficiency;
+  const netRemovedFromSystem = startUranium + startFuelBuf - (endUranium + endFuelBuf);
+  assert.ok(
+    Math.abs(netRemovedFromSystem - totalUraniumConsumed) < 0.05,
+    `Zero phantom fuel duplication: netRemoved=${netRemovedFromSystem.toFixed(2)} vs consumed=${totalUraniumConsumed.toFixed(2)}`
+  );
+  assert.ok(endUranium < startUranium - 20, `Warehouse uranium must visibly drop (start=${startUranium}, end=${endUranium.toFixed(1)})`);
+
+  // Also test Priority 1a: non-stockpiled uranium mine feeding Nuclear Plant with stock stored at whPlot.id (no phantom duplication!)
+  assert.equal(applyPlayerAction(nucState, { type: 'buildOnPlot', playerId: np.id, plotId: minePlot.id, buildingType: 'uraniumMine' }).ok, true);
+  minePlot.building!.workers = minePlot.building!.maxWorkers;
+  minePlot.building!.stockpileOutput = false;
+  np.warehouseStockpile.uranium = 0;
+  if (np.stockLocations) delete np.stockLocations[whPlot.id];
+  nucB.fuelStored = 0;
+  stepGameSimulation(nucState);
+  // Ensure mine output (if transferred internally) does not exceed mine production and leaves no negative stock
+  assert.ok((np.warehouseStockpile.uranium ?? 0) >= 0, 'Warehouse uranium stock must never go negative');
+  assert.ok((nucB.fuelStored ?? 0) <= 60, 'Priority 1a must not spawn phantom uranium');
+  console.log(
+    `   PASS: L5 Nuclear (${nucEff10t}% eff, buf=${endFuelBuf.toFixed(1)}t) & L4 Steel Mill (${steelEff10t}% eff) 100% supplied over 10t; ${netRemovedFromSystem.toFixed(1)}t uranium deducted with 0 duplication.`
+  );
+}
+
+console.log('10) Auditing v1.4.1 Economy Anti-Exploits (P0-ECON-01..06 & 0% P2W)...');
+{
+  // P0-ECON-01: Plot flipping blocked on pause + arbitrage-proof resale + no neighbor basePrice inflation
+  const flipState = initializeSinglePlayerGame(
+    { ...BASE_SETTINGS, playerCount: 1, aiCount: 0 },
+    'Flipper',
+    'Flip Corp',
+    '#f59e0b'
+  );
+  const fp = flipState.players[0];
+  fp.cash = 20_000_000;
+  const targetPlot = flipState.plots.find(
+    (p) => p.purchasable && p.ownerId === null && !p.building && p.terrain === 'grass'
+  )!;
+  const neighborPlot = flipState.plots.find(
+    (p) =>
+      p.id !== targetPlot.id &&
+      Math.abs(p.gridX - targetPlot.gridX) <= 1 &&
+      Math.abs(p.gridY - targetPlot.gridY) <= 1 &&
+      p.ownerId === null
+  )!;
+  const neighborBaseBefore = neighborPlot.basePrice;
+
+  flipState.speed = 0;
+  assert.equal(buyPlotForPlayer(flipState, fp, targetPlot).ok, false, 'Buying plots MUST be blocked while paused (speed=0)');
+
+  flipState.speed = 1;
+  const cashBeforeFlips = fp.cash;
+  const buy1 = buyPlotForPlayer(flipState, fp, targetPlot);
+  assert.equal(buy1.ok, true);
+  const paid1 = cashBeforeFlips - fp.cash;
+  const cashPreSell1 = fp.cash;
+  const sell1 = sellPlotForPlayer(flipState, fp, targetPlot);
+  assert.equal(sell1.ok, true);
+  const received1 = fp.cash - cashPreSell1;
+  assert.ok(
+    received1 > paid1 * 0.7 && received1 < paid1 * 0.85,
+    `Honest plot resale should return ~78% of purchase price (paid=${paid1}, got=${received1})`
+  );
+  for (let i = 0; i < 14; i++) {
+    assert.equal(buyPlotForPlayer(flipState, fp, targetPlot).ok, true);
+    assert.equal(sellPlotForPlayer(flipState, fp, targetPlot).ok, true);
+  }
+  assert.ok(fp.cash < cashBeforeFlips, `15 plot flip cycles must lose money, never profit (before=${cashBeforeFlips}, after=${fp.cash})`);
+  assert.equal(neighborPlot.basePrice, neighborBaseBefore, 'Plot buy/sell must NEVER permanently inflate neighbor basePrice');
+
+  // P0-ECON-02: Black Market pause lock, closed MP lock, 18t cooldown & 12t customs spot-sell lock
+  flipState.speed = 0;
+  assert.equal(executeGreyMarketActionForPlayer(flipState, fp, 'black_arms').ok, false, 'black_arms must fail on pause');
+  flipState.speed = 1;
+  flipState.settings.mode = 'mp_fast';
+  assert.equal(executeGreyMarketActionForPlayer(flipState, fp, 'black_arms').ok, false, 'black_arms must fail in closed MP economy');
+  flipState.settings.mode = 'endless';
+  const bmLots = prepareRoadCorridor(flipState, fp, 1);
+  applyPlayerAction(flipState, { type: 'buildOnPlot', playerId: fp.id, plotId: bmLots[0].id, buildingType: 'warehouse' });
+  const bm1 = executeGreyMarketActionForPlayer(flipState, fp, 'black_arms');
+  assert.equal(bm1.ok, true, `First black_arms in SP should succeed: ${bm1.message}`);
+  const bm2 = executeGreyMarketActionForPlayer(flipState, fp, 'black_arms');
+  assert.equal(bm2.ok, false, 'Immediate repeat black_arms must be blocked by 18-tick cooldown');
+  const dumpRes = applyPlayerAction(flipState, { type: 'sellWarehouseStock', playerId: fp.id, resource: 'weapons', amount: 1 });
+  assert.equal(dumpRes.ok, false, 'Spot-selling black_arms weapons must be blocked during 12-tick customs lock');
+
+  // P0-ECON-04: CIT rate stability over 30 ticks (Standard & Hardcore — no 6%/42% runaway spiral)
+  const stdState = initializeSinglePlayerGame(
+    { ...BASE_SETTINGS, playerCount: 1, aiCount: 0, difficultyPreset: 'standard' },
+    'TaxStd',
+    'Std Tax SA',
+    '#10b981'
+  );
+  const hcState = initializeSinglePlayerGame(
+    { ...BASE_SETTINGS, playerCount: 1, aiCount: 0, difficultyPreset: 'przetrwanie' },
+    'TaxHC',
+    'HC Tax SA',
+    '#ef4444'
+  );
+  for (let t = 0; t < 30; t++) {
+    stepGameSimulation(stdState);
+    stepGameSimulation(hcState);
+    // Clear random macro events so we measure pure baseTaxRate + preset + government stability without random tax cut noise
+    stdState.activeEvents = [];
+    hcState.activeEvents = [];
+  }
+  assert.equal(stdState.baseTaxRate, 0.19, `Standard baseTaxRate must never drift over 30 ticks, got ${stdState.baseTaxRate}`);
+  assert.equal(hcState.baseTaxRate, 0.19, `Hardcore baseTaxRate must never drift over 30 ticks, got ${hcState.baseTaxRate}`);
+  assert.ok(
+    stdState.taxRate >= 0.15 && stdState.taxRate <= 0.23,
+    `Standard CIT rate must stay stable (no 6% floor collapse) over 30 ticks, got ${(stdState.taxRate * 100).toFixed(1)}%`
+  );
+  assert.ok(
+    hcState.taxRate >= 0.19 && hcState.taxRate <= 0.28,
+    `Hardcore CIT rate must stay stable (no 42% ceiling spiral) over 30 ticks, got ${(hcState.taxRate * 100).toFixed(1)}%`
+  );
+
+  // P0-ECON-05: AI rejects unfair barter (1 coal for 10 gold)
+  const barterState = initializeSinglePlayerGame(
+    { ...BASE_SETTINGS, playerCount: 2, aiCount: 1 },
+    'BarterTester',
+    'Trade Co',
+    '#38bdf8'
+  );
+  const bp0 = barterState.players[0];
+  const ai1 = barterState.players[1];
+  bp0.warehouseStockpile.coal = 500;
+  ai1.warehouseStockpile.gold = 500;
+  const robberyBarter = proposeB2BContract(barterState, bp0, ai1.id, 'coal', 1, 1, 10, true, {
+    kind: 'barter',
+    barterResource: 'gold',
+    barterQtyPerTick: 10,
+  });
+  if (robberyBarter.ok && robberyBarter.contract) {
+    assert.notEqual(
+      robberyBarter.contract.status,
+      'active',
+      'AI MUST reject grossly unfair barter (1 coal for 10 gold)'
+    );
+  }
+
+  // P0-ECON-06: Net worth preserves Treasury Bonds, real 75% building book value, unified debt cap, stock drain floor, 0% P2W
+  const nwState = initializeSinglePlayerGame(
+    { ...BASE_SETTINGS, playerCount: 2, aiCount: 1 },
+    'CFO',
+    'Capital Audit SA',
+    '#a855f7'
+  );
+  const cp0 = nwState.players[0];
+  const cp1 = nwState.players[1];
+  cp0.cash = 5_000_000;
+  cp0.corporationLevel = 5;
+  const nwBeforeBond = calculatePlayerNetWorth(cp0, nwState);
+  assert.equal(buyTreasuryBondForPlayer(nwState, cp0, 500_000).ok, true);
+  const nwAfterBond = calculatePlayerNetWorth(cp0, nwState);
+  assert.ok(
+    Math.abs(nwAfterBond - nwBeforeBond) <= 10,
+    `Buying 500k Treasury Bond must preserve netWorth (before=${nwBeforeBond}, after=${nwAfterBond})`
+  );
+
+  const nwLots = prepareRoadCorridor(nwState, cp0, 4);
+  assert.equal(applyPlayerAction(nwState, { type: 'buildOnPlot', playerId: cp0.id, plotId: nwLots[0].id, buildingType: 'cityPark' }).ok, true);
+  const parkBookVal = getBuildingBookValue(nwLots[0].building!);
+  assert.ok(
+    parkBookVal > 50_000 && parkBookVal < 85_000,
+    `cityPark book value must be ~75% of 85k (${parkBookVal}), NEVER hardcoded 165k`
+  );
+  const fakeMegaBookVal = getBuildingBookValue({
+    ...nwLots[0].building!,
+    type: 'giantConglomerateVault',
+    level: 1,
+    unlockedTechIds: [],
+  });
+  assert.ok(
+    fakeMegaBookVal >= 4_000_000,
+    `giantConglomerateVault book value must reflect ~75% of 5.8M (${fakeMegaBookVal})`
+  );
+
+  // Unified debt cap (bank loan + corporate bonds <= 115% NW)
+  cp0.netWorth = calculatePlayerNetWorth(cp0, nwState);
+  const maxAllowedDebt = Math.floor(cp0.netWorth * 1.15);
+  const bigLoan = takeBankLoan(nwState, cp0, Math.floor(cp0.netWorth * 0.9), 24);
+  assert.equal(bigLoan.ok, true);
+  const overUnifiedBond = issueCorporateBondForPlayer(nwState, cp0, Math.floor(maxAllowedDebt * 0.5));
+  assert.equal(overUnifiedBond.ok, false, 'Unified loan + corporate bond debt cap must block excessive stacked leverage');
+
+  // Stock sell cash drain protection (issuer keeps >= 250k operating floor)
+  cp0.cash = 300_000;
+  cp1.cash = 5_000_000;
+  const stockOfCp0 = nwState.stocks.find((s) => s.companyId === cp0.id);
+  if (stockOfCp0) {
+    stockOfCp0.holdings[cp1.id] = 30;
+    stockOfCp0.holdings[cp0.id] = 70;
+    const sellStockRes = tradeCorporateStock(nwState, cp1, cp0.id, -20);
+    if (sellStockRes.ok) {
+      assert.ok(cp0.cash >= 249_000, `Stock sell must not drain issuer cash below protected floor (cash=${cp0.cash})`);
+    }
+  }
+
+  // 0% P2W verification: season1DominionSpire + monumentFounder share cityPark slot (no stacking +34% / no +5% aura)
+  assert.equal(applyPlayerAction(nwState, { type: 'buildOnPlot', playerId: cp0.id, plotId: nwLots[1].id, buildingType: 'hotel' }).ok, true);
+  const hotelSyn1 = evaluateSynergyForPlotAndType(nwState.plots, nwLots[1], 'hotel');
+  // Add cosmetic monumentFounder & season1DominionSpire beside hotel (which already has cityPark adjacent!)
+  nwLots[2].building = { ...nwLots[0].building!, id: 'mon_test', type: 'monumentFounder' };
+  nwLots[3].building = { ...nwLots[0].building!, id: 'spire_test', type: 'season1DominionSpire' };
+  const hotelSyn2 = evaluateSynergyForPlotAndType(nwState.plots, nwLots[1], 'hotel');
+  assert.equal(
+    hotelSyn2.netPercent,
+    hotelSyn1.netPercent,
+    `Cosmetic monuments/Spire must share cityPark slot with 0% P2W bonus stacking (${hotelSyn1.netPercent}% vs ${hotelSyn2.netPercent}%)`
+  );
+  assert.equal(
+    hotelSyn2.items.some((l) => l.kind === 'dominion_spire_aura'),
+    false,
+    'season1DominionSpire must NOT emit P2W dominion_spire_aura'
+  );
+  console.log(
+    `   PASS: Plot flip/pause locked, black_arms locked, CIT stable (Std=${(stdState.taxRate * 100).toFixed(1)}%, HC=${(hcState.taxRate * 100).toFixed(1)}%), AI barter safe, NW & 0% P2W verified.`
+  );
+}
+
+console.log('11) Auditing v1.4.1 Profanity Filter (Double-Letter Slurs, Leet, Cyrillic & Zero False Positives)...');
+{
+  const mustBlock = [
+    'nigger',
+    'faggot',
+    'asshole',
+    'bullshit',
+    'nigga',
+    'pussy',
+    'cunt',
+    'k.u.r.w.a',
+    'k0rw@',
+    'je.bac',
+    'sh.it',
+    'f\u0430gg\u043et', // Cyrillic а + о
+    'n\u0456gg\u0435r', // Cyrillic і + е
+    'AdminOfficial',
+    '<script>alert(1)</script>',
+  ];
+  for (const bad of mustBlock) {
+    const res = validateCleanText(bad, { checkReserved: true });
+    assert.equal(res.ok, false, `Profanity filter MUST block "${bad}"`);
+  }
+
+  const mustAllow = [
+    'Koleje Bałtyckie',
+    'Moje Banki',
+    'Twoje Badania',
+    'Sklep i Zdrowie',
+    'Solar System S.A.',
+    'Pomoc Drogowa',
+    'Polskie Koleje Państwowe',
+    'Kraków Tech Holding',
+    'Warsaw Energy Group',
+  ];
+  for (const good of mustAllow) {
+    const res = validateCleanText(good, { checkReserved: true });
+    assert.equal(res.ok, true, `Profanity filter FALSE POSITIVE on clean name "${good}": ${res.reason}`);
+  }
+  console.log(`   PASS: ${mustBlock.length} blocked vectors & ${mustAllow.length} clean PL/EN company names passed with 0 false positives.`);
+}
+
+console.log('12) Benchmarking v1.4.1 MP Delta Sync (<15 KB), Anti-Maphack, News Order & Slim Save Size...');
+{
+  const mpLobby4: LobbyState = {
+    roomCode: 'DELTA4',
+    mode: 'mp_fast',
+    mapSize: 24,
+    aiDifficulty: 2,
+    maxPlayers: 8,
+    disastersEnabled: false,
+    victoryMode: 'solo',
+    players: [
+      { id: 'p1', peerId: 'p1', name: 'Host', companyName: 'HostCo', color: '#10b981', isHost: true, isAI: false, ready: true, connected: true },
+      { id: 'p2', peerId: 'p2', name: 'Bob', companyName: 'BobCo', color: '#38bdf8', isHost: false, isAI: false, ready: true, connected: true },
+      { id: 'p3', peerId: 'p3', name: 'Alice', companyName: 'AliceCo', color: '#f59e0b', isHost: false, isAI: false, ready: true, connected: true },
+      { id: 'p4', peerId: 'p4', name: 'Eva', companyName: 'EvaCo', color: '#ec4899', isHost: false, isAI: false, ready: true, connected: true },
+    ],
+    gameStarted: true,
+  };
+  const dState = initializeMultiplayerGame(mpLobby4, 'p1');
+  for (const pl of dState.players) {
+    pl.cash = 50_000_000;
+    pl.corporationLevel = 5;
+    for (const key of Object.keys(pl.globalTech)) pl.globalTech[key].status = 'done';
+  }
+
+  // Construct 48 real mid-game buildings across 4 players
+  const buildTypes: BuildingType[] = ['officeTower', 'hotel', 'steelMill', 'prefabFactory', 'highSchool', 'warehouse'];
+  let builtTotal = 0;
+  const emptyGrass = dState.plots.filter((p) => p.terrain === 'grass' && !p.building && !p.hasRoad);
+  for (let i = 0; i < Math.min(48, emptyGrass.length); i++) {
+    const owner = dState.players[i % 4];
+    const plot = emptyGrass[i];
+    plot.ownerId = owner.id;
+    const bt = buildTypes[i % buildTypes.length];
+    const r = applyPlayerAction(dState, { type: 'buildOnPlot', playerId: owner.id, plotId: plot.id, buildingType: bt });
+    if (r.ok && plot.building) {
+      assert.equal(plot.building.techTree, undefined, 'New buildings MUST NOT embed static techTree prose');
+      plot.building.workers = plot.building.maxWorkers;
+      builtTotal++;
+    }
+  }
+  assert.ok(builtTotal >= 40, `Expected >=40 mid-game buildings constructed, got ${builtTotal}`);
+
+  // Place an undiscovered gold deposit on an unsurveyed plot and a secret goal on p1
+  const secretPlot = dState.plots.find((p) => !p.surveyed && !p.building && p.ownerId === null)!;
+  secretPlot.deposits = [{ type: 'gold', amount: 9000, richness: 1.4, discovered: false }];
+  dState.players[0].secretGoals = [
+    {
+      id: 'sg_1',
+      title: 'Top Secret Objective',
+      description: 'Hidden from rivals',
+      rewardCash: 100_000,
+      rewardPrestige: 5,
+      completed: false,
+      progress: 0,
+      target: 10,
+    },
+  ];
+
+  // Seed 24 news items (index 0 = newest, index 23 = oldest)
+  dState.news = Array.from({ length: 24 }, (_, idx) => ({
+    id: `n_${idx}`,
+    headline: `Article #${idx}`,
+    brief: `Brief #${idx}`,
+    fullText: `Full #${idx}`,
+    analysis: 'Analysis',
+    hints: [],
+    type: 'neutral' as const,
+    dateLabel: 'M1',
+    tick: 24 - idx,
+    read: false,
+  }));
+
+  // Step 1 warm-up tick, snapshot baseline, then step 1 live tick and build delta for viewer 'p2'
+  stepGameSimulation(dState);
+  const prevSnapshot = structuredClone(dState);
+
+  // Trigger 1 newest breaking article & modify secretPlot's attractiveness to force it into changedPlots for redaction check
+  stepGameSimulation(dState);
+  dState.news.unshift({
+    id: 'n_breaking',
+    headline: 'NEWEST_BREAKING_HEADLINE',
+    brief: 'Breaking news',
+    fullText: 'Breaking',
+    analysis: 'Breaking',
+    hints: [],
+    type: 'positive',
+    dateLabel: 'M2',
+    tick: dState.time.tick,
+    read: false,
+  });
+  secretPlot.attractiveness = (secretPlot.attractiveness ?? 50) + 1;
+
+  const delta = buildStateDelta(prevSnapshot, dState, 2, 'stable', 'p2');
+  const deltaJson = JSON.stringify(delta);
+  const deltaBytes = Buffer.byteLength(deltaJson, 'utf8');
+  const deltaKb = deltaBytes / 1024;
+  if (deltaKb >= 15) {
+    const breakdown = Object.entries(delta)
+      .map(([k, v]) => `${k}=${(Buffer.byteLength(JSON.stringify(v), 'utf8') / 1024).toFixed(2)}KB`)
+      .join(', ');
+    const metaBreak = Object.entries(delta.snapshotMeta ?? {})
+      .map(([k, v]) => `${k}=${(Buffer.byteLength(JSON.stringify(v), 'utf8') / 1024).toFixed(2)}KB`)
+      .filter((s) => !s.endsWith('0.00KB') && !s.endsWith('0.01KB'))
+      .join(', ');
+    console.log(
+      `   [DEBUG DELTA ${deltaKb.toFixed(2)}KB] changedPlots=${delta.changedPlots.length}, metrics=${delta.buildingMetrics?.length ?? 0} | top: ${breakdown} | meta: ${metaBreak}`
+    );
+  }
+  assert.ok(deltaKb < 15, `Mid-game 4P (${builtTotal} buildings) MP Delta Sync must be < 15 KB, got ${deltaKb.toFixed(2)} KB`);
+
+  // Verify newest news order (slice(0, 16), incremental newsAdded)
+  const deltaNews = delta.newsAdded ?? delta.snapshotMeta?.news;
+  assert.ok(deltaNews && deltaNews.length >= 1 && deltaNews.length <= 16, 'Delta news must be sent incrementally and capped at 16');
+  assert.equal(deltaNews![0].headline, 'NEWEST_BREAKING_HEADLINE', 'Delta news must send NEWEST breaking headline first, not oldest');
+
+  // Verify anti-maphack redaction for viewer p2
+  const sentSecretPlot = delta.changedPlots.find((p) => p.id === secretPlot.id);
+  assert.ok(sentSecretPlot, 'Modified secret plot should be present in delta');
+  assert.equal(sentSecretPlot!.deposits.length, 0, 'Undiscovered deposit MUST be redacted for unsurveyed client viewer');
+
+  const mergedForP2 = applyStateDelta(prevSnapshot, delta);
+  assert.equal(mergedForP2.time.tick, dState.time.tick, 'Applied delta tick must match host tick');
+  assert.equal(mergedForP2.players[0].cash, dState.players[0].cash, 'Applied delta player cash must match host');
+  assert.equal(mergedForP2.news[0].headline, 'NEWEST_BREAKING_HEADLINE', 'Merged client news[0] must be newest breaking headline');
+  assert.ok(mergedForP2.news.length <= 16, 'Merged client news must stay capped at 16 newest articles');
+  const p1Delta = delta.playerDeltas?.find((pd) => pd.id === 'p1');
+  if (p1Delta && 'secretGoals' in p1Delta) {
+    assert.equal((p1Delta as { secretGoals?: unknown }).secretGoals, undefined, 'Rival secretGoals must never leak in delta');
+  }
+
+  // Measure slim localStorage save size via prepareStateForSave
+  const slimSaveJson = JSON.stringify(prepareStateForSave(dState));
+  const slimSaveKb = Buffer.byteLength(slimSaveJson, 'utf8') / 1024;
+  assert.ok(slimSaveKb < 450, `Slim 24x24 (${builtTotal} buildings) localStorage save should stay compact (<450 KB), got ${slimSaveKb.toFixed(1)} KB`);
+
+  console.log(
+    `   PASS: 4P mid-game (${builtTotal} bldgs) MP Delta Sync = ${deltaKb.toFixed(2)} KB (<15 KB target!), Anti-Maphack & newest-news verified; Slim Save = ${slimSaveKb.toFixed(1)} KB.`
+  );
+}
+
 console.log('\n=== SUMMARY ROI TABLE BY TIER ===');
 for (const row of roiReport.sort((a, b) => a.level - b.level || a.roi - b.roi)) {
   console.log(
     `L${row.level} ${row.type.padEnd(22)} cost=${String(row.cost).padStart(9)} net=${String(row.net).padStart(7)} payback=${row.roi}t`
   );
 }
-console.log('\nALL v1.4 BALANCE AUDIT CHECKS PASSED SUCCESSFULLY!');
+console.log('\nALL v1.4.1 HARDENING & BALANCE AUDIT CHECKS PASSED SUCCESSFULLY!');

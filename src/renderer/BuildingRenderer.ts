@@ -1,3 +1,4 @@
+import { getBuildingDoneTechIds, hasBuildingTechDone } from '../engine/buildingTechUtils';
 import type { Building, BuildingCategory, HQVariantId } from '../engine/types';
 import { darkenColor, lightenColor } from './utils';
 
@@ -164,11 +165,15 @@ export class BuildingRenderer {
   }
 
   private computeVisualTier(building: Building): number {
-    const doneTechs = building.techTree.filter((t) => t.status === 'done').length;
-    const isApex = building.techTree.some(
-      (t) => t.status === 'done' && (t.isApex || t.isFlagship || t.effects.isApex)
+    if (building.visualTier !== undefined) {
+      return building.visualTier;
+    }
+    const doneTechs = getBuildingDoneTechIds(building).size;
+    const isApex = hasBuildingTechDone(
+      building,
+      (t) => Boolean(t.isApex || t.isFlagship || t.effects.isApex)
     );
-    return building.visualTier ?? (isApex ? 4 : Math.min(3, doneTechs));
+    return isApex ? 4 : Math.min(3, doneTechs);
   }
 
   private getStaticBuildingSprite(
@@ -1876,7 +1881,7 @@ export class BuildingRenderer {
       ctx.fill();
     }
     const hasHeli =
-      building.techTree.some((t) => t.status === 'done' && t.effects.helicopterDispatch) ||
+      hasBuildingTechDone(building, (t) => Boolean(t.effects.helicopterDispatch)) ||
       visualTier >= 3;
     if (hasHeli && (building.category === 'safety' || building.type === 'militaryBase')) {
       this.drawIsoDiamond(ctx, -5 * scale, -19 * scale, 4.5 * scale, 2.2 * scale, '#0f172a', '#fbbf24');

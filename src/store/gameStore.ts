@@ -397,7 +397,8 @@ function cloneGameStateFast(state: GameState): GameState {
                 Object.entries(b.inputBuffers).map(([rk, buf]) => [rk, buf ? { ...buf } : buf])
               )
             : undefined,
-          techTree: b.techTree.map((n) => ({ ...n })),
+          unlockedTechIds: b.unlockedTechIds ? [...b.unlockedTechIds] : [],
+          ...(b.techTree ? { techTree: b.techTree.map((n) => ({ ...n })) } : {}),
         }
       : null;
 
@@ -1033,6 +1034,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         saveSlotsMeta: listSaveSlots(),
         latestSaveMeta: getLatestSaveMeta(),
       });
+    } else {
+      const en = getCurrentLanguage() === 'en';
+      get().showToast(
+        false,
+        en
+          ? 'Autosave failed: browser storage quota full. Delete an old save slot.'
+          : 'Autozapis nie powiódł się: pełna pamięć przeglądarki. Usuń starszy slot zapisu.'
+      );
     }
   },
 
@@ -1834,7 +1843,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         'trainAllCrewsMax',
       ]);
       if (keyAutosaveTypes.has(action.type)) {
-        saveGameToSlot('autosave', next);
+        const savedOk = saveGameToSlot('autosave', next);
+        if (!savedOk) {
+          const en = getCurrentLanguage() === 'en';
+          get().showToast(
+            false,
+            en
+              ? 'Autosave skipped: storage quota limit reached.'
+              : 'Autozapis pominięty: osiągnięto limit pamięci przeglądarki.'
+          );
+        }
       }
     }
   },
