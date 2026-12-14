@@ -1199,6 +1199,35 @@ export function countReachableWarehousesForPlot(
   return count;
 }
 
+export function getReachableWarehouseAvailableStock(
+  state: GameState,
+  player: Player,
+  dstPlot: Plot,
+  resource: ResourceType,
+  partnerId?: string
+): number {
+  const totalStockpile = Math.max(0, player.warehouseStockpile?.[resource] ?? 0);
+  if (totalStockpile <= 0.001) return 0;
+
+  const locs: Record<string, Partial<Record<ResourceType, number>>> = player.stockLocations ?? {};
+  const plotsById = new Map<string, Plot>();
+  for (const p of state.plots) plotsById.set(p.id, p);
+
+  let reachableSum = 0;
+  for (const [locPlotId, stockMap] of Object.entries(locs)) {
+    const avail = stockMap[resource] ?? 0;
+    if (avail <= 0.001) continue;
+    const srcPlot = plotsById.get(locPlotId);
+    if (!srcPlot) continue;
+    const route = canTransportGoodsBetweenPlots(state, srcPlot, dstPlot, player.id, partnerId);
+    if (!route.reachable || route.mode === 'blocked') continue;
+    reachableSum += avail;
+  }
+
+  reachableSum += getPlayerUnlocatedStock(player, resource);
+  return Number(Math.min(totalStockpile, reachableSum).toFixed(2));
+}
+
 export function consumeReachableWarehouseStock(
   state: GameState,
   player: Player,

@@ -675,8 +675,34 @@ export interface Building {
   fuelResource?: ResourceType;
   fuelSourceMode?: 'none' | 'mine' | 'b2b' | 'market';
   emergencyMarketImport?: boolean;
+  /** Lista konkretnych surowców wsadowych, których zabrakło w ostatnim cyklu */
+  missingInputResources?: ResourceType[];
+  /** Koszt awaryjnego importu paliwa opłacony z góry w fazie dostaw (uwzględniany w kosztach obiektu bez podwójnego potrącenia gotówki) */
+  pendingEmergencyInputCost?: number;
   // Zunifikowane bufory wsadów surowcowych wszystkich budynków produkcyjnych
   inputBuffers?: Partial<Record<ResourceType, InputResourceBuffer>>;
+}
+
+export interface ResourceSupplyDemandRow {
+  resource: ResourceType;
+  stock: number;
+  cap: number;
+  producedTotal: number;
+  producedToWarehouse: number;
+  producedToMarket: number;
+  consumedByFactories: number;
+  b2bImport: number;
+  b2bExport: number;
+  b2bNet: number;
+  netBalance: number;
+  isDeficit: boolean;
+  /** Szacowana liczba cykli do wyczerpania magazynu przy obecnym deficycie (null gdy brak deficytu) */
+  depletionTicks: number | null;
+  /** Liczba aktywnych zakładów produkujących ten surowiec w indywidualnym trybie 100% na użytek własny */
+  individualStockpileProducers: number;
+  /** Liczba aktywnych zakładów recyklingu odzyskujących ten surowiec */
+  recyclingProducers: number;
+  overCap: boolean;
 }
 
 // ─── Utility & Resource Balance Report ────────────────────────────────────────

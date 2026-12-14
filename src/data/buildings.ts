@@ -2873,7 +2873,7 @@ const RAW_BUILDING_DEFINITIONS: Record<BuildingType, BuildingDefinition> = {
     maxWorkers: 10,
     minSkillRequired: 65,
     baseMaintenance: 450,
-    baseRevenue: 1_150,
+    baseRevenue: 0,
     inputs: {},
     outputs: { steel: 5.0, copper: 2.8, rareMetals: 1.4, lithium: 1.1 },
     electricityUsage: 18,

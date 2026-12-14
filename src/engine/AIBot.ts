@@ -921,6 +921,7 @@ function securePhysicalSupplyAndFuel(ctx: AITurnContext): void {
     const inputEntries = Object.entries(def.inputs);
     if (inputEntries.length === 0) continue;
 
+    let allInputsCovered = true;
     for (const [rKey, rawQty] of inputEntries) {
       const res = rKey as ResourceType;
       if (res === 'water' || res === 'electricity') continue;
@@ -935,6 +936,7 @@ function securePhysicalSupplyAndFuel(ctx: AITurnContext): void {
       );
 
       if (lowBuffer || !hasReachableSupplier) {
+        allInputsCovered = false;
         if (!hasReachableSupplier) ctx.starvedInputs.add(res);
         if (lowBuffer) {
           const boughtB2B = tryAcquireInputViaB2B(ctx, res, qty, [res]);
@@ -943,6 +945,19 @@ function securePhysicalSupplyAndFuel(ctx: AITurnContext): void {
           }
         }
       }
+    }
+
+    if (allInputsCovered && building.emergencyMarketImport) {
+      building.emergencyMarketImport = false;
+    } else if (
+      !allInputsCovered &&
+      !isClosedMp &&
+      building.status.missingInputs &&
+      !building.emergencyMarketImport &&
+      hasExternalMarketAccess(state, plot, ai.id) &&
+      ai.cash > ctx.cashReserve + 55_000
+    ) {
+      building.emergencyMarketImport = true;
     }
   }
 }

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { SERVICE_VEHICLE_COST } from '../../config/gameConfig';
-import { RESOURCE_DEFINITIONS, TRADEABLE_RESOURCE_LIST } from '../../data/resources';
+import { SERVICE_VEHICLE_COST, isClosedEconomyMode } from '../../config/gameConfig';
+import { PHYSICAL_WAREHOUSE_RESOURCE_LIST, RESOURCE_DEFINITIONS } from '../../data/resources';
 import { BUILDING_DEFINITIONS } from '../../data/buildings';
+import { computeResourceSupplyDemandTable } from '../../engine/BalanceSystem';
 import { getBuildingTechTree, hasBuildingTechDone } from '../../engine/buildingTechUtils';
 import {
   getInsurancePremiumPerTick,
@@ -168,10 +169,19 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
     const [isSelling, setIsSelling] = useState<boolean>(true);
 
     const isMine = building.ownerId === currentPlayer.id;
-    const isWarehouse = building.type === 'warehouse';
+    const isWarehouse = building.type === 'warehouse' || building.type === 'coldStorage';
     const warehouseSummary = isWarehouse && isMine ? getPlayerWarehouseCapacitySummary(gameState, currentPlayer) : null;
     const thisWhSummary = warehouseSummary?.warehouses.find((w) => w.plot.id === plot.id);
     const [customSplitRes, setCustomSplitRes] = useState<ResourceType>('steel');
+    const warehouseSupplyDemandRows =
+      isWarehouse && isMine ? computeResourceSupplyDemandTable(gameState, currentPlayer) : [];
+    const warehouseSupplyDemandByRes = new Map(
+      warehouseSupplyDemandRows.map((row) => [row.resource, row])
+    );
+    const warehouseDeficitRows = warehouseSupplyDemandRows.filter((row) => row.isDeficit);
+    const hasAnyIndividualStockpileOverride = warehouseSupplyDemandRows.some(
+      (row) => row.individualStockpileProducers > 0
+    );
 
     const producedPerTickByRes: Partial<Record<ResourceType, number>> = {};
     if (isWarehouse && isMine) {
@@ -552,12 +562,26 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
               )}
               {building.status.missingInputs && (
                 <div className="flex items-center justify-between gap-2 text-rose-300 font-semibold">
-                  <span>{t('bldg.missingInputs')}</span>
+                  <span>
+                    {building.missingInputResources && building.missingInputResources.length > 0
+                      ? t('bldg.missingInputsNamed', {
+                          names: building.missingInputResources
+                            .map((r) =>
+                              localizeResourceName(
+                                r,
+                                RESOURCE_DEFINITIONS[r]?.name ?? r,
+                                lang
+                              )
+                            )
+                            .join(', '),
+                        })
+                      : t('bldg.missingInputs')}
+                  </span>
                   {onOpenB2BMarket && (
                     <button
                       type="button"
                       onClick={onOpenB2BMarket}
-                      className="px-2 py-0.5 rounded bg-sky-600/30 border border-sky-400/50 text-sky-200 text-[10px]"
+                      className="px-2 py-0.5 rounded bg-sky-600/30 border border-sky-400/50 text-sky-200 text-[10px] shrink-0"
                     >
                       {t('bldg.b2bMarketLink')}
                     </button>
@@ -1025,13 +1049,66 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
               </span>
               {thisWhSummary && warehouseSummary.warehouses.length > 1 && (
                 <span>
-                  {t('bldg.thisWarehouse', { x: plot.gridX, y: plot.gridY })}:{' '}
+                  {t('bldg.thisWarehouse', { x: plot.gridX, y: plot.gridY })}{' '}
                   <strong className="font-mono text-slate-300">
                     +{thisWhSummary.capacity} t/{lang === 'en' ? 'res' : 'sur.'}
                   </strong>
                 </span>
               )}
             </div>
+
+            {/* Kompaktowy skrót Bilansu Podaży i Popytu (wąskie gardła firmy) */}
+            {warehouseSupplyDemandRows.length > 0 && (
+              <div className="p-2.5 rounded-lg bg-[#111827] border border-[#243044] space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-200 text-[11px]">
+                    {t('bldg.whBalanceSummaryTitle')}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
+                      warehouseDeficitRows.length > 0
+                        ? 'bg-rose-500/20 border border-rose-500/45 text-rose-300'
+                        : 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-300'
+                    }`}
+                  >
+                    {warehouseDeficitRows.length > 0
+                      ? t('bldg.whDeficitCount', { count: warehouseDeficitRows.length })
+                      : t('bldg.whBalancedOk')}
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  {(warehouseDeficitRows.length > 0
+                    ? warehouseDeficitRows.slice(0, 4)
+                    : warehouseSupplyDemandRows.slice(0, 3)
+                  ).map((row) => {
+                    const rd = RESOURCE_DEFINITIONS[row.resource];
+                    const u = localizeResourceUnit(rd.unit, lang);
+                    return (
+                      <div
+                        key={row.resource}
+                        className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums"
+                      >
+                        <span className="text-slate-200 truncate font-sans">
+                          {rd.emoji} {localizeResourceName(row.resource, rd.name, lang)}
+                        </span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          <span className={row.isDeficit ? 'text-rose-400 font-bold' : 'text-emerald-400'}>
+                            {row.netBalance > 0 ? `+${row.netBalance.toFixed(1)}` : row.netBalance.toFixed(1)} {u}/T
+                          </span>
+                          {row.isDeficit && (
+                            <span className="px-1 py-0.5 rounded bg-rose-950/70 border border-rose-500/40 text-rose-200 text-[9px]">
+                              {row.depletionTicks === 0
+                                ? t('bldg.whDepletedNow')
+                                : t('bldg.whDepleteCycles', { ticks: row.depletionTicks ?? 0 })}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {onSetStockpileAllocation && (
               <div className="p-2.5 rounded-lg bg-[#131b2b] border border-[#243044] space-y-2">
@@ -1087,7 +1164,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                       onChange={(e) => setCustomSplitRes(e.target.value as ResourceType)}
                       className="bg-[#151c28] border border-[#2d3b52] rounded px-1.5 py-0.5 text-[10px] text-slate-200 max-w-[140px] min-w-0 truncate"
                     >
-                      {TRADEABLE_RESOURCE_LIST.map((rk) => (
+                      {PHYSICAL_WAREHOUSE_RESOURCE_LIST.map((rk) => (
                         <option key={rk} value={rk}>
                           {RESOURCE_DEFINITIONS[rk].emoji}{' '}
                           {localizeResourceName(rk, RESOURCE_DEFINITIONS[rk].name, lang)}
@@ -1108,6 +1185,12 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                 )}
               </div>
 
+              {hasAnyIndividualStockpileOverride && (
+                <div className="p-2 rounded bg-amber-950/35 border border-amber-500/35 text-[10px] text-amber-200/90 leading-relaxed">
+                  ℹ️ {t('bldg.whOverrideNotice')}
+                </div>
+              )}
+
               {warehouseResourceList.length === 0 ? (
                 <div className="p-2 rounded bg-[#131b2b] border border-[#243044] text-slate-400 text-[11px]">
                   {t('bldg.noWhRes')}
@@ -1120,16 +1203,38 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                     const effPct = getResourceStorageSplitPercent(currentPlayer, rk);
                     const stockAmt = getPlayerUnifiedResourceStock(currentPlayer, rk);
                     const rate = producedPerTickByRes[rk] ?? 0;
+                    const sdRow = warehouseSupplyDemandByRes.get(rk);
+                    const overrideCount = sdRow?.individualStockpileProducers ?? 0;
+                    const overCap = stockAmt > warehouseSummary.totalCapacity + 0.05;
+                    const isClosed = isClosedEconomyMode(gameState.settings.mode);
                     return (
                       <div key={rk} className="p-2.5 rounded-lg bg-[#131b2b] border border-[#243044] space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="font-medium text-slate-100 leading-snug">
-                              {rd.emoji} {localizeResourceName(rk, rd.name, lang)}
+                            <div className="font-medium text-slate-100 leading-snug flex flex-wrap items-center gap-1.5">
+                              <span>
+                                {rd.emoji} {localizeResourceName(rk, rd.name, lang)}
+                              </span>
+                              {overrideCount > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/45 text-amber-200 text-[9px] font-semibold">
+                                  {t('bldg.whOverrideBadge', { count: overrideCount })}
+                                </span>
+                              )}
                             </div>
                             <div className="font-mono text-[10px] text-slate-400 leading-tight mt-0.5">
-                              {stockAmt.toFixed(1)} {localizeResourceUnit(rd.unit, lang)} · +{rate.toFixed(1)}/T
+                              {stockAmt.toFixed(1)} / {warehouseSummary.totalCapacity}{' '}
+                              {localizeResourceUnit(rd.unit, lang)} · +{rate.toFixed(1)}/T
                             </div>
+                            {overCap && (
+                              <div className="text-[9px] text-amber-300 mt-0.5">
+                                {isClosed
+                                  ? t('bldg.whOverCapClosed', {
+                                      stock: stockAmt.toFixed(0),
+                                      cap: warehouseSummary.totalCapacity,
+                                    })
+                                  : t('bldg.whOverCapSp', { cap: warehouseSummary.totalCapacity })}
+                              </div>
+                            )}
                           </div>
                           <div className="flex flex-col items-end gap-1 shrink-0">
                             <span className="font-mono text-[10px] text-amber-300 whitespace-nowrap shrink-0">
@@ -1194,12 +1299,28 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
         )}
 
         {/* ── ZAKŁADKA FINANSE I AUTONAPRAWA ── */}
-        {tab === 'finance' && (
+        {tab === 'finance' && (() => {
+          const defOutputsMap = BUILDING_DEFINITIONS[building.type]?.outputs ?? {};
+          const hasPhysicalTradeableOutputs = Object.keys(defOutputsMap).some(
+            (rk) =>
+              rk !== 'electricity' &&
+              rk !== 'water' &&
+              RESOURCE_DEFINITIONS[rk as ResourceType]?.tradeable !== false
+          );
+          const isZeroRevStockpiled =
+            building.revenue === 0 && building.stockpileOutput && hasPhysicalTradeableOutputs;
+          return (
           <div className="space-y-2.5 animate-fadeIn">
             <div className="p-3 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-1.5 text-xs">
-              <div className="flex justify-between font-semibold">
+              <div className="flex justify-between font-semibold gap-2">
                 <span className="text-slate-300">{t('bldg.revenuePerTick')}</span>
-                <span className="font-mono text-emerald-400">+{formatMoney(building.revenue)}</span>
+                {isZeroRevStockpiled ? (
+                  <span className="font-mono text-amber-300 text-right">
+                    {t('bldg.revenueStockpiledZero')}
+                  </span>
+                ) : (
+                  <span className="font-mono text-emerald-400">+{formatMoney(building.revenue)}</span>
+                )}
               </div>
               <div className="border-t border-[#1b2434] pt-1.5 space-y-1 text-slate-400">
                 <Row label={t('bldg.costInputs')} val={-building.costs.inputs} />
@@ -1224,23 +1345,23 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
 
             {/* Produkcja i magazynowanie */}
             {(() => {
-              const defOut = BUILDING_DEFINITIONS[building.type]?.outputs ?? {};
+              const defOut = defOutputsMap;
               const outputEntries =
                 Object.keys(building.productionPerTick).length > 0
                   ? Object.entries(building.productionPerTick)
                   : Object.keys(defOut).map((k) => [k, 0] as [string, number]);
               if (outputEntries.length === 0) return null;
-              const isStockpileCapable =
-                isMine &&
-                (building.category === 'mining' || building.category === 'processing') &&
-                building.type !== 'waterPlant' &&
-                building.type !== 'waterTreatmentPlant' &&
-                building.type !== 'desalinationPlant';
-              const primaryOutRes = outputEntries.find(
-                ([rk]) => rk !== 'electricity' && rk !== 'water' && RESOURCE_DEFINITIONS[rk as ResourceType]?.tradeable !== false
-              )?.[0] as ResourceType | undefined;
-              const whUsed = primaryOutRes ? getPlayerResourceStockUsed(currentPlayer, primaryOutRes) : 0;
+              const physicalOutKeys = outputEntries
+                .map(([rk]) => rk as ResourceType)
+                .filter(
+                  (rk) =>
+                    rk !== 'electricity' &&
+                    rk !== 'water' &&
+                    RESOURCE_DEFINITIONS[rk]?.tradeable !== false
+                );
+              const isStockpileCapable = isMine && physicalOutKeys.length > 0;
               const whCap = getPlayerResourceStockCap(gameState, currentPlayer);
+              const isClosed = isClosedEconomyMode(gameState.settings.mode);
               return (
                 <div className="p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
@@ -1287,27 +1408,40 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                       );
                     })}
                   </div>
-                  {isStockpileCapable && primaryOutRes && (
-                    <div className="text-[11px] text-slate-400 flex items-center justify-between border-t border-[#1e293b] pt-1.5">
-                      <span>
-                        {lang === 'en'
-                          ? `Warehouse (${localizeResourceName(primaryOutRes, RESOURCE_DEFINITIONS[primaryOutRes].name, lang)}):`
-                          : `Magazyn (${RESOURCE_DEFINITIONS[primaryOutRes].name}):`}{' '}
-                        <strong className="font-mono text-sky-300">
-                          {whUsed.toFixed(0)} / {whCap.toFixed(0)} {localizeResourceUnit(RESOURCE_DEFINITIONS[primaryOutRes].unit, lang)}
-                        </strong>
-                      </span>
-                      {building.stockpileOutput && (
-                        <span className="text-amber-300 font-semibold">
-                          {building.status.storageFull
-                            ? lang === 'en'
-                              ? '⛔ Limit reached'
-                              : '⛔ Limit surowca pełny'
-                            : lang === 'en'
-                              ? '📦 0% market sales'
-                              : '📦 0% sprzedaży rynkowej'}
-                        </span>
-                      )}
+                  {isStockpileCapable && physicalOutKeys.length > 0 && (
+                    <div className="text-[11px] text-slate-400 space-y-1 border-t border-[#1e293b] pt-1.5">
+                      {physicalOutKeys.map((outRes) => {
+                        const rDef = RESOURCE_DEFINITIONS[outRes];
+                        const whUsed = getPlayerResourceStockUsed(currentPlayer, outRes);
+                        const atCap = whUsed >= whCap - 0.05;
+                        return (
+                          <div key={outRes} className="flex items-center justify-between gap-2">
+                            <span className="truncate">
+                              {lang === 'en'
+                                ? `Warehouse (${localizeResourceName(outRes, rDef.name, lang)}):`
+                                : `Magazyn (${rDef.name}):`}{' '}
+                              <strong className={`font-mono ${atCap ? 'text-amber-300' : 'text-sky-300'}`}>
+                                {whUsed.toFixed(0)} / {whCap.toFixed(0)} {localizeResourceUnit(rDef.unit, lang)}
+                              </strong>
+                            </span>
+                            {building.stockpileOutput && (
+                              <span className="text-amber-300 font-semibold text-[10px] shrink-0">
+                                {atCap
+                                  ? isClosed
+                                    ? lang === 'en'
+                                      ? '⛔ Cap reached'
+                                      : '⛔ Limit pełny'
+                                    : lang === 'en'
+                                      ? '💹 Cap → Auto-export'
+                                      : '💹 Limit → Auto-eksport'
+                                  : lang === 'en'
+                                    ? '📦 0% market sales'
+                                    : '📦 0% sprzedaży'}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1319,7 +1453,11 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
               const inputSpecs = getPhysicalInputSpecsForBuilding(building.type);
               const fuelSpec = getPowerPlantFuelSpec(building.type);
               if (inputSpecs.length === 0) return null;
+              const isClosed = isClosedEconomyMode(gameState.settings.mode);
               const canMarketImport = hasExternalMarketAccess(gameState, plot, currentPlayer.id);
+              const missingNames = (building.missingInputResources ?? [])
+                .map((r) => localizeResourceName(r, RESOURCE_DEFINITIONS[r]?.name ?? r, lang))
+                .join(', ');
               const srcText = (mode?: 'none' | 'mine' | 'b2b' | 'market') =>
                 mode === 'mine'
                   ? t('bldg.fuelSrcMine')
@@ -1409,17 +1547,46 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                     </div>
                   )}
 
-                  {fuelSpec && isMine && onToggleEmergencyFuelImport && (
+                  {!fuelSpec && building.status.missingInputs && (
+                    <div className="p-1.5 rounded bg-rose-950/50 border border-rose-500/45 text-[11px] text-rose-200">
+                      {t('bldg.inputEmptyBanner', {
+                        names:
+                          missingNames ||
+                          inputSpecs
+                            .map((s) => localizeResourceName(s.resource, s.label, lang))
+                            .join(', '),
+                      })}
+                    </div>
+                  )}
+
+                  {isMine && onToggleEmergencyFuelImport && (
                     <div className="pt-1 border-t border-[#1e293b] space-y-1">
-                      <DarkToggle
-                        checked={Boolean(building.emergencyMarketImport)}
-                        onChange={() => onToggleEmergencyFuelImport(building.id)}
-                        label={t('bldg.fuelEmergencyToggle')}
-                      />
-                      {!canMarketImport && (
-                        <div className="text-[10px] text-rose-300">
-                          {t('bldg.fuelNoMarketAccess')}
+                      {isClosed ? (
+                        <div className="text-[11px] text-amber-300/90 font-medium">
+                          {t('bldg.inputSourceClosedEcon')}
                         </div>
+                      ) : (
+                        <>
+                          <DarkToggle
+                            checked={Boolean(building.emergencyMarketImport)}
+                            onChange={() => onToggleEmergencyFuelImport(building.id)}
+                            label={
+                              fuelSpec
+                                ? t('bldg.fuelEmergencyToggle')
+                                : t('bldg.inputEmergencyToggleFactory')
+                            }
+                          />
+                          {!building.emergencyMarketImport && (
+                            <div className="text-[10px] text-slate-400">
+                              {t('bldg.inputSourceOwnOnly')}
+                            </div>
+                          )}
+                          {!canMarketImport && (
+                            <div className="text-[10px] text-rose-300">
+                              {t('bldg.fuelNoMarketAccess')}
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
                   )}
@@ -1561,7 +1728,8 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* ── ZAKŁADKA WEWNĘTRZNE DRZEWKO TECH (NODE-LINK TREE) ── */}
         {tab === 'tech' && (

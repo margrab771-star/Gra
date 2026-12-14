@@ -39,11 +39,13 @@ import {
   createScenarioPrebuiltBuilding,
   demolishBuildingOnPlot,
   ensureBuildingInputBuffers,
+  getPhysicalInputSpecsForBuilding,
   getPlayerResourceStockCap,
   getPowerPlantFuelSpec,
   isBuildingAllowedInScenario,
   processBuildingTick,
   processPowerPlantFuelDeliveriesTick,
+  processWarehouseOverflowExportTick,
   rebuildBuildingFromRuins,
   repairBuilding,
   startBuildingTechResearch,
@@ -1022,6 +1024,8 @@ export function stepGameSimulation(state: GameState): void {
       utilityByPlayer.get(owner.id)
     );
   }
+  // Automatyczny eksport nadwyżek ponad per-resource cap w otwartym SP
+  processWarehouseOverflowExportTick(state);
   // Odśwież bilans mediów po pracy elektrowni paliwowych bez powtarzania BFS, jeśli topologia sieci się nie zmieniła
   const postClusters = (state.networkRevision ?? 0) === preNetworkRev ? preClusters : computeNetworkClusters(state);
   for (const player of state.players) {
@@ -2342,7 +2346,7 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
     }
     case 'toggleEmergencyFuelImport': {
       const b = findPlayerBuilding(state, player.id, action.buildingId);
-      if (!b) return { ok: false, message: en ? 'Power plant not found.' : 'Nie znaleziono elektrowni.' };
+      if (!b) return { ok: false, message: en ? 'Facility not found.' : 'Nie znaleziono budynku.' };
       const r = toggleEmergencyFuelImport(b);
       return { ok: r.ok, message: r.message };
     }
@@ -2770,7 +2774,16 @@ export function migrateGameStateInPlace(state: GameState): void {
           pl.building.fuelLevel ??
           Math.round((pl.building.fuelStored / pl.building.fuelMax) * 100);
         pl.building.fuelSourceMode = pl.building.fuelSourceMode ?? 'none';
+      }
+      if (getPhysicalInputSpecsForBuilding(pl.building.type).length > 0) {
         pl.building.emergencyMarketImport = pl.building.emergencyMarketImport ?? false;
+      }
+      pl.building.missingInputResources = pl.building.missingInputResources ?? [];
+      if (
+        prevSchema < 3 &&
+        (pl.building.type === 'recyclingPlant' || pl.building.type === 'plasmaGasificationPlant')
+      ) {
+        pl.building.stockpileOutput = true;
       }
       stripTechTreeFromBuilding(pl.building);
       ensureBuildingInputBuffers(pl.building);

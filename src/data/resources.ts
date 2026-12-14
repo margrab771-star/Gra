@@ -331,6 +331,10 @@ export const RESOURCE_LIST: ResourceType[] = Object.keys(RESOURCE_DEFINITIONS) a
 export const TRADEABLE_RESOURCE_LIST: ResourceType[] = RESOURCE_LIST.filter(
   (r) => RESOURCE_DEFINITIONS[r].tradeable !== false
 );
+/** Fizyczne surowce i produkty składowane w magazynach (bez mediów sieciowych: prądu i wody) */
+export const PHYSICAL_WAREHOUSE_RESOURCE_LIST: ResourceType[] = TRADEABLE_RESOURCE_LIST.filter(
+  (r) => r !== 'electricity' && r !== 'water'
+);
 
 export function createInitialResourcePrices(): ResourcePrice[] {
   return TRADEABLE_RESOURCE_LIST.map((type) => {

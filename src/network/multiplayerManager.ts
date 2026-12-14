@@ -50,6 +50,7 @@ export interface CompactBuildingMetricPatch {
   fl?: number; // fuelLevel
   nf?: number; // status bitmask: 1=noFuel, 2=noPower, 4=noWater, 8=missingInputs, 16=storageFull, 32=noRoadLink
   ap?: number; // activeResearchProgress
+  mi?: NonNullable<Plot['building']>['missingInputResources']; // missingInputResources
 }
 
 export interface CompactResourcePriceUpdate {
@@ -1088,6 +1089,7 @@ function classifyPlotDelta(
     pb.fuelStored !== nb.fuelStored ||
     pb.fuelLevel !== nb.fuelLevel ||
     pb.activeResearchProgress !== nb.activeResearchProgress ||
+    (pb.missingInputResources?.join(',') ?? '') !== (nb.missingInputResources?.join(',') ?? '') ||
     encodeBuildingStatusMask(pb) !== encodeBuildingStatusMask(nb)
   ) {
     return 'metrics_only';
@@ -1229,6 +1231,11 @@ export function buildStateDelta(
       if (nb.activeResearchProgress !== undefined && nb.activeResearchId) {
         patch.ap = nb.activeResearchProgress;
       }
+      if (nb.missingInputResources && nb.missingInputResources.length > 0) {
+        patch.mi = nb.missingInputResources;
+      } else if (pp.building?.missingInputResources && pp.building.missingInputResources.length > 0) {
+        patch.mi = [];
+      }
       buildingMetrics.push(patch);
     } else {
       changedPlots.push(toJsonSafe(stripLegacySseFromPlot(np, viewerPlayerId, next)));
@@ -1347,6 +1354,7 @@ export function applyStateDelta(current: GameState, delta: GameStateDelta): Game
           ...(m.fs !== undefined ? { fuelStored: m.fs } : {}),
           ...(m.fl !== undefined ? { fuelLevel: m.fl } : {}),
           ...(m.ap !== undefined ? { activeResearchProgress: m.ap } : {}),
+          ...(m.mi !== undefined ? { missingInputResources: m.mi } : {}),
           status: {
             ...origPlot.building.status,
             noFuel: Boolean(mask & 1),

@@ -1,16 +1,19 @@
 import { BUILDING_DEFINITIONS } from '../data/buildings';
-import { RESOURCE_LIST } from '../data/resources';
+import { PHYSICAL_WAREHOUSE_RESOURCE_LIST, RESOURCE_LIST } from '../data/resources';
 import { getCurrentLanguage } from '../i18n';
 import { BUILDINGS_EN } from '../i18n/buildingsEn';
 import {
   getAggregatedBuildingModifiers,
+  getPlayerResourceStockCap,
   getPowerPlantFuelSpec,
+  getResourceStorageSplitPercent,
   type UtilityTickSnapshot,
 } from './BuildingSystem';
 import { getPlayerGlobalTechModifiers } from './EconomyEngine';
 import {
   computeNetworkClusters,
   getCargoTransportModeBetweenPlayers,
+  getPlayerUnifiedResourceStock,
   hasRoadAccess,
   isRoadExemptBuilding,
   type NetworkClusterMap,
@@ -20,6 +23,7 @@ import type {
   GameState,
   Player,
   Plot,
+  ResourceSupplyDemandRow,
   ResourceType,
   UtilityBalanceReport,
 } from './types';
@@ -359,4 +363,201 @@ export function computePlayerUtilityAndResourceBalance(
     isolatedClusterCount: clusterSummaries.length,
     resourceBalances,
   };
+}
+
+const PHYSICAL_WAREHOUSE_SET = new Set<ResourceType>(PHYSICAL_WAREHOUSE_RESOURCE_LIST);
+
+/**
+ * Pełny, bieżący Bilans Podaży i Popytu (Produkcja vs Zużycie + B2B + zapas magazynowy) na cykl.
+ * Wlicza wszystkie fizyczne surowce i produkty (w tym Recykling), pomijając media sieciowe (prąd/wodę).
+ */
+export function computeResourceSupplyDemandTable(
+  state: GameState,
+  player: Player
+): ResourceSupplyDemandRow[] {
+  const cap = getPlayerResourceStockCap(state, player);
+  const econMult = Math.max(0.5, state.settings.economyMultiplier || 1);
+
+  let hasWarehouse = false;
+  for (let i = 0; i < state.plots.length; i++) {
+    const p = state.plots[i];
+    if (
+      p.ownerId === player.id &&
+      p.building &&
+      !p.building.destroyedRuins &&
+      (p.building.type === 'warehouse' || p.building.type === 'coldStorage')
+    ) {
+      hasWarehouse = true;
+      break;
+    }
+  }
+
+  const producedTotal: Partial<Record<ResourceType, number>> = {};
+  const producedToWarehouse: Partial<Record<ResourceType, number>> = {};
+  const producedToMarket: Partial<Record<ResourceType, number>> = {};
+  const consumedByFactories: Partial<Record<ResourceType, number>> = {};
+  const b2bImport: Partial<Record<ResourceType, number>> = {};
+  const b2bExport: Partial<Record<ResourceType, number>> = {};
+  const individualStockpileProducers: Partial<Record<ResourceType, number>> = {};
+  const recyclingProducers: Partial<Record<ResourceType, number>> = {};
+
+  for (const plot of state.plots) {
+    if (plot.ownerId !== player.id) continue;
+    const b = plot.building;
+    if (!b || !b.isActive || b.destroyedRuins) continue;
+    const def = BUILDING_DEFINITIONS[b.type];
+    if (!def) continue;
+
+    const isRecycling =
+      b.type === 'recyclingPlant' || b.type === 'plasmaGasificationPlant';
+
+    // Rejestruj aktywne zakłady z indywidualnym trybem 100% magazynowania i zakłady recyklingu
+    for (const [rKey, outQty] of Object.entries(def.outputs ?? {})) {
+      const r = rKey as ResourceType;
+      if (!PHYSICAL_WAREHOUSE_SET.has(r) || (outQty ?? 0) <= 0) continue;
+      if (b.stockpileOutput) {
+        individualStockpileProducers[r] = (individualStockpileProducers[r] ?? 0) + 1;
+      }
+      if (isRecycling) {
+        recyclingProducers[r] = (recyclingProducers[r] ?? 0) + 1;
+      }
+    }
+
+    // Produkcja bieżąca z podziałem na magazyn vs rynek
+    for (const [rKey, rawVal] of Object.entries(b.productionPerTick ?? {})) {
+      const r = rKey as ResourceType;
+      const amt = rawVal ?? 0;
+      if (!PHYSICAL_WAREHOUSE_SET.has(r) || amt <= 0.0001) continue;
+      producedTotal[r] = (producedTotal[r] ?? 0) + amt;
+      if (b.stockpileOutput) {
+        producedToWarehouse[r] = (producedToWarehouse[r] ?? 0) + amt;
+      } else {
+        const splitPct = hasWarehouse ? getResourceStorageSplitPercent(player, r) : 0;
+        const toWh = amt * (splitPct / 100);
+        producedToWarehouse[r] = (producedToWarehouse[r] ?? 0) + toWh;
+        producedToMarket[r] = (producedToMarket[r] ?? 0) + (amt - toWh);
+      }
+    }
+
+    // Popyt / zużycie fabryk i elektrowni (uwzględnia także obiekty wstrzymane przez brak wsadu!)
+    const recordedConsumptionEntries = Object.entries(b.consumptionPerTick ?? {});
+    if (recordedConsumptionEntries.length > 0) {
+      for (const [rKey, rawVal] of recordedConsumptionEntries) {
+        const r = rKey as ResourceType;
+        const amt = rawVal ?? 0;
+        if (!PHYSICAL_WAREHOUSE_SET.has(r) || amt <= 0.0001) continue;
+        consumedByFactories[r] = (consumedByFactories[r] ?? 0) + amt;
+      }
+    } else {
+      const roadOk = isRoadExemptBuilding(b.type) || hasRoadAccess(state, plot, player.id);
+      if (roadOk && b.workers > 0) {
+        const fuelSpec = getPowerPlantFuelSpec(b.type);
+        if (fuelSpec && PHYSICAL_WAREHOUSE_SET.has(fuelSpec.primaryResource)) {
+          consumedByFactories[fuelSpec.primaryResource] =
+            (consumedByFactories[fuelSpec.primaryResource] ?? 0) +
+            fuelSpec.consumptionPerTick * econMult;
+        }
+        for (const [rKey, rawQty] of Object.entries(def.inputs ?? {})) {
+          const r = rKey as ResourceType;
+          const qty = rawQty ?? 0;
+          if (!PHYSICAL_WAREHOUSE_SET.has(r) || qty <= 0) continue;
+          if (fuelSpec && (fuelSpec.acceptedResources.includes(r) || r === fuelSpec.primaryResource)) {
+            continue;
+          }
+          consumedByFactories[r] = (consumedByFactories[r] ?? 0) + qty * econMult;
+        }
+      }
+    }
+  }
+
+  // Kontrakty B2B (w tym barterowe)
+  for (const c of state.contracts ?? []) {
+    if (c.status !== 'active') continue;
+    if (c.buyerId === player.id) {
+      if (PHYSICAL_WAREHOUSE_SET.has(c.resource)) {
+        b2bImport[c.resource] = (b2bImport[c.resource] ?? 0) + c.quantityPerTick;
+      }
+      if (
+        c.kind === 'barter' &&
+        c.barterResource &&
+        c.barterQtyPerTick &&
+        PHYSICAL_WAREHOUSE_SET.has(c.barterResource)
+      ) {
+        b2bExport[c.barterResource] = (b2bExport[c.barterResource] ?? 0) + c.barterQtyPerTick;
+      }
+    }
+    if (c.sellerId === player.id) {
+      if (PHYSICAL_WAREHOUSE_SET.has(c.resource)) {
+        b2bExport[c.resource] = (b2bExport[c.resource] ?? 0) + c.quantityPerTick;
+      }
+      if (
+        c.kind === 'barter' &&
+        c.barterResource &&
+        c.barterQtyPerTick &&
+        PHYSICAL_WAREHOUSE_SET.has(c.barterResource)
+      ) {
+        b2bImport[c.barterResource] = (b2bImport[c.barterResource] ?? 0) + c.barterQtyPerTick;
+      }
+    }
+  }
+
+  const rows: ResourceSupplyDemandRow[] = [];
+  for (const r of PHYSICAL_WAREHOUSE_RESOURCE_LIST) {
+    const stock = getPlayerUnifiedResourceStock(player, r);
+    const prodTot = Number((producedTotal[r] ?? 0).toFixed(2));
+    const prodWh = Number((producedToWarehouse[r] ?? 0).toFixed(2));
+    const prodMkt = Number(Math.max(0, prodTot - prodWh).toFixed(2));
+    const cons = Number((consumedByFactories[r] ?? 0).toFixed(2));
+    const imp = Number((b2bImport[r] ?? 0).toFixed(2));
+    const exp = Number((b2bExport[r] ?? 0).toFixed(2));
+    const b2bNet = Number((imp - exp).toFixed(2));
+    const netBalance = Number((prodTot + b2bNet - cons).toFixed(2));
+
+    if (
+      stock <= 0.05 &&
+      prodTot <= 0.01 &&
+      cons <= 0.01 &&
+      imp <= 0.01 &&
+      exp <= 0.01
+    ) {
+      continue;
+    }
+
+    const isDeficit = netBalance < -0.05;
+    const depletionTicks = isDeficit
+      ? stock > 0.05
+        ? Math.max(1, Math.floor(stock / Math.abs(netBalance)))
+        : 0
+      : null;
+
+    rows.push({
+      resource: r,
+      stock,
+      cap,
+      producedTotal: prodTot,
+      producedToWarehouse: prodWh,
+      producedToMarket: prodMkt,
+      consumedByFactories: cons,
+      b2bImport: imp,
+      b2bExport: exp,
+      b2bNet,
+      netBalance,
+      isDeficit,
+      depletionTicks,
+      individualStockpileProducers: individualStockpileProducers[r] ?? 0,
+      recyclingProducers: recyclingProducers[r] ?? 0,
+      overCap: stock > cap + 0.05,
+    });
+  }
+
+  rows.sort((a, b) => {
+    if (a.isDeficit !== b.isDeficit) return a.isDeficit ? -1 : 1;
+    if (a.isDeficit && b.isDeficit) return a.netBalance - b.netBalance;
+    const actA = a.producedTotal + a.consumedByFactories + a.b2bImport + a.b2bExport;
+    const actB = b.producedTotal + b.consumedByFactories + b.b2bImport + b.b2bExport;
+    if (Math.abs(actB - actA) > 0.05) return actB - actA;
+    return b.stock - a.stock;
+  });
+
+  return rows;
 }

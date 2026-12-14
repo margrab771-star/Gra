@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { BUILDING_DEFINITIONS } from '../src/data/buildings';
 import { buildRanked1hLeagueGameSettings, getRanked1hLeagueSpec } from '../src/data/weeklyChallenge';
-import { computePlayerUtilityAndResourceBalance } from '../src/engine/BalanceSystem';
+import {
+  computePlayerUtilityAndResourceBalance,
+  computeResourceSupplyDemandTable,
+} from '../src/engine/BalanceSystem';
 import {
   cloneBuildingOnPlot,
   getPlayerResourceStockCap,
@@ -21,6 +24,7 @@ import {
   getBuildingBookValue,
   getPlayerEntrepreneurModifiers,
   getPlayerGlobalTechModifiers,
+  getResourcePrice,
   takeBankLoan,
 } from '../src/engine/EconomyEngine';
 import { processLiveAuctionTick, placeLiveAuctionBid } from '../src/engine/EventSystem';
@@ -1354,71 +1358,32 @@ console.log('\n15) Auditing v1.5.1 Late-Game Warehouse Per-Resource Caps, Clonin
   }
   hp.ownedPlotCount = claimPool.slice(0, 105).length;
 
-  // Sieć spójnych dróg od miasta przez działki przemysłowe
-  const ownedGrass = claimPool.filter((p) => p.terrain === 'grass');
-  const roadPlot = ownedGrass[0];
-  roadPlot.hasRoad = true;
-  roadPlot.roadType = 'highway';
-  const whPlots = [ownedGrass[1], ownedGrass[2]];
+  // Sieć spójnych dróg od miasta przez działki przemysłowe (korytarz bez przerw na 6 obiektach bazowych)
+  const coreLots = prepareRoadCorridor(heavy, hp, 7);
+  const whPlots = [coreLots[0], coreLots[1]];
+  const millPlot = coreLots[2];
+  const solarPlot = coreLots[3];
+  const sewagePlot = coreLots[4];
+  const wastePlot = coreLots[5];
+  const waterPlot = coreLots[6];
+  waterPlot.terrain = 'coastal';
+  waterPlot.hasWater = true;
+  const wAdj15 = heavy.plots.find((p) => p.gridX === waterPlot.gridX + 1 && p.gridY === waterPlot.gridY);
+  if (wAdj15) {
+    wAdj15.terrain = 'water';
+    wAdj15.building = null;
+    wAdj15.hasRoad = false;
+  }
+  recalculateSpatialNetwork(heavy.plots);
+  waterPlot.hasWater = true;
+
   for (const whP of whPlots) {
-    whP.hasRoad = true;
     const rWh = applyPlayerAction(heavy, { type: 'buildOnPlot', playerId: hp.id, plotId: whP.id, buildingType: 'warehouse' });
     assert.equal(rWh.ok, true, `Warehouse build failed: ${rWh.message}`);
   }
   const perResCap = getPlayerResourceStockCap(heavy, hp);
   assert.equal(perResCap, 500 + 600 * 2, `Expected 1700 per-resource cap with 2 warehouses, got ${perResCap}`);
 
-  // Huta stali podłączona drogą + zapas rudy i węgla + prąd/woda/ścieki/odpady
-  const millPlot = ownedGrass[3];
-  const solarPlot = ownedGrass[4];
-  const sewagePlot = ownedGrass[5];
-  const wastePlot = ownedGrass[6];
-  const waterPlot = coastalPlots[0];
-  for (const sp of [millPlot, solarPlot, sewagePlot, wastePlot, waterPlot]) {
-    sp.ownerId = hp.id;
-    sp.hasRoad = true;
-  }
-  // Połącz wszystkie obiekty robocze (Huta, Magazyny, OZE, Woda, Ścieki, Odpady) spójną drogą z miastem
-  const urbanSeed = heavy.plots.find((p) => p.terrain === 'urban')!;
-  urbanSeed.hasRoad = true;
-  const connectPlots = [millPlot, ...whPlots, solarPlot, sewagePlot, wastePlot, waterPlot];
-  const plotsByXY = new Map(heavy.plots.map((p) => [`${p.gridX},${p.gridY}`, p]));
-  const carveRoad = (a: Plot, b: Plot) => {
-    let cx = a.gridX;
-    let cy = a.gridY;
-    const mark = (gx: number, gy: number) => {
-      const tp = plotsByXY.get(`${gx},${gy}`);
-      if (!tp || tp.building) return;
-      if (tp.ownerId === null && tp.terrain !== 'water') tp.ownerId = hp.id;
-      tp.hasRoad = true;
-      tp.roadType = tp.terrain === 'water' ? 'bridge' : 'local';
-    };
-    mark(cx, cy);
-    while (cx !== b.gridX) {
-      cx += cx < b.gridX ? 1 : -1;
-      mark(cx, cy);
-    }
-    while (cy !== b.gridY) {
-      cy += cy < b.gridY ? 1 : -1;
-      mark(cx, cy);
-    }
-  };
-  for (const cp of connectPlots) {
-    carveRoad(cp, urbanSeed);
-  }
-  // Użyj osobnych działek bez drogi na domki/solar jeśli któryś z carved plots miał być w puli budowy
-  for (const sp of [millPlot, solarPlot, sewagePlot, wastePlot, waterPlot, ...whPlots]) {
-    sp.hasRoad = false; // kafelek budynku sąsiaduje z drogą miejsko-klastrową
-    const adj = heavy.plots.find(
-      (n) => Math.abs(n.gridX - sp.gridX) + Math.abs(n.gridY - sp.gridY) === 1 && !n.building
-    );
-    if (adj) {
-      if (adj.ownerId === null && adj.terrain !== 'water') adj.ownerId = hp.id;
-      adj.hasRoad = true;
-      adj.roadType = adj.terrain === 'water' ? 'bridge' : 'local';
-      carveRoad(adj, urbanSeed);
-    }
-  }
   const rSolar = applyPlayerAction(heavy, { type: 'buildOnPlot', playerId: hp.id, plotId: solarPlot.id, buildingType: 'solarFarm' });
   assert.equal(rSolar.ok, true, `solarFarm failed: ${rSolar.message}`);
   const rWater = applyPlayerAction(heavy, { type: 'buildOnPlot', playerId: hp.id, plotId: waterPlot.id, buildingType: 'waterPlant' });
@@ -1563,6 +1528,270 @@ console.log('\n15) Auditing v1.5.1 Late-Game Warehouse Per-Resource Caps, Clonin
 
   console.log(
     `   PASS: Per-resource cap (${perResCap}/good), 37.7k+ legacy stock, migration cleanup, Steel Mill storage, 1:1 clone reserve & Endless isolation verified.`
+  );
+}
+
+console.log('\n16) Auditing v1.5.2 Zero-Input Physics, +35% Emergency Import, Multi-Output Recycling & Supply-Demand Table...');
+{
+  const s16 = initializeSinglePlayerGame(
+    { ...BASE_SETTINGS, mode: 'endless', mapSize: 24, playerCount: 2, aiCount: 1, disastersEnabled: false },
+    'ProdAuditor',
+    'Physics Chain SA',
+    '#10b981'
+  );
+  const p16 = s16.players[0];
+  const r16 = s16.players[1];
+  p16.cash = 100_000_000;
+  r16.cash = 50_000_000;
+  p16.corporationLevel = 5;
+  for (const key of Object.keys(p16.globalTech)) p16.globalTech[key].status = 'done';
+  s16.speed = 1;
+
+  const lots16 = prepareRoadCorridor(s16, p16, 11);
+  const pwrL = lots16[0];
+  const watL = lots16[1];
+  const sewL = lots16[2];
+  const hsL = lots16[3];
+  const uniL = lots16[4];
+  const rdL = lots16[5];
+  const whL = lots16[6];
+  const spaceL = lots16[7];
+  const recL = lots16[8];
+  const rivalL = lots16[9];
+
+  pwrL.terrain = 'mountain';
+  watL.terrain = 'coastal';
+  watL.hasWater = true;
+  const wAdj = s16.plots.find((pl) => pl.gridX === watL.gridX + 1 && pl.gridY === watL.gridY);
+  if (wAdj) {
+    wAdj.terrain = 'water';
+    wAdj.building = null;
+    wAdj.hasRoad = false;
+  }
+  hsL.terrain = 'grass';
+  uniL.terrain = 'urban';
+  rdL.terrain = 'urban';
+  spaceL.terrain = 'desert';
+  recL.terrain = 'grass';
+  rivalL.ownerId = r16.id;
+  recalculateSpatialNetwork(s16.plots);
+  watL.hasWater = true;
+
+  p16.warehouseStockpile = { steel: 200, prefabs: 200, electronics: 200, chemicals: 200, semiconductors: 100 };
+  assert.equal(applyPlayerAction(s16, { type: 'buildOnPlot', playerId: p16.id, plotId: pwrL.id, buildingType: 'geothermalPlant' }).ok, true);
+  assert.equal(applyPlayerAction(s16, { type: 'buildOnPlot', playerId: p16.id, plotId: watL.id, buildingType: 'waterPlant' }).ok, true);
+  assert.equal(applyPlayerAction(s16, { type: 'buildOnPlot', playerId: p16.id, plotId: sewL.id, buildingType: 'sewagePlant' }).ok, true);
+  assert.equal(applyPlayerAction(s16, { type: 'buildOnPlot', playerId: p16.id, plotId: hsL.id, buildingType: 'highSchool' }).ok, true);
+  assert.equal(applyPlayerAction(s16, { type: 'buildOnPlot', playerId: p16.id, plotId: uniL.id, buildingType: 'university' }).ok, true);
+  assert.equal(applyPlayerAction(s16, { type: 'buildOnPlot', playerId: p16.id, plotId: rdL.id, buildingType: 'rdLab' }).ok, true);
+  assert.equal(applyPlayerAction(s16, { type: 'buildOnPlot', playerId: p16.id, plotId: whL.id, buildingType: 'warehouse' }).ok, true);
+  const rSpace = applyPlayerAction(s16, { type: 'buildOnPlot', playerId: p16.id, plotId: spaceL.id, buildingType: 'spaceCenter' });
+  assert.equal(rSpace.ok, true, `spaceCenter build failed: ${rSpace.message}`);
+  const rRec = applyPlayerAction(s16, { type: 'buildOnPlot', playerId: p16.id, plotId: recL.id, buildingType: 'recyclingPlant' });
+  assert.equal(rRec.ok, true, `recyclingPlant build failed: ${rRec.message}`);
+
+  for (const pl of [pwrL, watL, sewL, hsL, uniL, rdL, whL, spaceL, recL]) {
+    const b = pl.building!;
+    b.workers = b.maxWorkers;
+    b.workerSkill = 90;
+    b.condition = 100;
+  }
+
+  const spaceB = spaceL.building!;
+  const recB = recL.building!;
+  assert.equal(spaceB.emergencyMarketImport, false, 'New factory must default to own-warehouses-only (emergencyMarketImport=false)');
+  assert.equal(recB.stockpileOutput, true, 'New Recycling Plant must default to 100% own warehouse mode');
+
+  const zeroSpaceBuffers = () => {
+    spaceB.inputBuffers = {
+      fuel: { stored: 0, max: 30, sourceMode: 'none' },
+      electronics: { stored: 0, max: 20, sourceMode: 'none' },
+      semiconductors: { stored: 0, max: 10, sourceMode: 'none' },
+      rareMetals: { stored: 0, max: 10, sourceMode: 'none' },
+    };
+  };
+
+  // 16a. Zero inputs on Space Center -> 0% efficiency, 0 revenue, 0 input cost, missingInputResources named!
+  p16.warehouseStockpile = {};
+  p16.stockLocations = {};
+  zeroSpaceBuffers();
+  stepGameSimulation(s16);
+  assert.equal(spaceB.efficiency, 0, `Zero-input Space Center MUST halt at 0% efficiency, got ${spaceB.efficiency}%`);
+  assert.equal(spaceB.revenue, 0, `Zero-input Space Center MUST yield 0 revenue, got ${spaceB.revenue}`);
+  assert.equal(spaceB.costs.inputs, 0, `Zero-input Space Center with emergency import OFF must have 0 input cost, got ${spaceB.costs.inputs}`);
+  assert.equal(spaceB.status.missingInputs, true, 'Zero-input Space Center must set missingInputs=true');
+  assert.ok(
+    spaceB.missingInputResources?.includes('fuel') &&
+      spaceB.missingInputResources?.includes('semiconductors') &&
+      spaceB.missingInputResources?.includes('electronics'),
+    `missingInputResources must list fuel, electronics & semiconductors, got ${JSON.stringify(spaceB.missingInputResources)}`
+  );
+  assert.ok((spaceB.consumptionPerTick.fuel ?? 0) > 0 && (spaceB.consumptionPerTick.semiconductors ?? 0) > 0, 'Halted Space Center must still publish target demand for Supply & Demand table');
+
+  // Partial input: ONLY semiconductors supplied (fuel=0) -> still 0% AND semiconductors MUST NOT be burned!
+  p16.warehouseStockpile = {};
+  p16.stockLocations = {};
+  addPlotWarehouseStock(p16, whL.id, 'semiconductors', 50);
+  zeroSpaceBuffers();
+  stepGameSimulation(s16);
+  assert.equal(spaceB.efficiency, 0, 'Missing 1 of 4 inputs must halt production at 0%');
+  assert.equal(spaceB.revenue, 0, 'Missing 1 of 4 inputs must yield 0 revenue');
+  const semiRemaining =
+    getPlayerUnifiedResourceStock(p16, 'semiconductors') + (spaceB.inputBuffers?.semiconductors?.stored ?? 0);
+  assert.ok(Math.abs(semiRemaining - 50) < 0.05, `Available semiconductors must not be wasted when fuel=0 (left=${semiRemaining})`);
+
+  // Enable emergency market import (+35%) in Open SP -> runs at full efficiency AND deducts exact qty * price * 1.35!
+  const toggleRes = applyPlayerAction(s16, { type: 'toggleEmergencyFuelImport', playerId: p16.id, buildingId: spaceB.id });
+  assert.equal(toggleRes.ok, true, `toggleEmergencyFuelImport must work on factories too: ${toggleRes.message}`);
+  assert.equal(spaceB.emergencyMarketImport, true);
+  p16.warehouseStockpile = {};
+  p16.stockLocations = {};
+  zeroSpaceBuffers();
+  // Zapewnij brak rzadkich metali z recyklingu na ten 1 tick (wyłącz tymczasowo recykling) aby wszystkie 4 wsady szły z awaryjnego importu
+  recB.isActive = false;
+  const pFuel = getResourcePrice(s16, 'fuel');
+  const pElec = getResourcePrice(s16, 'electronics');
+  const pSemi = getResourcePrice(s16, 'semiconductors');
+  const pRare = getResourcePrice(s16, 'rareMetals');
+  p16.cash = 50_000_000;
+  stepGameSimulation(s16);
+  assert.ok(spaceB.efficiency >= 95, `Emergency import ON with cash must restore Space Center efficiency (got ${spaceB.efficiency}%)`);
+  assert.ok(spaceB.revenue > 0, 'Emergency import ON must restore revenue');
+  const expectedEmergencyCost = Math.round(
+    ((spaceB.consumptionPerTick.fuel ?? 0) * pFuel +
+      (spaceB.consumptionPerTick.electronics ?? 0) * pElec +
+      (spaceB.consumptionPerTick.semiconductors ?? 0) * pSemi +
+      (spaceB.consumptionPerTick.rareMetals ?? 0) * pRare) *
+      1.35
+  );
+  assert.ok(
+    Math.abs(spaceB.costs.inputs - expectedEmergencyCost) <= 50,
+    `Emergency import cost in inspector (${spaceB.costs.inputs}) MUST match exact sum(qty*price*1.35) (${expectedEmergencyCost})`
+  );
+
+  // Broke player with emergency import ON -> MUST halt at 0% (no free overdraft production!)
+  p16.cash = 100;
+  p16.warehouseStockpile = {};
+  p16.stockLocations = {};
+  zeroSpaceBuffers();
+  stepGameSimulation(s16);
+  assert.equal(spaceB.efficiency, 0, `Broke player must halt at 0% even with emergency import ON (got ${spaceB.efficiency}%)`);
+  assert.equal(spaceB.revenue, 0, 'Broke player must earn 0 revenue');
+  assert.equal(spaceB.costs.inputs, 0, 'Broke player must not incur overdraft emergency import cost');
+
+  // Closed Economy (mp_fast) with rich player & emergency import ON -> MUST halt at 0%!
+  s16.settings.mode = 'mp_fast';
+  p16.cash = 50_000_000;
+  p16.warehouseStockpile = {};
+  p16.stockLocations = {};
+  zeroSpaceBuffers();
+  stepGameSimulation(s16);
+  assert.equal(spaceB.efficiency, 0, 'Closed MP economy must halt at 0% even if emergencyMarketImport=true');
+  assert.equal(spaceB.revenue, 0, 'Closed MP economy with 0 inputs must yield 0 revenue');
+  s16.settings.mode = 'endless';
+  spaceB.emergencyMarketImport = false;
+  recB.isActive = true;
+
+  // 16b. Multi-output Recycling Plant: all 4 metals delivered, 0 zl phantom revenue in 100% own use, cap respected & overflow exported
+  // Najpierw sprawdź czysty przepływ do magazynu (bez Space Center pobierającego rareMetals do swojego bufora)
+  spaceB.isActive = false;
+  p16.warehouseStockpile = {};
+  p16.stockLocations = {};
+  const cap16 = getPlayerResourceStockCap(s16, p16);
+  assert.equal(cap16, 1100, `Expected 1100 per-resource cap with 1 warehouse, got ${cap16}`);
+  stepGameSimulation(s16);
+  stepGameSimulation(s16);
+  const recSteel = getPlayerUnifiedResourceStock(p16, 'steel');
+  const recCopper = getPlayerUnifiedResourceStock(p16, 'copper');
+  const recRare = getPlayerUnifiedResourceStock(p16, 'rareMetals');
+  const recLithium = getPlayerUnifiedResourceStock(p16, 'lithium');
+  assert.ok(recSteel > 5, `Recycling must deliver steel to warehouse, got ${recSteel}`);
+  assert.ok(recCopper > 2, `Recycling must deliver copper to warehouse, got ${recCopper}`);
+  assert.ok(recRare > 1, `Recycling must deliver rareMetals to warehouse, got ${recRare}`);
+  assert.ok(recLithium > 1, `Recycling must deliver lithium to warehouse, got ${recLithium}`);
+  assert.equal(recB.revenue, 0, `Recycling Plant in 100% own-use mode MUST have 0 zl market revenue (got ${recB.revenue})`);
+  assert.equal(recB.status.storageFull, false, 'Recycling Plant under cap must have storageFull=false');
+
+  // Re-aktywuj Space Center i sprawdź, że recyklowane rareMetals trafiają fizycznie do bufora wsadu fabryki (0 zaginionych kg)
+  spaceB.isActive = true;
+  zeroSpaceBuffers();
+  stepGameSimulation(s16);
+  assert.ok(
+    (spaceB.inputBuffers?.rareMetals?.stored ?? 0) > 0.5,
+    `Recycled rareMetals must feed Space Center input buffer automatically (got ${spaceB.inputBuffers?.rareMetals?.stored ?? 0})`
+  );
+
+  // Legacy excess (85 941 t Copper > 1 100 cap) in Open SP auto-exports smoothly while Steel still accumulates
+  addPlotWarehouseStock(p16, whL.id, 'copper', 85_941);
+  const steelBeforeOverflow = getPlayerUnifiedResourceStock(p16, 'steel');
+  stepGameSimulation(s16);
+  const copperAfter1t = getPlayerUnifiedResourceStock(p16, 'copper');
+  const steelAfter1t = getPlayerUnifiedResourceStock(p16, 'steel');
+  assert.ok(copperAfter1t < 80_000, `Open SP must auto-export legacy over-cap Copper (got ${copperAfter1t})`);
+  assert.ok((p16.lastTickRevenueByCategory['Nadwyżki Magazynowe'] ?? 0) > 0, 'Auto-exported overflow must credit real P&L revenue');
+  assert.ok(steelAfter1t > steelBeforeOverflow, 'Over-cap Copper must NEVER block Steel intake from Recycling');
+  for (let i = 0; i < 16; i++) stepGameSimulation(s16);
+  assert.ok(
+    getPlayerUnifiedResourceStock(p16, 'copper') <= cap16 + 0.1,
+    `Legacy Copper overflow must converge to per-resource cap (${cap16}), got ${getPlayerUnifiedResourceStock(p16, 'copper')}`
+  );
+
+  // Closed Economy cap protection: Recycling at copper cap MUST NOT breach cap or invent cash
+  s16.settings.mode = 'mp_fast';
+  s16.activeEvents = [];
+  for (const pl of [pwrL, watL, sewL, whL, recL]) {
+    const b = pl.building!;
+    b.activeHazard = null;
+    b.strikeTicks = 0;
+    b.condition = 100;
+    b.damagePercent = 0;
+    b.status.onFire = false;
+    b.status.hazmatIncident = false;
+    b.status.breakdown = false;
+  }
+  const curCu = getPlayerUnifiedResourceStock(p16, 'copper');
+  if (curCu < cap16) addPlotWarehouseStock(p16, whL.id, 'copper', cap16 - curCu);
+  const steelBeforeClosedRec = getPlayerUnifiedResourceStock(p16, 'steel');
+  stepGameSimulation(s16);
+  assert.ok(
+    getPlayerUnifiedResourceStock(p16, 'copper') <= cap16 + 0.05,
+    `Closed Economy Recycling MUST respect per-resource cap (${cap16}), got ${getPlayerUnifiedResourceStock(p16, 'copper')}`
+  );
+  assert.equal(recB.revenue, 0, 'Closed Economy Recycling at cap must NOT invent NPC revenue');
+  assert.equal(recB.status.storageFull, true, 'Recycling at copper cap must set storageFull=true');
+  assert.ok(
+    getPlayerUnifiedResourceStock(p16, 'steel') > steelBeforeClosedRec,
+    'Closed Economy Recycling must still deliver non-full metals (Steel) even when Copper is full'
+  );
+  s16.settings.mode = 'endless';
+
+  // 16c. Supply & Demand table accuracy (own production incl. recycling, factory demand, B2B net, deficit & depletion countdown)
+  addPlotWarehouseStock(r16, rivalL.id, 'fuel', 500);
+  const b2bFuel = proposeB2BContract(s16, r16, p16.id, 'fuel', 2, 300, 20, true, { kind: 'standing' });
+  assert.equal(b2bFuel.ok, true);
+  if (b2bFuel.contract) b2bFuel.contract.status = 'active';
+  p16.warehouseStockpile.fuel = 50;
+  p16.warehouseStockpile.semiconductors = 0;
+  if (p16.stockLocations) {
+    for (const loc of Object.values(p16.stockLocations)) {
+      delete loc.fuel;
+      delete loc.semiconductors;
+    }
+  }
+  const sdTable = computeResourceSupplyDemandTable(s16, p16);
+  assert.equal(sdTable.some((r) => r.resource === 'electricity' || r.resource === 'water'), false, 'Supply & Demand warehouse table must exclude non-storable grid utilities (electricity/water)');
+  const sdSteel = sdTable.find((r) => r.resource === 'steel');
+  const sdSemi = sdTable.find((r) => r.resource === 'semiconductors');
+  const sdFuel = sdTable.find((r) => r.resource === 'fuel');
+  assert.ok(sdSteel && sdSteel.producedTotal > 0 && sdSteel.recyclingProducers >= 1 && sdSteel.individualStockpileProducers >= 1, 'SD table must aggregate Recycling steel production & stockpile badge');
+  assert.ok(sdSemi && sdSemi.isDeficit && sdSemi.consumedByFactories > 0 && sdSemi.depletionTicks === 0, 'SD table must flag 0-stock semiconductors deficit with 0 depletion ticks');
+  assert.ok(
+    sdFuel && sdFuel.isDeficit && sdFuel.b2bImport === 2 && sdFuel.b2bNet === 2 && (sdFuel.depletionTicks ?? 0) > 0,
+    `SD table must combine B2B +2/T fuel import with Space Center demand & compute depletionTicks (got ${JSON.stringify(sdFuel)})`
+  );
+
+  console.log(
+    `   PASS: Zero-input 0%/0zl, exact +35% emergency cost (${expectedEmergencyCost} zl), 4-metal Recycling (0 zl own-use), 85.9k->${cap16}t auto-export & Supply-Demand table verified.`
   );
 }
 

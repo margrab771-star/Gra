@@ -9,7 +9,7 @@ import {
 } from '../config/gameConfig';
 import { getArchetypeDefinition } from '../data/archetypes';
 import { BUILDING_DEFINITIONS } from '../data/buildings';
-import { RESOURCE_DEFINITIONS } from '../data/resources';
+import { PHYSICAL_WAREHOUSE_RESOURCE_LIST, RESOURCE_DEFINITIONS } from '../data/resources';
 import { getCurrentLanguage } from '../i18n';
 import { BUILDINGS_EN } from '../i18n/buildingsEn';
 import {
@@ -30,6 +30,7 @@ import { hasPlayerDiscoveredPlot, recalculateSpatialNetwork } from './PlotSystem
 import { consumeRequiredResources, evaluateNonFinancialRequirements } from './RequirementsSystem';
 import { evaluateSynergyForPlotAndType, recalculateSynergiesAndPassengerDemand } from './SynergySystem';
 import {
+  addPlayerWarehouseStock,
   addPlotWarehouseStock,
   canTransportGoodsBetweenPlots,
   computeNetworkClusters,
@@ -39,6 +40,7 @@ import {
   countReachableWarehousesForPlot,
   evaluatePlotLogisticsMode,
   getPlayerUnifiedResourceStock,
+  getReachableWarehouseAvailableStock,
   hasExternalMarketAccess,
   hasRoadAccess,
   isRoadExemptBuilding,
@@ -301,8 +303,12 @@ export function ensureBuildingInputBuffers(building: Building, seedRatio = 0.5):
         sourceMode: spec.isPowerFuel ? (building.fuelSourceMode ?? 'none') : 'none',
       };
     } else {
-      existing.max = spec.maxStock;
-      existing.stored = Math.max(0, Math.min(spec.maxStock, existing.stored));
+      // Zachowaj dynamicznie przeskalowaną pojemność bufora (poziom/załoga/wydajność), aby nigdy nie ucinać i nie niszczyć dostarczonego wsadu!
+      const effectiveMax = spec.isPowerFuel
+        ? Math.max(spec.maxStock, building.fuelMax ?? 0, existing.max || 0)
+        : Math.max(spec.maxStock, existing.max || 0);
+      existing.max = effectiveMax;
+      existing.stored = Math.max(0, Math.min(effectiveMax, existing.stored));
     }
   }
 }
@@ -312,29 +318,31 @@ export function toggleEmergencyFuelImport(
 ): { ok: boolean; enabled: boolean; message: string } {
   const lang = getCurrentLanguage();
   const en = lang === 'en';
-  const spec = getPowerPlantFuelSpec(building.type);
-  if (!spec) {
+  const specs = getPhysicalInputSpecsForBuilding(building.type);
+  if (specs.length === 0) {
     return {
       ok: false,
       enabled: false,
       message: en
-        ? 'This facility does not consume physical power-plant fuel.'
-        : 'Ten obiekt nie zużywa fizycznego paliwa elektrowni.',
+        ? 'This facility does not require physical feedstock inputs.'
+        : 'Ten obiekt nie zużywa fizycznych surowców wsadowych.',
     };
   }
   building.emergencyMarketImport = !building.emergencyMarketImport;
   const bName = en ? BUILDINGS_EN[building.type]?.name ?? building.name : building.name;
-  const fLabel = localizeResourceName(spec.primaryResource, spec.label, lang);
+  const labels = specs
+    .map((s) => localizeResourceName(s.resource, s.label, lang))
+    .join(', ');
   return {
     ok: true,
     enabled: Boolean(building.emergencyMarketImport),
     message: building.emergencyMarketImport
       ? en
-        ? `Enabled emergency market import of ${fLabel} (+35% markup) for ${bName}.`
-        : `Włączono awaryjny import ${spec.label} z rynku (+35% narzutu) dla ${bName}.`
+        ? `Enabled emergency market import (${labels}, +35% markup) for ${bName}.`
+        : `Włączono awaryjny import z rynku (${labels}, +35% narzutu) dla ${bName}.`
       : en
-        ? `Disabled emergency market import for ${bName}.`
-        : `Wyłączono awaryjny import z rynku dla ${bName}.`,
+        ? `Switched ${bName} to own-warehouse feedstock only (emergency import OFF).`
+        : `Przełączono ${bName} na zasilanie wyłącznie z własnych magazynów (import awaryjny WYŁ).`,
   };
 }
 import type {
@@ -399,6 +407,9 @@ export function createScenarioPrebuiltBuilding(
   const condition = Math.max(5, Math.min(100, opts?.condition ?? 80));
   const damagePercent = Math.max(0, 100 - condition);
   const fuelSpec = getPowerPlantFuelSpec(buildingType);
+  const hasPhysicalInputs = getPhysicalInputSpecsForBuilding(buildingType).length > 0;
+  const defaultStockpileOutput =
+    buildingType === 'recyclingPlant' || buildingType === 'plasmaGasificationPlant';
   const roadOk = isRoadExemptBuilding(buildingType) || hasRoadAccess(state, plot, ownerId);
   const isFleetStation =
     buildingType === 'fireStation' ||
@@ -441,15 +452,12 @@ export function createScenarioPrebuiltBuilding(
     efficiency: opts?.isActive === false ? 0 : Math.round(condition),
     isActive: opts?.isActive ?? true,
     selected: false,
-    stockpileOutput: false,
+    stockpileOutput: defaultStockpileOutput,
     storage: {},
     storageCapacity: def.storageCapacity,
-    techTree: def.internalTechTree.map((n) => ({
-      ...n,
-      progress: 0,
-      status: n.prerequisites.length === 0 ? 'available' : 'locked',
-    })),
+    unlockedTechIds: [],
     activeResearchId: null,
+    activeResearchProgress: 0,
     revenue: 0,
     costs: {
       inputs: 0,
@@ -492,7 +500,8 @@ export function createScenarioPrebuiltBuilding(
       : undefined,
     fuelLevel: fuelSpec ? (opts?.fuelLevelPercent ?? 60) : undefined,
     fuelSourceMode: fuelSpec ? 'none' : undefined,
-    emergencyMarketImport: fuelSpec ? false : undefined,
+    emergencyMarketImport: hasPhysicalInputs ? false : undefined,
+    missingInputResources: [],
     activeHazard: null,
     hasRoadConnection: roadOk,
     logisticsMode: roadOk ? 'road' : 'isolated',
@@ -765,6 +774,9 @@ export function constructBuildingOnPlot(
             : undefined;
 
   const fuelSpec = getPowerPlantFuelSpec(buildingType);
+  const hasPhysicalInputs = getPhysicalInputSpecsForBuilding(buildingType).length > 0;
+  const defaultStockpileOutput =
+    buildingType === 'recyclingPlant' || buildingType === 'plasmaGasificationPlant';
 
   const building: Building = {
     id: `bld_${plot.gridX}_${plot.gridY}_${Date.now().toString(36)}`,
@@ -794,7 +806,7 @@ export function constructBuildingOnPlot(
     efficiency: 100,
     isActive: true,
     selected: false,
-    stockpileOutput: false,
+    stockpileOutput: defaultStockpileOutput,
     storage: {},
     storageCapacity: def.storageCapacity,
     unlockedTechIds: [],
@@ -840,7 +852,8 @@ export function constructBuildingOnPlot(
     fuelStored: fuelSpec ? Number((fuelSpec.maxStock * 0.5).toFixed(2)) : undefined,
     fuelLevel: fuelSpec ? 50 : undefined,
     fuelSourceMode: fuelSpec ? 'none' : undefined,
-    emergencyMarketImport: fuelSpec ? false : undefined,
+    emergencyMarketImport: hasPhysicalInputs ? false : undefined,
+    missingInputResources: [],
     activeHazard: null,
     hasRoadConnection: roadOk,
     logisticsMode: logiMode,
@@ -1869,18 +1882,26 @@ export function processBuildingTick(
       ? rawPreCap
       : Math.min(effCeiling, effPivot + (rawPreCap - effPivot) * 0.36);
 
-  building.efficiency = Math.round(rawEfficiency * 100);
-
-  // 6. Wsad, fizyczne paliwo elektrowni, zunifikowane bufory i gospodarka zamknięta (MP / Liga 1h Autarkia)
+  // 6. Wsad, fizyczne paliwo elektrowni, zunifikowane bufory i żelazna zasada fizyki produkcji (0 wsadu = 0% produkcji)
   const isMpClosedEconomy = isClosedEconomyMode(state.settings.mode);
   const fuelSpec = getPowerPlantFuelSpec(building.type);
+  const hasPhysicalInputsDef = getPhysicalInputSpecsForBuilding(building.type).length > 0;
   ensureBuildingInputBuffers(building);
   let inputCost = 0;
   let totalGoodsVolume = 0;
   let inputFulfillment = rawEfficiency <= 0.001 ? 0 : 1.0;
   building.status.missingInputs = false;
   building.status.noFuel = false;
+  const missingInputResources: ResourceType[] = [];
   const consumptionPerTick: Partial<Record<ResourceType, number>> = {};
+
+  interface PhysicalInputPlan {
+    res: ResourceType;
+    qty: number;
+    availPhysical: number;
+    shortage: number;
+  }
+  const physicalPlans: PhysicalInputPlan[] = [];
 
   for (const [resKey, baseQty] of Object.entries(def.inputs)) {
     const res = resKey as ResourceType;
@@ -1912,14 +1933,13 @@ export function processBuildingTick(
 
       if (burned <= 0.005) {
         building.status.noFuel = true;
-        building.status.missingInputs = true;
         inputFulfillment = 0;
-        building.efficiency = 0;
+        if (!missingInputResources.includes(res)) missingInputResources.push(res);
       } else if (burned < targetBurn * 0.98) {
         const burnRatio = burned / Math.max(0.01, targetBurn);
         building.status.noFuel = building.fuelStored <= 0.005;
         inputFulfillment = Math.min(inputFulfillment, burnRatio);
-        building.efficiency = Math.round(rawEfficiency * 100 * burnRatio);
+        if (!missingInputResources.includes(res)) missingInputResources.push(res);
       } else {
         building.status.noFuel = false;
       }
@@ -1932,58 +1952,99 @@ export function processBuildingTick(
     const qty = (baseQty ?? 0) * Math.max(0.2, rawEfficiency) * econMult;
     consumptionPerTick[res] = Number(qty.toFixed(2));
     demandAccum[res] = (demandAccum[res] ?? 0) + qty;
-    totalGoodsVolume += qty;
 
-    if (res === 'water') {
-      const coveredByPipe = qty * Math.min(1, waterRatio);
-      if (coveredByPipe >= qty * 0.96) continue;
+    if (res === 'water' || res === 'electricity' || qty <= 0) {
+      totalGoodsVolume += qty;
+      continue;
     }
 
-    let remainingNeed = qty;
-    const inputBuf = building.inputBuffers?.[res];
-    if (inputBuf && inputBuf.stored > 0) {
+    const availBuf = Math.max(0, building.inputBuffers?.[res]?.stored ?? 0);
+    const availLocal = Math.max(0, building.storage[res] ?? 0);
+    const availWh = getReachableWarehouseAvailableStock(state, player, plot, res);
+    const availPhysical = availBuf + availLocal + availWh;
+    const shortage = Math.max(0, qty - availPhysical);
+    physicalPlans.push({ res, qty, availPhysical, shortage });
+  }
+
+  // Faza A (wsady fabryk): sprawdź pokrycie WSZYSTKICH surowców wsadowych przed ich zużyciem
+  const canUseEmergency =
+    !isMpClosedEconomy &&
+    Boolean(building.emergencyMarketImport) &&
+    hasExternalMarketAccess(state, plot, player.id);
+
+  let plannedEmergencyCost = 0;
+  if (canUseEmergency) {
+    for (const plan of physicalPlans) {
+      if (plan.shortage > 0.001) {
+        plannedEmergencyCost += plan.shortage * getResourcePrice(state, plan.res) * 1.35;
+      }
+    }
+  }
+  const canAffordEmergency =
+    canUseEmergency && (plannedEmergencyCost <= 0.001 || player.cash >= plannedEmergencyCost);
+
+  for (const plan of physicalPlans) {
+    if (plan.shortage <= 0.001) continue;
+    if (canAffordEmergency) {
+      continue;
+    }
+    const coveredRatio = Math.max(0, Math.min(1, plan.availPhysical / Math.max(0.0001, plan.qty)));
+    inputFulfillment = Math.min(inputFulfillment, coveredRatio);
+    if (!missingInputResources.includes(plan.res)) {
+      missingInputResources.push(plan.res);
+    }
+  }
+
+  if (inputFulfillment < 0.005) {
+    inputFulfillment = 0;
+  }
+
+  // Faza B (wsady fabryk): zużyj dokładnie tyle wsadu, ile pozwala najmniejsze pokrycie (0 przy braku jednego ze składników!)
+  for (const plan of physicalPlans) {
+    const inputBuf = building.inputBuffers?.[plan.res];
+    const actualNeed = plan.qty * inputFulfillment;
+    totalGoodsVolume += actualNeed;
+    let remainingNeed = actualNeed;
+
+    if (remainingNeed > 0.001 && inputBuf && inputBuf.stored > 0) {
       const fromBuf = Math.min(inputBuf.stored, remainingNeed);
       inputBuf.stored = Math.max(0, Number((inputBuf.stored - fromBuf).toFixed(2)));
       remainingNeed -= fromBuf;
     }
     if (remainingNeed > 0.001) {
-      const localStock = building.storage[res] ?? 0;
+      const localStock = building.storage[plan.res] ?? 0;
       const fromLocal = Math.min(localStock, remainingNeed);
       if (fromLocal > 0) {
-        building.storage[res] = localStock - fromLocal;
+        building.storage[plan.res] = Math.max(0, Number((localStock - fromLocal).toFixed(2)));
         remainingNeed -= fromLocal;
       }
     }
     if (remainingNeed > 0.001) {
-      const warehouseTaken = consumeReachableWarehouseStock(state, player, plot, res, remainingNeed);
+      const warehouseTaken = consumeReachableWarehouseStock(state, player, plot, plan.res, remainingNeed);
       if (warehouseTaken.consumed > 0) {
         remainingNeed -= warehouseTaken.consumed;
-        if (inputBuf && !inputBuf.sourceMode) {
+        if (inputBuf && (!inputBuf.sourceMode || inputBuf.sourceMode === 'none')) {
           inputBuf.sourceMode = 'mine';
         }
       }
     }
-    if (remainingNeed > 0.001) {
-      if (isMpClosedEconomy || !hasExternalMarketAccess(state, plot, player.id)) {
-        // Gospodarka zamknięta MP lub działka bez dostępu do rynku: brak zakupów spot z powietrza!
-        building.status.missingInputs = true;
-        if (inputBuf && inputBuf.stored <= 0.005) inputBuf.sourceMode = 'none';
-        const coveredRatio = Math.max(0, (qty - remainingNeed) / Math.max(0.01, qty));
-        inputFulfillment = Math.min(inputFulfillment, coveredRatio);
-      } else {
-        const mktPrice = getResourcePrice(state, res) * (1 - entMods.buyPriceDiscount);
-        const cost = remainingNeed * mktPrice * (1 - Math.min(0.4, bMods.costReduction));
-        if (player.cash >= cost || player.cash > -200_000) {
-          inputCost += cost;
-          if (inputBuf && inputBuf.stored <= 0.005) inputBuf.sourceMode = 'market';
-        } else {
-          building.status.missingInputs = true;
-          if (inputBuf && inputBuf.stored <= 0.005) inputBuf.sourceMode = 'none';
-          inputFulfillment = Math.min(inputFulfillment, 0.35);
-        }
+    if (remainingNeed > 0.001 && canAffordEmergency) {
+      // Pełny, realny koszt awaryjnego importu z rynku: ilość × cena rynkowa × 1.35 (+35% narzutu)
+      const exactUnitEmergencyCost = getResourcePrice(state, plan.res) * 1.35;
+      inputCost += remainingNeed * exactUnitEmergencyCost;
+      remainingNeed = 0;
+      if (inputBuf && inputBuf.stored <= 0.005) {
+        inputBuf.sourceMode = 'market';
       }
     }
+    if (missingInputResources.includes(plan.res) && inputBuf && inputBuf.stored <= 0.005) {
+      inputBuf.sourceMode = 'none';
+    }
   }
+
+  building.missingInputResources = missingInputResources;
+  building.status.missingInputs = missingInputResources.length > 0;
+  building.efficiency = Math.round(rawEfficiency * 100 * inputFulfillment);
   building.consumptionPerTick = consumptionPerTick;
 
   const revCat =
@@ -2032,19 +2093,15 @@ export function processBuildingTick(
           ? 1.5
           : 1.0;
 
-  let grossRevenue =
-    !roadAccessOk || rawEfficiency <= 0.001
+  const baseServiceRevenue =
+    !roadAccessOk || rawEfficiency <= 0.001 || (hasPhysicalInputsDef && inputFulfillment <= 0.001)
       ? 0
       : def.baseRevenue *
         rawEfficiency *
         econMult *
         boycottFactor *
         breakthroughRevMult *
-        (Object.keys(def.inputs).length > 0
-          ? fuelSpec
-            ? inputFulfillment
-            : Math.max(0.15, inputFulfillment)
-          : 1);
+        (hasPhysicalInputsDef ? inputFulfillment : 1);
   const productionPerTick: Partial<Record<ResourceType, number>> = {};
   if (fuelSpec && (building.status.noFuel || inputFulfillment <= 0.01)) {
     productionPerTick.electricity = 0;
@@ -2098,10 +2155,17 @@ export function processBuildingTick(
       (player.activeTaxReliefTicks > 0 ? 0.6 : 1)
   );
 
+  let outputMarketRevenue = 0;
+  let totalPhysicalProduced = 0;
+  let totalPhysicalSold = 0;
+  let anyOutputStorageFull = false;
+  const canAutoExportOverflow =
+    !isMpClosedEconomy && hasExternalMarketAccess(state, plot, player.id);
+
   for (const [resKey, baseOut] of Object.entries(def.outputs)) {
     const res = resKey as ResourceType;
     const produced =
-      !roadAccessOk || rawEfficiency <= 0.001
+      !roadAccessOk || rawEfficiency <= 0.001 || inputFulfillment <= 0.001
         ? 0
         : (baseOut ?? 0) * rawEfficiency * depositRichness * inputFulfillment * econMult;
     productionPerTick[res] = Number(produced.toFixed(2));
@@ -2110,49 +2174,32 @@ export function processBuildingTick(
     supplyAccum[res] = (supplyAccum[res] ?? 0) + produced;
     totalGoodsVolume += produced;
 
-    // Sortownia z Recyklingiem i Gazyfikacja Plazmowa odzyskują metale bezpośrednio do magazynu
-    if (
-      bMods.recyclesResources ||
-      building.type === 'recyclingPlant' ||
-      building.type === 'plasmaGasificationPlant'
-    ) {
-      const recRes = deliverToReachableWarehouses(res, produced);
-      const locs = [...recRes.locations];
-      if (recRes.storedTotal < produced - 0.001) {
-        const rem = Number((produced - recRes.storedTotal).toFixed(2));
-        addPlotWarehouseStock(player, plot.id, res, rem);
-        locs.push({ plotId: plot.id, qty: rem });
-      }
-      utilitySnapshot?.producedLots?.push({
-        resource: res,
-        plotId: plot.id,
-        playerId: player.id,
-        qty: produced,
-        unitPrice: 0,
-        storedInWarehouse: true,
-        storedLocations: locs,
-        revCat,
-      });
-      continue;
-    }
-
     const isPhysicalTradeable =
       res !== 'electricity' && res !== 'water' && RESOURCE_DEFINITIONS[res]?.tradeable !== false;
 
-    if (building.stockpileOutput && isPhysicalTradeable) {
+    if (isPhysicalTradeable) {
+      totalPhysicalProduced += produced;
       const resCap = getPlayerResourceStockCap(state, player);
       const resUsed = getPlayerUnifiedResourceStock(player, res);
-      const resFree = Math.max(0, resCap - resUsed);
-      const toStore = Number(Math.min(produced, resFree).toFixed(2));
+      const resFree = Math.max(0, Number((resCap - resUsed).toFixed(2)));
+
+      const storeInFull = Boolean(building.stockpileOutput);
+      const splitPct = storeInFull ? 100 : getResourceStorageSplitPercent(player, res);
+      const desiredStore = storeInFull
+        ? Number(produced.toFixed(2))
+        : reachableWarehouses.length > 0
+          ? Number((produced * (splitPct / 100)).toFixed(2))
+          : 0;
+      const toStore = Number(Math.min(desiredStore, resFree).toFixed(2));
+
       if (toStore > 0.001) {
         const whRes = deliverToReachableWarehouses(res, toStore);
         const locs = [...whRes.locations];
         const remToCentral = Math.max(0, Number((toStore - whRes.storedTotal).toFixed(2)));
         if (remToCentral > 0.001) {
-          addPlotWarehouseStock(player, plot.id, res, remToCentral);
+          addPlayerWarehouseStock(state, player, res, remToCentral, plot.id);
           locs.push({ plotId: plot.id, qty: remToCentral });
         }
-        building.status.storageFull = toStore < produced - 0.001;
         utilitySnapshot?.producedLots?.push({
           resource: res,
           plotId: plot.id,
@@ -2163,45 +2210,31 @@ export function processBuildingTick(
           storedLocations: locs,
           revCat,
         });
-      } else {
-        building.status.storageFull = true;
-      }
-    } else {
-      building.status.storageFull = false;
-      const splitPct = res !== 'electricity' ? getResourceStorageSplitPercent(player, res) : 0;
-      let storedInWarehouse = 0;
-      if (splitPct > 0 && reachableWarehouses.length > 0) {
-        const desiredStore = produced * (splitPct / 100);
-        const whSplit = deliverToReachableWarehouses(res, desiredStore);
-        storedInWarehouse = whSplit.storedTotal;
-        if (storedInWarehouse > 0.001) {
-          utilitySnapshot?.producedLots?.push({
-            resource: res,
-            plotId: plot.id,
-            playerId: player.id,
-            qty: storedInWarehouse,
-            unitPrice: 0,
-            storedInWarehouse: true,
-            storedLocations: whSplit.locations,
-            revCat,
-          });
-        }
       }
 
-      const afterWarehouse = Math.max(0, produced - storedInWarehouse);
-      const rawNeedB2B = res !== 'electricity' ? (utilitySnapshot?.b2bDivertRemaining?.[res] ?? 0) : 0;
-      const needB2BAfterWh = Math.max(0, rawNeedB2B - storedInWarehouse);
-      if (rawNeedB2B > 0 && storedInWarehouse > 0 && utilitySnapshot?.b2bDivertRemaining) {
+      if (desiredStore > toStore + 0.01) {
+        anyOutputStorageFull = true;
+      }
+
+      const remainder = Math.max(0, Number((produced - toStore).toFixed(2)));
+
+      // Przekierowanie pod aktywne kontrakty sprzedaży B2B (jeśli budynek nie jest w trybie 100% na własny użytek)
+      const rawNeedB2B = utilitySnapshot?.b2bDivertRemaining?.[res] ?? 0;
+      const needB2BAfterWh = Math.max(0, rawNeedB2B - toStore);
+      if (rawNeedB2B > 0 && toStore > 0 && utilitySnapshot?.b2bDivertRemaining) {
         utilitySnapshot.b2bDivertRemaining[res] = Math.max(
           0,
-          Number((rawNeedB2B - Math.min(rawNeedB2B, storedInWarehouse)).toFixed(2))
+          Number((rawNeedB2B - Math.min(rawNeedB2B, toStore)).toFixed(2))
         );
       }
-
-      const diverted = needB2BAfterWh > 0.001 ? Math.min(afterWarehouse, needB2BAfterWh) : 0;
+      const diverted =
+        !storeInFull && needB2BAfterWh > 0.001 ? Math.min(remainder, needB2BAfterWh) : 0;
       if (diverted > 0.001 && utilitySnapshot?.b2bDivertRemaining) {
-        utilitySnapshot.b2bDivertRemaining[res] = Math.max(0, Number((needB2BAfterWh - diverted).toFixed(2)));
-        addPlotWarehouseStock(player, plot.id, res, diverted);
+        utilitySnapshot.b2bDivertRemaining[res] = Math.max(
+          0,
+          Number((needB2BAfterWh - diverted).toFixed(2))
+        );
+        addPlayerWarehouseStock(state, player, res, diverted, plot.id);
         utilitySnapshot.producedLots?.push({
           resource: res,
           plotId: plot.id,
@@ -2213,12 +2246,17 @@ export function processBuildingTick(
           revCat,
         });
       }
-      const marketSold = Math.max(0, Number((afterWarehouse - diverted).toFixed(2)));
+
+      const leftoverForMarket = Math.max(0, Number((remainder - diverted).toFixed(2)));
+      // W otwartym SP nadwyżka ponad limit magazynu automatycznie eksportuje się na rynek;
+      // w gospodarce zamkniętej (MP / Liga 1h) limit blokuje magazynowanie ponad próg bez darmowego zysku od NPC.
+      const canSellLeftover = !storeInFull || canAutoExportOverflow;
+      const marketSold = canSellLeftover ? leftoverForMarket : 0;
       if (marketSold > 0.001) {
-        const utilScale = res === 'electricity' ? 0.32 : res === 'water' ? 0.36 : 1.0;
         const unitPrice =
-          getResourcePrice(state, res) * (1 + entMods.sellPriceBonus + bMods.tariffBonus) * utilScale;
-        grossRevenue += marketSold * unitPrice;
+          getResourcePrice(state, res) * (1 + entMods.sellPriceBonus + bMods.tariffBonus);
+        outputMarketRevenue += marketSold * unitPrice;
+        totalPhysicalSold += marketSold;
         utilitySnapshot?.producedLots?.push({
           resource: res,
           plotId: plot.id,
@@ -2230,9 +2268,33 @@ export function processBuildingTick(
           revCat,
         });
       }
+    } else {
+      // Media (prąd / woda): brak fantomowej gotówki w fabrykach ustawionych na 100% na użytek własny
+      if (!building.stockpileOutput || building.category === 'energy') {
+        const utilScale = res === 'electricity' ? 0.32 : res === 'water' ? 0.36 : 1.0;
+        const unitPrice =
+          getResourcePrice(state, res) * (1 + entMods.sellPriceBonus + bMods.tariffBonus) * utilScale;
+        outputMarketRevenue += produced * unitPrice;
+        utilitySnapshot?.producedLots?.push({
+          resource: res,
+          plotId: plot.id,
+          playerId: player.id,
+          qty: produced,
+          unitPrice,
+          storedInWarehouse: false,
+          citRate: effectiveCITPreview,
+          revCat,
+        });
+      }
     }
   }
+  building.status.storageFull = anyOutputStorageFull;
   building.productionPerTick = productionPerTick;
+
+  // Przy 100% magazynowania na użytek własny (totalPhysicalSold === 0) przychód rynkowy wynosi dokładnie 0 zł
+  const soldFraction =
+    totalPhysicalProduced > 0.001 ? totalPhysicalSold / totalPhysicalProduced : 1;
+  let grossRevenue = baseServiceRevenue * soldFraction + outputMarketRevenue;
 
   // 8. Punkty badań i wpływów z mechaniką malejących przychodów (100% / 45% / 22% / 10% / 6%)
   const getSameTypeDiminishingFactor = (): number => {
@@ -2259,8 +2321,11 @@ export function processBuildingTick(
   };
   const dimFactor = getSameTypeDiminishingFactor();
 
+  const effectiveOperatingFactor = hasPhysicalInputsDef ? inputFulfillment : 1;
+
   if (
     roadAccessOk &&
+    effectiveOperatingFactor > 0.001 &&
     (building.category === 'education' ||
       building.type === 'spaceCenter' ||
       building.type === 'intelligenceCenter' ||
@@ -2291,7 +2356,7 @@ export function processBuildingTick(
       dimFactor *
       (1 + bMods.researchBonus + synergyRes.researchClusterBonus) *
       archMods.researchSpeedMult *
-      Math.min(1.5, rawEfficiency) *
+      Math.min(1.5, rawEfficiency * effectiveOperatingFactor) *
       grantMult;
   }
 
@@ -2352,10 +2417,18 @@ export function processBuildingTick(
     player.influence.social += 0.42 * dimFactor;
     state.voterMood = Math.min(100, state.voterMood + 0.2 * dimFactor);
   }
-  if (roadAccessOk && (building.type === 'weaponsComplex' || building.type === 'intelligenceCenter' || building.type === 'militaryBase')) {
+  if (
+    roadAccessOk &&
+    effectiveOperatingFactor > 0.001 &&
+    (building.type === 'weaponsComplex' || building.type === 'intelligenceCenter' || building.type === 'militaryBase')
+  ) {
     const milMult = building.type === 'militaryBase' ? 1.45 : 0.9;
-    player.influence.military += 0.45 * milMult * dimFactor * Math.min(1.5, rawEfficiency);
-    player.militaryPower = Math.min(350, player.militaryPower + 0.6 * milMult * dimFactor);
+    player.influence.military +=
+      0.45 * milMult * dimFactor * Math.min(1.5, rawEfficiency * effectiveOperatingFactor);
+    player.militaryPower = Math.min(
+      350,
+      player.militaryPower + 0.6 * milMult * dimFactor * effectiveOperatingFactor
+    );
     if (building.type === 'militaryBase') {
       state.voterMood = Math.max(-100, state.voterMood - 0.08);
     }
@@ -2481,8 +2554,12 @@ export function processBuildingTick(
   const hasLawFirm = state.plots.some(
     (p) => p.ownerId === player.id && p.building?.type === 'lawFirm' && p.building.isActive && !p.building.destroyedRuins
   );
-  const operatingCosts = inputCost + hr.wages + hr.zus + energyCost + waterCost + transportCost + maintenance + environmentalFine;
-  const taxableProfit = Math.max(0, grossRevenue - operatingCosts);
+  const prepaidEmergencyInputCost = Math.max(0, building.pendingEmergencyInputCost ?? 0);
+  building.pendingEmergencyInputCost = 0;
+  const displayInputCost = inputCost + prepaidEmergencyInputCost;
+  const operatingCostsDisplay =
+    displayInputCost + hr.wages + hr.zus + energyCost + waterCost + transportCost + maintenance + environmentalFine;
+  const taxableProfit = Math.max(0, grossRevenue - operatingCostsDisplay);
   const effectiveCIT = Math.max(
     0.04,
     state.taxRate *
@@ -2493,12 +2570,16 @@ export function processBuildingTick(
     taxableProfit * effectiveCIT +
     (building.category === 'processing' ? grossRevenue * GAME_CONFIG.vatExciseRate * 0.25 : 0);
 
-  const totalCosts = operatingCosts + taxes;
-  const netProfit = grossRevenue - totalCosts;
+  const totalCostsDisplay = operatingCostsDisplay + taxes;
+  const netProfitDisplay = grossRevenue - totalCostsDisplay;
+  // Gotówka odejmuje wyłącznie bieżący inputCost (prepaidEmergencyInputCost został już pobrany przy dostawie paliwa)
+  const cashNetDelta =
+    grossRevenue -
+    (inputCost + hr.wages + hr.zus + energyCost + waterCost + transportCost + maintenance + environmentalFine + taxes);
 
   building.revenue = Math.round(grossRevenue);
   building.costs = {
-    inputs: Math.round(inputCost),
+    inputs: Math.round(displayInputCost),
     wages: Math.round(hr.wages),
     zus: Math.round(hr.zus),
     energy: Math.round(energyCost),
@@ -2507,11 +2588,11 @@ export function processBuildingTick(
     maintenance: Math.round(maintenance),
     environmentalFine: Math.round(environmentalFine),
     taxes: Math.round(taxes),
-    total: Math.round(totalCosts),
+    total: Math.round(totalCostsDisplay),
   };
-  building.netProfit = Math.round(netProfit);
+  building.netProfit = Math.round(netProfitDisplay);
 
-  player.cash += netProfit;
+  player.cash += cashNetDelta;
   player.totalRevenueEarned += grossRevenue;
 
   player.lastTickRevenueByCategory[revCat] =
@@ -2777,24 +2858,24 @@ export function processPowerPlantFuelDeliveriesTick(
         }
       }
 
-      // Priorytet 3: Awaryjny import paliwa z rynku (elektrownie +35% narzutu)
+      // Priorytet 3: Awaryjny import paliwa z rynku (elektrownie +35% narzutu, wyłącznie otwarte SP z gotówką)
       if (
         spec.isPowerFuel &&
+        !isMpClosedEconomy &&
         need > 0.01 &&
         b.emergencyMarketImport &&
         hasExternalMarketAccess(state, plantPlot, owner.id)
       ) {
-        const entMods = getPlayerEntrepreneurModifiers(state, owner);
-        const unitCost =
-          getResourcePrice(state, spec.resource) * (1 - entMods.buyPriceDiscount) * 1.35;
-        const buyQty = owner.cash > -150_000 ? Number(need.toFixed(2)) : 0;
-        if (buyQty > 0) {
+        const unitCost = getResourcePrice(state, spec.resource) * 1.35;
+        const maxAffordableQty =
+          unitCost > 0 && owner.cash > 0 ? Math.floor((owner.cash / unitCost) * 100) / 100 : 0;
+        const buyQty = Math.max(0, Math.min(Number(need.toFixed(2)), maxAffordableQty));
+        if (buyQty > 0.005) {
           const totalCost = buyQty * unitCost;
           owner.cash -= totalCost;
           owner.lastTickCostsByCategory['Surowce i Wsad'] =
             (owner.lastTickCostsByCategory['Surowce i Wsad'] ?? 0) + totalCost;
-          b.costs.inputs = Math.round((b.costs.inputs ?? 0) + totalCost);
-          b.costs.total = Math.round((b.costs.total ?? 0) + totalCost);
+          b.pendingEmergencyInputCost = (b.pendingEmergencyInputCost ?? 0) + totalCost;
           stored += buyQty;
           need = Math.max(0, need - buyQty);
           if (sourceMode === 'none') sourceMode = 'market';
@@ -2823,6 +2904,7 @@ export function processPowerPlantFuelDeliveriesTick(
         !spec.isPowerFuel &&
         sourceMode === 'none' &&
         !isMpClosedEconomy &&
+        Boolean(b.emergencyMarketImport) &&
         hasExternalMarketAccess(state, plantPlot, owner.id)
       ) {
         sourceMode = 'market';
@@ -2854,5 +2936,49 @@ export function processPowerPlantFuelDeliveriesTick(
     seenDel.add(k);
     state.fuelDeliveries.push(d);
     if (state.fuelDeliveries.length >= 20) break;
+  }
+}
+
+/**
+ * Automatyczny eksport nadwyżek magazynowych przekraczających niezależny limit per surowiec (w otwartym SP).
+ * Zapobiega trwałemu „wiszeniu” przerośniętych zapasów (np. ze starszych zapisów lub po wyburzeniu magazynu).
+ * W gospodarce zamkniętej (MP / Liga 1h) nie eksportuje do NPC — nowe dostawy są po prostu blokowane na progu limitu.
+ */
+export function processWarehouseOverflowExportTick(state: GameState): void {
+  if (isClosedEconomyMode(state.settings.mode)) return;
+
+  for (const player of state.players) {
+    if (player.isEliminated) continue;
+    const hasAccess = state.plots.some(
+      (p) =>
+        p.ownerId === player.id &&
+        p.building &&
+        p.building.isActive &&
+        !p.building.destroyedRuins &&
+        hasExternalMarketAccess(state, p, player.id)
+    );
+    if (!hasAccess) continue;
+
+    const cap = getPlayerResourceStockCap(state, player);
+    for (const res of PHYSICAL_WAREHOUSE_RESOURCE_LIST) {
+      if ((player.actionCooldowns?.[`sell_lock_${res}`] ?? 0) > 0) continue;
+      const stock = getPlayerUnifiedResourceStock(player, res);
+      if (stock <= cap + 0.01) continue;
+
+      const excess = Number((stock - cap).toFixed(2));
+      const toExport = Number(
+        Math.min(excess, Math.max(500, Math.ceil(excess * 0.35))).toFixed(2)
+      );
+      if (toExport <= 0.001) continue;
+
+      const taken = consumePlayerWarehouseStockAny(player, res, toExport);
+      if (taken <= 0.001) continue;
+
+      const revenue = Math.round(taken * getResourcePrice(state, res));
+      player.cash += revenue;
+      player.totalRevenueEarned += revenue;
+      player.lastTickRevenueByCategory['Nadwyżki Magazynowe'] =
+        (player.lastTickRevenueByCategory['Nadwyżki Magazynowe'] ?? 0) + revenue;
+    }
   }
 }

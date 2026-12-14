@@ -14,7 +14,7 @@ import type {
 
 // ─── Configurable Game Title (Single Source of Truth) ─────────────────────────
 
-export const CURRENT_SAVE_SCHEMA_VERSION = 2;
+export const CURRENT_SAVE_SCHEMA_VERSION = 3;
 export const APP_VERSION_LABEL = 'v1.5 Open Beta';
 
 export function isRanked1hMode(mode?: GameMode): boolean {

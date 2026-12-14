@@ -7,8 +7,11 @@ import {
   isClosedEconomyMode,
   isRanked1hMode,
 } from '../../config/gameConfig';
-import { RESOURCE_DEFINITIONS, TRADEABLE_RESOURCE_LIST } from '../../data/resources';
-import { computePlayerUtilityAndResourceBalance } from '../../engine/BalanceSystem';
+import { PHYSICAL_WAREHOUSE_RESOURCE_LIST, RESOURCE_DEFINITIONS } from '../../data/resources';
+import {
+  computePlayerUtilityAndResourceBalance,
+  computeResourceSupplyDemandTable,
+} from '../../engine/BalanceSystem';
 import { getPlayerResourceStockCap } from '../../engine/BuildingSystem';
 import {
   calculateMonopolyShares,
@@ -67,6 +70,7 @@ const PNL_CATEGORY_EN: Record<string, string> = {
   'Tantiemy Patentowe i Przetargi': 'Patent Royalties & Tenders',
   'Dywidendy z Akcji': 'Stock Dividends',
   'Opłaty Drogowe (Myto)': 'Highway Tolls',
+  'Nadwyżki Magazynowe': 'Warehouse Overflow Exports',
   'Surowce i Wsad': 'Raw Materials & Inputs',
   'Kadry i Składki ZUS': 'Payroll & Social Taxes',
   'Logistyka i Media': 'Logistics & Utilities',
@@ -110,6 +114,7 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
   // Spot zakupy do magazynu
   const [spotRes, setSpotRes] = useState<ResourceType>('steel');
   const [spotQty, setSpotQty] = useState(20);
+  const [sdFilter, setSdFilter] = useState<'all' | 'deficits'>('all');
 
   // Szablon autonaprawy
   const [tplEnabled, setTplEnabled] = useState(currentPlayer.defaultAutoRepair.enabled);
@@ -144,10 +149,10 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
   }
 
   const perResourceCap = getPlayerResourceStockCap(gameState, currentPlayer);
-  const stockpileItems = TRADEABLE_RESOURCE_LIST.map(
+  const stockpileItems = PHYSICAL_WAREHOUSE_RESOURCE_LIST.map(
     (res) => [res, getPlayerUnifiedResourceStock(currentPlayer, res)] as const
   ).filter(([, v]) => v > 0.05);
-  const activeExportOnlyResources = TRADEABLE_RESOURCE_LIST.filter((res) => {
+  const activeExportOnlyResources = PHYSICAL_WAREHOUSE_RESOURCE_LIST.filter((res) => {
     if (getPlayerUnifiedResourceStock(currentPlayer, res) > 0.05) return false;
     return gameState.plots.some(
       (p) =>
@@ -169,6 +174,16 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
         : null,
     [tab, gameState, currentPlayer]
   );
+
+  const supplyDemandRows = useMemo(
+    () => (tab === 'warehouse' ? computeResourceSupplyDemandTable(gameState, currentPlayer) : []),
+    [tab, gameState, currentPlayer]
+  );
+  const deficitCount = supplyDemandRows.filter((r) => r.isDeficit).length;
+  const filteredSdRows =
+    sdFilter === 'deficits'
+      ? supplyDemandRows.filter((r) => r.isDeficit)
+      : supplyDemandRows;
 
   const logisticsStats = { road: 0, sea: 0, air: 0, isolated: 0 };
   for (const b of ownedBuildings) {
@@ -1449,7 +1464,7 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                       onChange={(e) => setSpotRes(e.target.value as ResourceType)}
                       className="bg-[#151c28] border border-[#2d3b52] rounded px-2.5 py-2 text-slate-100"
                     >
-                      {TRADEABLE_RESOURCE_LIST.map((rKey) => {
+                      {PHYSICAL_WAREHOUSE_RESOURCE_LIST.map((rKey) => {
                         const rd = RESOURCE_DEFINITIONS[rKey];
                         return (
                           <option key={rd.type} value={rd.type}>
@@ -1490,6 +1505,182 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* 📊 Bilans Podaży i Popytu (na cykl) */}
+              <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-sky-500/35 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="font-semibold text-sky-300 text-sm">
+                      {t('fin.sdTitle')}
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      {t('fin.sdSubtitle')}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setSdFilter('all')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                        sdFilter === 'all'
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                          : 'bg-[#151c28] border-[#243044] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {t('fin.sdFilterAll', { count: supplyDemandRows.length })}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSdFilter('deficits')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                        sdFilter === 'deficits'
+                          ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+                          : deficitCount > 0
+                            ? 'bg-rose-950/40 border-rose-500/45 text-rose-300 hover:bg-rose-950/70'
+                            : 'bg-[#151c28] border-[#243044] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {t('fin.sdFilterDeficits', { count: deficitCount })}
+                    </button>
+                  </div>
+                </div>
+
+                {filteredSdRows.length === 0 ? (
+                  <div className="p-4 rounded-lg bg-[#111827] border border-[#243044] text-center text-[11px] text-slate-400">
+                    {sdFilter === 'deficits' ? t('fin.sdEmptyDeficits') : t('fin.sdEmptyAll')}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border border-[#1e293b]">
+                    <table className="w-full text-left border-collapse text-[11px]">
+                      <thead>
+                        <tr className="bg-[#111827] text-slate-400 border-b border-[#243044] text-[10px] uppercase tracking-wider">
+                          <th className="py-2 px-2.5 font-semibold whitespace-nowrap">{t('fin.sdColResource')}</th>
+                          <th className="py-2 px-2.5 font-semibold whitespace-nowrap">{t('fin.sdColStock')}</th>
+                          <th className="py-2 px-2.5 font-semibold text-right whitespace-nowrap">{t('fin.sdColProduction')}</th>
+                          <th className="py-2 px-2.5 font-semibold text-right whitespace-nowrap">{t('fin.sdColDemand')}</th>
+                          <th className="py-2 px-2.5 font-semibold text-right whitespace-nowrap">{t('fin.sdColB2B')}</th>
+                          <th className="py-2 px-2.5 font-semibold text-right whitespace-nowrap">{t('fin.sdColNet')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#1b2434] bg-[#0d1320]">
+                        {filteredSdRows.map((row) => {
+                          const rd = RESOURCE_DEFINITIONS[row.resource];
+                          const unit = localizeResourceUnit(rd.unit, lang);
+                          const fillPct = Math.min(100, Math.round((row.stock / Math.max(1, row.cap)) * 100));
+                          return (
+                            <tr
+                              key={row.resource}
+                              className={
+                                row.isDeficit
+                                  ? 'bg-rose-950/20 hover:bg-rose-950/35 transition-colors'
+                                  : 'hover:bg-[#131c2e] transition-colors'
+                              }
+                            >
+                              <td className="py-2 px-2.5 whitespace-nowrap">
+                                <div className="font-semibold text-slate-100 flex items-center gap-1.5">
+                                  <span>{rd.emoji}</span>
+                                  <span>{localizeResourceName(row.resource, rd.name, lang)}</span>
+                                </div>
+                                {(row.recyclingProducers > 0 || row.individualStockpileProducers > 0) && (
+                                  <div className="flex flex-wrap gap-1 mt-0.5">
+                                    {row.recyclingProducers > 0 && (
+                                      <span className="px-1 py-0.25 rounded bg-lime-500/15 border border-lime-500/35 text-lime-300 text-[9px]">
+                                        {t('fin.sdRecyclingBadge')}
+                                      </span>
+                                    )}
+                                    {row.individualStockpileProducers > 0 && (
+                                      <span className="px-1 py-0.25 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px]">
+                                        {t('bldg.whOverrideBadge', { count: row.individualStockpileProducers })}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2 px-2.5 font-mono tabular-nums whitespace-nowrap">
+                                <div className={row.overCap ? 'text-amber-300 font-semibold' : 'text-slate-200'}>
+                                  {row.stock.toFixed(1)} / {row.cap} {unit}
+                                </div>
+                                <div className="h-1 w-24 mt-1 rounded-full bg-[#1a2335] overflow-hidden">
+                                  <div
+                                    className={`h-full ${
+                                      row.overCap
+                                        ? 'bg-amber-400'
+                                        : row.isDeficit
+                                          ? 'bg-rose-500'
+                                          : 'bg-sky-400'
+                                    }`}
+                                    style={{ width: `${fillPct}%` }}
+                                  />
+                                </div>
+                              </td>
+                              <td className="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                <div className={row.producedTotal > 0 ? 'text-emerald-300 font-semibold' : 'text-slate-500'}>
+                                  {row.producedTotal > 0 ? `+${row.producedTotal.toFixed(1)}` : '0.0'} {unit}/T
+                                </div>
+                                {row.producedTotal > 0 && (
+                                  <div className="text-[9px] text-slate-400">
+                                    {t('fin.sdMagShort')} {row.producedToWarehouse.toFixed(1)} · {t('fin.sdExpShort')}{' '}
+                                    {row.producedToMarket.toFixed(1)}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                <span className={row.consumedByFactories > 0 ? 'text-rose-300 font-semibold' : 'text-slate-500'}>
+                                  {row.consumedByFactories > 0 ? `-${row.consumedByFactories.toFixed(1)}` : '0.0'} {unit}/T
+                                </span>
+                              </td>
+                              <td className="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                <span
+                                  className={
+                                    row.b2bNet > 0.01
+                                      ? 'text-sky-300 font-semibold'
+                                      : row.b2bNet < -0.01
+                                        ? 'text-amber-300 font-semibold'
+                                        : 'text-slate-500'
+                                  }
+                                >
+                                  {row.b2bNet > 0.01
+                                    ? `+${row.b2bNet.toFixed(1)}`
+                                    : row.b2bNet < -0.01
+                                      ? row.b2bNet.toFixed(1)
+                                      : '0.0'}{' '}
+                                  {unit}/T
+                                </span>
+                              </td>
+                              <td className="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                {row.isDeficit ? (
+                                  <div className="inline-flex flex-col items-end gap-0.5">
+                                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/50 text-rose-300 font-bold">
+                                      {t('fin.sdDeficitTag')} {row.netBalance.toFixed(1)}/T
+                                    </span>
+                                    <span className="text-[9px] text-rose-200/90">
+                                      {row.depletionTicks === 0
+                                        ? t('bldg.whDepletedNow')
+                                        : t('bldg.whDepleteCycles', { ticks: row.depletionTicks ?? 0 })}
+                                    </span>
+                                  </div>
+                                ) : row.netBalance > 0.05 ? (
+                                  <div className="inline-flex flex-col items-end gap-0.5">
+                                    <span className="text-emerald-400 font-bold">
+                                      +{row.netBalance.toFixed(1)} {unit}/T
+                                    </span>
+                                    <span className="text-[9px] text-emerald-300/75">{t('fin.sdSurplusTag')}</span>
+                                  </div>
+                                ) : (
+                                  <div className="inline-flex flex-col items-end gap-0.5">
+                                    <span className="text-slate-300 font-semibold">0.0 {unit}/T</span>
+                                    <span className="text-[9px] text-slate-500">{t('fin.sdBalancedTag')}</span>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
 
               {activeExportOnlyResources.length > 0 && (
                 <div className="p-3 rounded-lg bg-[#0b0f17] border border-amber-500/30 text-[11px] text-amber-200/90 space-y-1">
@@ -1554,6 +1745,8 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                     const price = gameState.resourcePrices.find((p) => p.type === res)?.price ?? def.basePrice;
                     const val = Math.round(qty * price);
                     const pct = Math.min(100, Math.round((qty / Math.max(1, perResourceCap)) * 100));
+                    const isOverCap = qty > perResourceCap + 0.05;
+                    const isClosed = isClosedEconomyMode(gameState.settings.mode);
                     return (
                       <div key={res} className="p-3 rounded-lg bg-[#0b0f17] border border-[#243044] flex flex-col justify-between h-full gap-2">
                         <div className="flex items-start justify-between gap-2">
@@ -1565,6 +1758,16 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                               {qty.toFixed(1)} / {perResourceCap} {localizeResourceUnit(def.unit, lang)} ·{' '}
                               {lang === 'en' ? 'Value:' : 'Wycena:'} {formatMoney(val)}
                             </div>
+                            {isOverCap && (
+                              <div className="text-[10px] text-amber-300 mt-0.5">
+                                {isClosed
+                                  ? t('bldg.whOverCapClosed', {
+                                      stock: qty.toFixed(0),
+                                      cap: perResourceCap,
+                                    })
+                                  : t('bldg.whOverCapSp', { cap: perResourceCap })}
+                              </div>
+                            )}
                           </div>
                           <button
                             type="button"
