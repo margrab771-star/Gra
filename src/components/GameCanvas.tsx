@@ -809,25 +809,26 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
           )}
         </div>
 
-        {/* Szybkie przyciski zoom / wyśrodkowania */}
+        {/* Stałe kontrolki zoomu / wyśrodkowania w prawym dolnym rogu (zero przesuwania po kliknięciu działki) */}
         <div
-          className={`absolute bottom-16 md:bottom-4 flex flex-col gap-1.5 z-10 transition-all ${
-            rightPanelOpen ? 'right-[358px] lg:right-[380px]' : 'right-2.5 md:right-3'
-          }`}
+          id="map-zoom-controls"
+          className="absolute bottom-[62px] right-2.5 md:bottom-4 md:right-4 z-30 flex items-center gap-1 p-1 rounded-xl bg-[#0b0f17]/92 border border-[#243044] shadow-2xl backdrop-blur-md"
         >
           <button
             type="button"
             onClick={() => zoomBy(1.22)}
-            className="w-9 h-9 rounded-lg bg-[#111827]/90 border border-[#243044] text-slate-200 hover:border-sky-400 hover:text-sky-300 font-mono text-base flex items-center justify-center shadow-lg transition-colors"
+            className="w-8 h-8 md:w-9 md:h-9 rounded-lg bg-[#131b2b] hover:bg-[#1b263c] border border-[#212d42] text-slate-200 hover:border-sky-400 hover:text-sky-300 font-mono text-base font-semibold flex items-center justify-center transition-colors cursor-pointer"
             title={t('canvas.zoomIn')}
+            aria-label={t('canvas.zoomIn')}
           >
             +
           </button>
           <button
             type="button"
             onClick={() => zoomBy(0.82)}
-            className="w-9 h-9 rounded-lg bg-[#111827]/90 border border-[#243044] text-slate-200 hover:border-sky-400 hover:text-sky-300 font-mono text-base flex items-center justify-center shadow-lg transition-colors"
+            className="w-8 h-8 md:w-9 md:h-9 rounded-lg bg-[#131b2b] hover:bg-[#1b263c] border border-[#212d42] text-slate-200 hover:border-sky-400 hover:text-sky-300 font-mono text-base font-semibold flex items-center justify-center transition-colors cursor-pointer"
             title={t('canvas.zoomOut')}
+            aria-label={t('canvas.zoomOut')}
           >
             −
           </button>
@@ -839,8 +840,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
                 centerOn(rect.width * 0.48, rect.height * 0.45 - gameState.settings.mapSize * 14, 1.0);
               }
             }}
-            className="w-9 h-9 rounded-lg bg-[#111827]/90 border border-[#243044] text-slate-200 hover:border-amber-400 hover:text-amber-300 text-xs flex items-center justify-center shadow-lg transition-colors"
+            className="w-8 h-8 md:w-9 md:h-9 rounded-lg bg-[#131b2b] hover:bg-[#1b263c] border border-[#212d42] text-slate-200 hover:border-amber-400 hover:text-amber-300 text-xs flex items-center justify-center transition-colors cursor-pointer"
             title={t('canvas.centerView')}
+            aria-label={t('canvas.centerView')}
           >
             ⌖
           </button>

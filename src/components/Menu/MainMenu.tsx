@@ -21,7 +21,12 @@ import type {
   SaveSlotMeta,
   UserAccountProfile,
 } from '../../engine/types';
-import { formatCompactMoney, formatGameDate, formatTimeRemaining } from '../../utils/formatters';
+import {
+  formatCompactMoney,
+  formatGameDate,
+  formatTimeRemaining,
+  localizeDateLabel,
+} from '../../utils/formatters';
 import { AudioControl } from '../HUD/AudioControl';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 import { MCoinIcon } from '../HUD/MCoinIcon';
@@ -87,7 +92,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const { lang, t } = useI18n();
   const [showLegalModal, setShowLegalModal] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
+  const [challengesOpen, setChallengesOpen] = useState(false);
   const rankedSpec = getRanked1hLeagueSpec();
+  const weekLabel = t('menu.weekLabel', { week: rankedSpec.isoWeek });
   const rawTitleObj = TITLES_CATALOG.find((x) => x.id === activeProfile.titleId) ?? TITLES_CATALOG[0];
   const titleObj = localizeTitle(rawTitleObj, lang);
   const xpProg = getLevelProgressFromXp(activeProfile.xp);
@@ -205,49 +212,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               )}
 
-              {/* Aktywna sesja Ironman Ligi 1h Hardcore */}
-              {rankedIronmanMeta && onResumeRanked1hLeague && (
-                <div className="p-3 rounded-xl bg-gradient-to-r from-rose-950/50 via-[#181629] to-amber-950/35 border border-rose-400/55 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div>
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-rose-300 font-bold">
-                      🏆 {lang === 'en' ? 'Active Ranked 1h Ironman Run' : 'Aktywny Bieg Ironman — Liga 1h'}{' '}
-                      ({rankedIronmanMeta.rankedWeekKey ?? rankedSpec.weekKey})
-                    </div>
-                    <div className="text-sm font-bold text-white">
-                      {rankedIronmanMeta.companyName} ·{' '}
-                      <span className="font-mono text-amber-300">
-                        {formatCompactMoney(rankedIronmanMeta.netWorth)}
-                      </span>{' '}
-                      ·{' '}
-                      <span className="font-mono text-emerald-300">
-                        {formatTimeRemaining(rankedIronmanMeta.challengeTimeRemaining)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={onResumeRanked1hLeague}
-                      className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
-                    >
-                      {lang === 'en' ? '▶ Resume 1h League' : '▶ Wznów Ligę 1h'}
-                    </button>
-                    {onAbandonRanked1hLeague && (
-                      <button
-                        type="button"
-                        onClick={onAbandonRanked1hLeague}
-                        title={lang === 'en' ? 'Abandon Ironman run' : 'Usuń bieżącą sesję Ironman'}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#0b0f17] hover:bg-rose-950/60 border border-rose-500/35 text-rose-300 cursor-pointer"
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Wznowienie ostatniej rozgrywki */}
-              {hasSavedGame && latestSaveMeta && (
+              {/* Zjednoczony panel wznawiania rozgrywki (jeden spójny blok dla zwykłych zapisów i Ligi 1h) */}
+              {hasSavedGame && latestSaveMeta ? (
                 <div className="p-3.5 xl:p-4 rounded-xl bg-gradient-to-br from-[#162235] to-[#111827] border border-amber-500/45 shadow-lg space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -278,8 +244,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       <div className="text-slate-400 text-[11px]">{t('menu.gameDate')}</div>
                       <div className="font-mono text-slate-200">
                         {latestSaveMeta.gameTime
-                          ? formatGameDate(latestSaveMeta.gameTime)
-                          : latestSaveMeta.gameDateLabel}
+                          ? formatGameDate(latestSaveMeta.gameTime, lang)
+                          : localizeDateLabel(latestSaveMeta.gameDateLabel, lang)}
                       </div>
                     </div>
                     <div>
@@ -305,23 +271,97 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     </div>
                   </div>
 
-                  {saveSlots.length > 1 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs text-slate-400 mr-1">{t('menu.slots')}</span>
-                      {saveSlots.map((slot) => (
-                        <button
-                          key={slot.slotId}
-                          type="button"
-                          onClick={() => onLoadSlot(slot.slotId)}
-                          className="px-2.5 py-1 rounded-lg bg-[#0b0f17] hover:bg-[#1a2438] border border-[#243044] text-xs text-slate-200 cursor-pointer"
-                        >
-                          {localizeSlotLabel(slot)}
-                        </button>
-                      ))}
+                  {(saveSlots.length > 1 || (rankedIronmanMeta && onResumeRanked1hLeague)) && (
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-[#1e293b]/80">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {saveSlots.length > 1 && (
+                          <>
+                            <span className="text-xs text-slate-400 mr-0.5">{t('menu.slots')}</span>
+                            {saveSlots.map((slot) => (
+                              <button
+                                key={slot.slotId}
+                                type="button"
+                                onClick={() => onLoadSlot(slot.slotId)}
+                                className="px-2.5 py-1 rounded-lg bg-[#0b0f17] hover:bg-[#1a2438] border border-[#243044] text-xs text-slate-200 cursor-pointer transition-colors"
+                              >
+                                {localizeSlotLabel(slot)}
+                              </button>
+                            ))}
+                          </>
+                        )}
+                      </div>
+
+                      {rankedIronmanMeta && onResumeRanked1hLeague && (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={onResumeRanked1hLeague}
+                            title={`${rankedIronmanMeta.companyName} · ${formatCompactMoney(rankedIronmanMeta.netWorth)} · ${weekLabel}`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-950/55 hover:bg-rose-900/65 border border-rose-500/45 text-rose-100 text-xs font-semibold transition-colors cursor-pointer"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse shrink-0" />
+                            <span className="font-mono">
+                              {t('menu.resumeRankedCompact', {
+                                time: formatTimeRemaining(rankedIronmanMeta.challengeTimeRemaining),
+                              })}
+                            </span>
+                          </button>
+                          {onAbandonRanked1hLeague && (
+                            <button
+                              type="button"
+                              onClick={onAbandonRanked1hLeague}
+                              title={t('menu.abandonRankedTitle')}
+                              aria-label={t('menu.abandonRankedTitle')}
+                              className="px-2 py-1 rounded-lg bg-[#0b0f17] hover:bg-rose-950/60 border border-[#243044] hover:border-rose-500/40 text-slate-400 hover:text-rose-200 text-xs transition-colors cursor-pointer"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
-              )}
+              ) : rankedIronmanMeta && onResumeRanked1hLeague ? (
+                <div className="p-3.5 rounded-xl bg-gradient-to-br from-[#162235] to-[#111827] border border-amber-500/40 shadow-lg flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-amber-300">
+                      <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse shrink-0" />
+                      <span>
+                        🏆 {t('menu.rankedLeagueTitle')} · {weekLabel}
+                      </span>
+                    </div>
+                    <div className="text-sm font-bold text-white mt-0.5 truncate">
+                      {rankedIronmanMeta.companyName} ·{' '}
+                      <span className="font-mono text-amber-300">
+                        {formatCompactMoney(rankedIronmanMeta.netWorth)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={onResumeRanked1hLeague}
+                      className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold font-mono cursor-pointer transition-colors"
+                    >
+                      {t('menu.resumeRankedCompact', {
+                        time: formatTimeRemaining(rankedIronmanMeta.challengeTimeRemaining),
+                      })}
+                    </button>
+                    {onAbandonRanked1hLeague && (
+                      <button
+                        type="button"
+                        onClick={onAbandonRanked1hLeague}
+                        title={t('menu.abandonRankedTitle')}
+                        aria-label={t('menu.abandonRankedTitle')}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#0b0f17] hover:bg-rose-950/60 border border-[#243044] hover:border-rose-500/40 text-slate-400 hover:text-rose-200 cursor-pointer transition-colors"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : null}
 
               {/* Awaryjny autozapis Hosta Multiplayer (ochrona przed F5) */}
               {mpHostAutosaveMeta && onResumeMpHostAutosave && (
@@ -367,12 +407,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               )}
             </div>
 
-            {/* Przyciski trybów rozgrywki */}
-            <div className="space-y-2 2xl:space-y-3">
+            {/* Główne akcje: wyłącznie 2 główne przyciski + 1 dyskretna, domyślnie zwinięta zakładka wyzwań */}
+            <div className="space-y-2.5">
               <button
                 type="button"
                 onClick={onNewSinglePlayer}
-                className="w-full py-2.5 sm:py-3 2xl:py-4 px-4 sm:px-5 2xl:px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm sm:text-base 2xl:text-xl transition-all shadow-lg shadow-emerald-950/50 flex flex-wrap items-center justify-between gap-1.5 cursor-pointer"
+                className="w-full py-3 sm:py-3.5 2xl:py-4 px-4 sm:px-5 2xl:px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm sm:text-base 2xl:text-xl transition-all shadow-lg shadow-emerald-950/50 flex flex-wrap items-center justify-between gap-1.5 cursor-pointer"
               >
                 <span>🏢 {t('menu.newSp')}</span>
                 <span className="text-[11px] sm:text-xs 2xl:text-sm font-medium opacity-95">{t('menu.newSpSub')}</span>
@@ -381,40 +421,99 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <button
                 type="button"
                 onClick={onOpenMultiplayer}
-                className="w-full py-2.5 sm:py-3 2xl:py-4 px-4 sm:px-5 2xl:px-6 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-sm sm:text-base 2xl:text-xl transition-all shadow-lg shadow-sky-950/50 flex flex-wrap items-center justify-between gap-1.5 cursor-pointer"
+                className="w-full py-3 sm:py-3.5 2xl:py-4 px-4 sm:px-5 2xl:px-6 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-sm sm:text-base 2xl:text-xl transition-all shadow-lg shadow-sky-950/50 flex flex-wrap items-center justify-between gap-1.5 cursor-pointer"
               >
                 <span>🌐 {t('menu.multiplayer')}</span>
                 <span className="text-[11px] sm:text-xs 2xl:text-sm font-medium opacity-95">{t('menu.multiplayerSub')}</span>
               </button>
 
-              {onStartRanked1hLeague && (
+              {/* Zwinięta domyślnie zakładka trybów tygodniowych i Ligi Rankingowej */}
+              <div className="pt-0.5">
                 <button
+                  id="weekly-challenges-toggle"
                   type="button"
-                  onClick={onStartRanked1hLeague}
-                  className="w-full py-2.5 sm:py-3 2xl:py-3.5 px-4 sm:px-5 2xl:px-6 rounded-2xl bg-gradient-to-r from-rose-950/75 via-amber-950/50 to-rose-950/70 hover:from-rose-900/80 hover:to-amber-900/60 border border-rose-400/60 text-rose-100 font-extrabold text-xs sm:text-sm 2xl:text-lg transition-all shadow-lg shadow-rose-950/40 flex flex-wrap items-center justify-between gap-1.5 cursor-pointer"
+                  aria-expanded={challengesOpen}
+                  aria-controls="weekly-challenges-panel"
+                  onClick={() => setChallengesOpen((prev) => !prev)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#0d1422] hover:bg-[#131d30] border border-[#243044] hover:border-amber-500/40 text-slate-200 text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer"
                 >
-                  <span className="flex items-center gap-2">
-                    <span>🏆 {lang === 'en' ? '1h Hardcore League (Autarky 1×)' : 'Liga 1h Hardcore (Autarkia 1×)'}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[10px] font-mono">
-                      {rankedSpec.weekKey}
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span>🏆</span>
+                    <span className="truncate">{t('menu.weeklyTabTitle')}</span>
+                    {rankedIronmanMeta && (
+                      <span
+                        className="w-2 h-2 rounded-full bg-rose-500 shadow-[0_0_6px_#f43f5e] animate-pulse shrink-0"
+                        title={t('menu.activeRankedHint')}
+                        aria-label={t('menu.activeRankedHint')}
+                      />
+                    )}
+                  </span>
+                  <span className="flex items-center gap-2 shrink-0 text-[11px] text-slate-400 font-mono">
+                    <span>{weekLabel}</span>
+                    <span
+                      className={`inline-block text-slate-300 transition-transform duration-200 ${
+                        challengesOpen ? 'rotate-180' : ''
+                      }`}
+                    >
+                      ▾
                     </span>
                   </span>
-                  <span className="text-[11px] sm:text-xs font-medium text-amber-200">
-                    {lang === 'en' ? 'Hard · 0 AI · 1× · Ironman' : 'Hard · 0 AI · 1× · Ironman'}
-                  </span>
                 </button>
-              )}
 
-              <button
-                type="button"
-                onClick={onOpenWeeklyChallenge}
-                className="w-full py-2.5 sm:py-3 2xl:py-3.5 px-4 sm:px-5 2xl:px-6 rounded-2xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/45 text-amber-200 font-bold text-xs sm:text-sm 2xl:text-lg transition-all flex flex-wrap items-center justify-between gap-1.5 cursor-pointer"
-              >
-                <span>🎯 {t('menu.weeklyChallenge')}</span>
-                <span className="text-[11px] sm:text-xs 2xl:text-sm font-medium text-amber-300">
-                  {t('menu.weeklySub', { xp: 450 })}
-                </span>
-              </button>
+                <div
+                  id="weekly-challenges-panel"
+                  aria-hidden={!challengesOpen}
+                  className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                    challengesOpen ? 'grid-rows-[1fr] opacity-100 mt-1.5' : 'grid-rows-[0fr] opacity-0'
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <div className="space-y-1.5 p-1.5 rounded-xl bg-[#0a101b] border border-[#1d283b]">
+                      {onStartRanked1hLeague && (
+                        <button
+                          type="button"
+                          tabIndex={challengesOpen ? 0 : -1}
+                          onClick={() => {
+                            if (rankedIronmanMeta && onResumeRanked1hLeague) {
+                              onResumeRanked1hLeague();
+                            } else {
+                              onStartRanked1hLeague();
+                            }
+                          }}
+                          className="w-full py-2.5 px-3.5 rounded-lg bg-[#11192a] hover:bg-[#172238] border border-[#243044] hover:border-rose-400/50 text-left flex flex-wrap items-center justify-between gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-100">
+                            <span>🏆 {t('menu.rankedLeagueTitle')}</span>
+                            {rankedIronmanMeta && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-[10px] font-mono text-rose-200">
+                                <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                                {formatTimeRemaining(rankedIronmanMeta.challengeTimeRemaining)}
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-[11px] font-mono text-amber-300/90">
+                            {t('menu.rankedLeagueSub')}
+                          </span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        tabIndex={challengesOpen ? 0 : -1}
+                        onClick={onOpenWeeklyChallenge}
+                        className="w-full py-2.5 px-3.5 rounded-lg bg-[#11192a] hover:bg-[#172238] border border-[#243044] hover:border-amber-400/50 text-left flex flex-wrap items-center justify-between gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <span className="text-xs sm:text-sm font-bold text-slate-100">
+                          🎯 {t('menu.weeklyChallenge')}
+                        </span>
+                        <span className="text-[11px] font-mono text-amber-300/90">
+                          {t('menu.weeklySub', { xp: 450 })}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 

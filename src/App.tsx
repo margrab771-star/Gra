@@ -860,11 +860,7 @@ const PlayingScreen: React.FC = () => {
           {/* Dolny pasek narzędziowy (Dock) */}
           <nav
             id="toolbar-dock"
-            className={`absolute bottom-2.5 sm:bottom-3 left-2 sm:left-2.5 z-20 flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar pt-2 pb-1.5 px-2 rounded-xl bg-[#0b0f17]/92 border border-[#243044] shadow-2xl backdrop-blur-md transition-all ${
-              rightPanelOpen
-                ? 'max-w-[calc(100%-408px)] lg:max-w-[calc(100%-430px)]'
-                : 'right-14 md:right-auto max-w-[calc(100%-64px)]'
-            }`}
+            className="absolute bottom-2.5 md:bottom-4 left-2 md:left-4 z-20 flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar pt-2 pb-1.5 px-2 rounded-xl bg-[#0b0f17]/92 border border-[#243044] shadow-2xl backdrop-blur-md max-w-[calc(100%-16px)] md:max-w-[calc(100%-164px)]"
           >
             {dockItems.map((item) => (
               <button
@@ -917,11 +913,11 @@ const PlayingScreen: React.FC = () => {
             )}
           </nav>
 
-          {/* Prawy panel inspektora działki/budynku zakotwiczony bezpiecznie w viewporcie na Desktopie */}
+          {/* Prawy panel inspektora działki/budynku — bezpieczny odstęp nad stałym paskiem zoomu */}
           {rightPanelOpen && (
             <aside
               id="right-inspector-panel"
-              className="absolute top-2.5 right-2 sm:right-3 z-20 w-[340px] lg:w-[360px] max-w-[calc(100vw-16px)] max-h-[calc(100dvh-140px)] overflow-y-auto overflow-x-hidden rounded-2xl bg-[#111827]/96 border border-[#243044] shadow-2xl backdrop-blur-md p-3.5"
+              className="absolute top-2.5 right-2 sm:right-3 md:right-4 z-20 w-[340px] lg:w-[360px] max-w-[calc(100vw-16px)] max-h-[calc(100%-82px)] overflow-y-auto overflow-x-hidden rounded-2xl bg-[#111827]/96 border border-[#243044] shadow-2xl backdrop-blur-md p-3.5"
             >
               {sidePanelContent}
             </aside>
