@@ -1257,8 +1257,8 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                   <div className="font-bold text-amber-300">
                     {isRanked1hMode(gameState.settings.mode)
                       ? lang === 'en'
-                        ? '🔒 Ranked 1h League (100% Autarky) — Global Market Buying Disabled'
-                        : '🔒 Liga 1h Hardcore (100% Autarkia) — Zakupy z Rynku Zablokowane'
+                        ? '🔒 1h Hardcore League — Self-sufficient (no market imports)'
+                        : '🔒 Liga 1h Hardcore — Własna produkcja (bez zakupów z rynku)'
                       : lang === 'en'
                         ? '🔒 Closed Multiplayer Economy — NPC Spot Buying Disabled'
                         : '🔒 Gospodarka Zamknięta Multiplayer — Zakupy od NPC Zablokowane'}
@@ -1267,11 +1267,11 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                     {isRanked1hMode(gameState.settings.mode) ? (
                       lang === 'en' ? (
                         <>
-                          In Ranked 1h Autarky, you must survey deposits, extract raw resources, and process all goods internally (enable <strong>📦 Store Stock</strong> on mines/plants). Exporting surpluses works normally.
+                          In 1h Hardcore League, your empire is fully self-sufficient (no market imports): survey deposits, extract raw resources, and process all goods internally (enable <strong>📦 Store Stock</strong> on mines/plants). Exporting surpluses works normally.
                         </>
                       ) : (
                         <>
-                          W Lidze 1h Autarkii musisz samodzielnie badać złoża, wydobywać surowce i przetwarzać je we własnych łańcuchach (włącz <strong>📦 Magazynuj zapasy</strong> w kopalniach i hutach). Sprzedaż nadwyżek działa normalnie.
+                          W Lidze 1h Hardcore obowiązuje własna produkcja (bez zakupów z rynku): samodzielnie badaj złoża, wydobywaj surowce i przetwarzaj je we własnych łańcuchach (włącz <strong>📦 Magazynuj zapasy</strong> w kopalniach i hutach). Sprzedaż nadwyżek działa normalnie.
                         </>
                       )
                     ) : lang === 'en' ? (

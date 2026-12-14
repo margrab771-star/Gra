@@ -28,11 +28,14 @@ assert.equal(GUIDE_CHAPTERS_PL.length, GUIDE_CHAPTERS_EN.length, 'Guide chapter 
 const enGuideBlob = JSON.stringify(GUIDE_CHAPTERS_EN);
 assert.equal(enGuideBlob.includes('Store %'), false, 'EN guide must not reference removed Store % slider');
 assert.equal(enGuideBlob.includes('Tiers 5–8'), false, 'EN guide must not reference nonexistent CEO Tiers 5–8');
-assert.ok(enGuideBlob.includes('Ranked 1h Hardcore League'), 'EN guide must document Ranked 1h Hardcore League');
+assert.ok(enGuideBlob.includes('1h Hardcore League'), 'EN guide must document 1h Hardcore League');
+assert.equal(/autark/i.test(enGuideBlob), false, 'EN guide must not use jargon "Autarky"');
 const plGuideBlob = JSON.stringify(GUIDE_CHAPTERS_PL);
 assert.equal(plGuideBlob.includes('Magazynuj %'), false, 'PL guide must not reference removed Magazynuj % slider');
 assert.equal(plGuideBlob.includes('Tier 5–8'), false, 'PL guide must not reference nonexistent CEO Tier 5–8');
 assert.ok(plGuideBlob.includes('Liga 1h Hardcore'), 'PL guide must document Liga 1h Hardcore');
+assert.equal(/autarki/i.test(plGuideBlob), false, 'PL guide must not use jargon "Autarkia"');
+assert.equal(/autarki|autarky/i.test(JSON.stringify(PL_DICT) + JSON.stringify(EN_DICT)), false, 'Dictionaries must not contain Autarkia/Autarky');
 console.log(`2) PASS: Guide chapters (${GUIDE_CHAPTERS_PL.length}/${GUIDE_CHAPTERS_EN.length}) up to date with zero outdated instructions.`);
 
 // 3. All 17 EVENT_TEMPLATES active headlines + forecasts translate cleanly in EN (NO Oil Crisis fallback bug!)

@@ -516,15 +516,15 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                     }`}
                   >
                     <div className="font-bold text-sm md:text-base flex items-center justify-between gap-1.5">
-                      <span>🏆 {lang === 'en' ? '1h Hardcore League (1×)' : 'Liga 1h Hardcore (1×)'}</span>
+                      <span>🏆 {lang === 'en' ? '1h Hardcore League' : 'Liga 1h Hardcore'}</span>
                       <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-rose-200 text-[10px] font-mono">
                         {rankedSpec.weekKey}
                       </span>
                     </div>
                     <div className="text-xs opacity-90 mt-1 leading-relaxed">
                       {lang === 'en'
-                        ? 'Hard · 0 AI · Locked 1× · Read-only pause · 100% Autarky · Weekly Seed Ironman'
-                        : 'Hard · 0 AI · Blokada 1× · Pauza tylko do odczytu · 100% Autarkia · Tygodniowy Seed Ironman'}
+                        ? 'Hard · Solo · Locked 1× · Read-only pause · Self-sufficient (no market imports) · Ironman'
+                        : 'Hard · Solo · Blokada 1× · Pauza tylko do odczytu · Własna produkcja (bez zakupów z rynku) · Ironman'}
                     </div>
                   </button>
                 </div>
@@ -547,7 +547,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                         {lang === 'en' ? 'Speed: 1× Only' : 'Prędkość: Tylko 1×'}
                       </span>
                       <span className="px-2 py-0.5 rounded bg-[#0b0f17] border border-rose-500/35">
-                        {lang === 'en' ? '100% Autarky (No Market Buy)' : '100% Autarkia (Zero Zakupów Rynkowych)'}
+                        {lang === 'en' ? 'Self-sufficient (no market imports)' : 'Własna produkcja (bez zakupów z rynku)'}
                       </span>
                       <span className="px-2 py-0.5 rounded bg-[#0b0f17] border border-rose-500/35">
                         Ironman

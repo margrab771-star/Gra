@@ -45,7 +45,7 @@ export const pl = {
   'menu.weeklySub': 'Ranking · +{xp} XP',
   'menu.weeklyTabTitle': 'Wyzwania Tygodnia i Liga Rankingowa',
   'menu.weekLabel': 'Tydzień {week}',
-  'menu.rankedLeagueTitle': 'Liga 1h Hardcore (Autarkia 1×)',
+  'menu.rankedLeagueTitle': 'Liga 1h Hardcore',
   'menu.rankedLeagueSub': 'Hard · Solo · 1× · Ironman',
   'menu.resumeRankedCompact': '▶ Wznów Ligę 1h ({time})',
   'menu.activeRankedHint': 'Aktywny bieg Ligi 1h',

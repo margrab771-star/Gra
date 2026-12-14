@@ -47,7 +47,7 @@ export const en: Record<TranslationKey, string> = {
   'menu.weeklySub': 'Leaderboard · +{xp} XP',
   'menu.weeklyTabTitle': 'Weekly Challenges & Ranked League',
   'menu.weekLabel': 'Week {week}',
-  'menu.rankedLeagueTitle': '1h Hardcore League (Autarky 1×)',
+  'menu.rankedLeagueTitle': '1h Hardcore League',
   'menu.rankedLeagueSub': 'Hard · Solo · 1× · Ironman',
   'menu.resumeRankedCompact': '▶ Resume 1h League ({time})',
   'menu.activeRankedHint': 'Active 1h League run',

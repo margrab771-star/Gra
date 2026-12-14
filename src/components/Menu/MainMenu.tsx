@@ -118,7 +118,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       ? {
           endless: 'Endless Campaign',
           challenge1h: '1h Challenge',
-          ranked_1h_autarky: '1h Hardcore League (1×)',
+          ranked_1h_autarky: '1h Hardcore League',
           mp_fast: 'Fast MP',
           mp_long: 'Long MP',
           weekly: 'Weekly Challenge',
@@ -126,7 +126,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       : {
           endless: 'Kampania Endless',
           challenge1h: 'Wyzwanie 1h',
-          ranked_1h_autarky: 'Liga 1h Hardcore (1×)',
+          ranked_1h_autarky: 'Liga 1h Hardcore',
           mp_fast: 'Szybki MP',
           mp_long: 'Długi MP',
           weekly: 'Wyzwanie Tygodnia',

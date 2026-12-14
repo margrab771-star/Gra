@@ -29,24 +29,24 @@ export function getTempoTooltip(
     case 'ranked_1h_autarky':
       return en
         ? {
-            title: '🏆 Ranked 1h Hardcore League (Autarky 1×)',
+            title: '🏆 1h Hardcore League',
             description:
-              'Official 60-minute weekly solo competition on an identical deterministic map. Hard difficulty, 0 AI bots, speed locked at 1×, read-only pause, Ironman auto-save, and 100% closed economy (zero global market buying).',
+              'Official 60-minute weekly solo competition on an identical deterministic map. Hard difficulty, 0 AI bots, speed locked at 1×, read-only pause, Ironman auto-save, and self-sufficient economy (no market imports).',
             bullets: [
               'Duration: 60:00 strictly at 1× speed',
-              'Difficulty: Hard (Crisis) · 0 AI bots · Ironman',
-              'Autarky: extract & refine everything yourself',
+              'Difficulty: Hard (Crisis) · Solo · Ironman',
+              'Self-sufficient (no market imports): extract & refine everything yourself',
               'Signed-in players post verified scores to the Weekly League Leaderboard',
             ],
           }
         : {
-            title: '🏆 Liga 1h Hardcore (Autarkia 1×)',
+            title: '🏆 Liga 1h Hardcore',
             description:
-              'Oficjalna, sprawiedliwa rywalizacja tygodniowa na identycznej mapie dla wszystkich graczy. Trudność Hard, 0 botów AI, prędkość zablokowana na 1×, pauza tylko do odczytu, Ironman i 100% gospodarka zamknięta (zero zakupów surowców na rynku globalnym).',
+              'Oficjalna, sprawiedliwa rywalizacja tygodniowa na identycznej mapie dla wszystkich graczy. Trudność Hard, 0 botów AI, prędkość zablokowana na 1×, pauza tylko do odczytu, Ironman oraz własna produkcja (bez zakupów z rynku).',
             bullets: [
               'Czas: 60:00 wyłącznie na prędkości 1×',
-              'Trudność: Hard (Kryzysowy) · 0 AI · Ironman',
-              'Autarkia: wszystkie surowce i półprodukty musisz wytworzyć sam',
+              'Trudność: Hard (Kryzysowy) · Solo · Ironman',
+              'Własna produkcja (bez zakupów z rynku): wszystkie surowce i półprodukty wytwarzasz sam',
               'Zalogowani gracze zapisują zweryfikowany wynik w Tabeli Ligi 1h',
             ],
           };

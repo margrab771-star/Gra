@@ -1015,8 +1015,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           ? `🏆 Ranked 1h (${spec.weekKey}) started in Guest Training mode — sign in to post official leaderboard scores.`
           : `🏆 Liga 1h (${spec.weekKey}) uruchomiona w trybie treningowym Gościa — zaloguj się, aby trafiać do oficjalnego rankingu.`
         : en
-          ? `🏆 Official Ranked 1h Hardcore League (${spec.weekKey}) started! 60:00 · 1× · 100% Autarky.`
-          : `🏆 Oficjalna Liga 1h Hardcore (${spec.weekKey}) rozpoczęta! 60:00 · 1× · 100% Autarkia.`
+          ? `🏆 Official 1h Hardcore League (${spec.weekKey}) started! 60:00 · 1× · Self-sufficient.`
+          : `🏆 Oficjalna Liga 1h Hardcore (${spec.weekKey}) rozpoczęta! 60:00 · 1× · Własna produkcja.`
     );
   },
 
@@ -1937,8 +1937,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           const en = getCurrentLanguage() === 'en';
           const wk = next.rankedWeekKey ?? next.settings.rankedWeekKey ?? '';
           next.victoryReason = en
-            ? `Ranked 1h Hardcore League (${wk}) completed! Final Net Worth locked after 60:00 of 100% Autarky at 1× speed.`
-            : `Liga 1h Hardcore (${wk}) ukończona! Końcowa Wycena Netto zapisana po 60:00 gry w 100% Autarkii na prędkości 1×.`;
+            ? `1h Hardcore League (${wk}) completed! Final Net Worth locked after 60:00 of self-sufficient play at 1× speed.`
+            : `Liga 1h Hardcore (${wk}) ukończona! Końcowa Wycena Netto zapisana po 60:00 gry na własnej produkcji (prędkość 1×).`;
         }
         const me = next.players.find((p) => p.id === localPlayerId);
         if (me) {

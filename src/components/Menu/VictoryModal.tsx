@@ -101,7 +101,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
     const url = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
     const modeTitle = isRanked1hLeague
       ? lang === 'en'
-        ? `Ranked 1h Hardcore League (${rankedWeekKey})`
+        ? `1h Hardcore League (${rankedWeekKey})`
         : `Liga 1h Hardcore (${rankedWeekKey})`
       : isBillionaireRace
         ? lang === 'en'
@@ -152,8 +152,8 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
       ctx.font = '600 26px system-ui, -apple-system, sans-serif';
       const subtitle = isRanked1hLeague
         ? lang === 'en'
-          ? `Ranked 1h Hardcore League · ${rankedWeekKey} · 100% Autarky 1×`
-          : `Liga 1h Hardcore · ${rankedWeekKey} · 100% Autarkia 1×`
+          ? `1h Hardcore League · ${rankedWeekKey} · Self-sufficient · 1×`
+          : `Liga 1h Hardcore · ${rankedWeekKey} · Własna produkcja · 1×`
         : lang === 'en'
           ? 'Final Match Summary'
           : 'Podsumowanie Partii';
@@ -257,7 +257,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
           <h2 className="text-xl md:text-2xl font-extrabold text-white">
             {isRanked1hLeague
               ? lang === 'en'
-                ? 'RANKED 1H HARDCORE LEAGUE COMPLETE!'
+                ? '1H HARDCORE LEAGUE COMPLETE!'
                 : 'KONIEC LIGI 1H HARDCORE!'
               : winningCoalition
               ? isLocalCoalitionWin
@@ -302,7 +302,11 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               <>
                 <span>🏆 {rankedWeekKey || 'LIGA-1H'}</span>
                 <span>·</span>
-                <span>{lang === 'en' ? 'Hard · 100% Autarky · 1×' : 'Hard · 100% Autarkia · 1×'}</span>
+                <span>
+                  {lang === 'en'
+                    ? 'Hard · Self-sufficient · 1×'
+                    : 'Hard · Własna produkcja · 1×'}
+                </span>
               </>
             ) : isBillionaireRace ? (
               <>

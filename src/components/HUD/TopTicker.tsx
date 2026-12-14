@@ -787,8 +787,8 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                   className="flex flex-col leading-[1.1] shrink-0"
                   title={
                     lang === 'en'
-                      ? `Ranked 1h Hardcore League (${rankedWeekKey ?? ''}) — Hard, 1× locked, 100% Autarky, Ironman`
-                      : `Liga 1h Hardcore (${rankedWeekKey ?? ''}) — Trudny, 1× blokada, 100% Autarkia, Ironman`
+                      ? `1h Hardcore League (${rankedWeekKey ?? ''}) — Hard, 1× locked, self-sufficient (no market imports), Ironman`
+                      : `Liga 1h Hardcore (${rankedWeekKey ?? ''}) — Trudny, blokada 1×, własna produkcja (bez zakupów z rynku), Ironman`
                   }
                 >
                   <span className="text-[9px] 2xl:text-[10px] text-amber-300/90 uppercase font-semibold whitespace-nowrap">

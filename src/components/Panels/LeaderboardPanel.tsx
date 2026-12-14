@@ -152,7 +152,7 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                 : 'bg-[#0b0f17] border-[#243044] text-slate-400 hover:text-slate-200'
             }`}
           >
-            🏆 {lang === 'en' ? '1h League (1×)' : 'Liga 1h (1×)'}
+            🏆 {lang === 'en' ? '1h Hardcore League' : 'Liga 1h Hardcore'}
           </button>
           <button
             type="button"
@@ -327,12 +327,12 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
               <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-500/40 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="font-bold text-rose-200">
-                    🏆 {lang === 'en' ? 'Ranked 1h Hardcore League (Autarky 1×)' : 'Liga 1h Hardcore (Autarkia 1×)'}
+                    🏆 {lang === 'en' ? '1h Hardcore League' : 'Liga 1h Hardcore'}
                   </div>
                   <div className="text-[11px] text-slate-300">
                     {lang === 'en'
-                      ? `Edition ${currentLeagueWeek} · Hard · 0 AI · Locked 1× · 100% Autarky · Server wall-clock verified`
-                      : `Edycja ${currentLeagueWeek} · Hard · 0 AI · Blokada 1× · 100% Autarkia · Weryfikacja czasu serwera`}
+                      ? `Edition ${currentLeagueWeek} · Hard · Solo · 1× · Self-sufficient (no market imports) · Server verified`
+                      : `Edycja ${currentLeagueWeek} · Hard · Solo · 1× · Własna produkcja (bez zakupów z rynku) · Weryfikacja serwera`}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5">

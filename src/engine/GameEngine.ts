@@ -1609,8 +1609,8 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
           ok: false,
           message: isLeague
             ? en
-              ? 'Ranked 1h Autarky: buying raw materials or intermediate goods on the global market is forbidden. Extract and refine everything yourself!'
-              : 'Autarkia (Liga 1h): zakaz kupowania surowców i półproduktów na rynku globalnym. Wydobywaj i przetwarzaj wszystko własnymi łańcuchami!'
+              ? '1h Hardcore League (self-sufficient): buying raw materials or intermediate goods on the global market is forbidden. Extract and refine everything yourself!'
+              : 'Liga 1h Hardcore (własna produkcja): zakaz kupowania surowców i półproduktów na rynku globalnym. Wydobywaj i przetwarzaj wszystko we własnych zakładach!'
             : en
               ? 'Closed MP Economy: market imports are disabled. Produce your own goods or sign a B2B contract!'
               : 'Gospodarka zamknięta Multiplayer: nie można kupować towarów z zewnątrz. Produkuj własne lub zawrzyj kontrakt B2B z innym graczem!',
