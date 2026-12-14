@@ -16,6 +16,7 @@ import {
   getEffectiveInfluenceActionCost,
 } from '../../engine/InfluenceSystem';
 import { isPlotBuildingVisibleToViewer } from '../../engine/PlotSystem';
+import { getPlayerUnifiedResourceStock } from '../../engine/TransportSystem';
 import type { GameState, GovernmentKind, InfluencePillar, Player, ResourceType } from '../../engine/types';
 import { BUILDINGS_EN } from '../../i18n/buildingsEn';
 import { localizeGovernment, localizeInfluenceAction } from '../../i18n/dataTranslations';
@@ -187,7 +188,7 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
   ).length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 md:p-4">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 md:p-4">
       <div className="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden">
         <div className="px-4 py-3 border-b border-[#243044] bg-[#0b0f17] flex items-center justify-between">
           <div>
@@ -302,27 +303,29 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                       return (
                         <div
                           key={gk}
-                          className={`p-2 rounded-lg border ${
+                          className={`p-2.5 rounded-lg border flex flex-col justify-between h-full gap-2 ${
                             isCurrent
                               ? 'bg-amber-500/15 border-amber-400/60'
                               : 'bg-[#131b2b] border-[#243044]'
                           }`}
                         >
-                          <div className="font-semibold text-slate-100 flex items-center justify-between gap-1">
-                            <span>
-                              {rawGcfg.badge} {gcfg.name}
-                            </span>
-                            <span className="font-mono text-[10px] text-amber-300">
-                              {lang === 'en' ? 'Votes:' : 'Głosy:'} {gameState.government?.lobbyVotes?.[gk] ?? 1}
-                            </span>
+                          <div>
+                            <div className="font-semibold text-slate-100 flex items-center justify-between gap-1">
+                              <span>
+                                {rawGcfg.badge} {gcfg.name}
+                              </span>
+                              <span className="font-mono text-[10px] text-amber-300 whitespace-nowrap shrink-0">
+                                {lang === 'en' ? 'Votes:' : 'Głosy:'} {gameState.government?.lobbyVotes?.[gk] ?? 1}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-slate-400 mt-0.5 leading-snug">{gcfg.summary}</div>
                           </div>
-                          <div className="text-[10px] text-slate-400 mt-0.5 leading-snug">{gcfg.summary}</div>
-                          <div className="flex gap-1.5 mt-2">
+                          <div className="flex gap-1.5 mt-auto pt-1">
                             <button
                               type="button"
                               disabled={currentPlayer.cash < 220_000}
                               onClick={() => onLobbyElection(gk, false)}
-                              className="flex-1 py-1 px-1.5 rounded bg-amber-500/20 hover:bg-amber-500/35 disabled:opacity-40 border border-amber-400/40 text-amber-200 text-[10px] font-semibold"
+                              className="flex-1 py-1 px-1.5 rounded bg-amber-500/20 hover:bg-amber-500/35 disabled:opacity-40 border border-amber-400/40 text-amber-200 text-[10px] font-semibold whitespace-nowrap"
                             >
                               {isCurrent
                                 ? lang === 'en'
@@ -336,7 +339,7 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                               type="button"
                               disabled={currentPlayer.influence.financial + currentPlayer.influence.social < 18}
                               onClick={() => onLobbyElection(gk, true)}
-                              className="flex-1 py-1 px-1.5 rounded bg-sky-500/20 hover:bg-sky-500/35 disabled:opacity-40 border border-sky-400/40 text-sky-200 text-[10px] font-semibold"
+                              className="flex-1 py-1 px-1.5 rounded bg-sky-500/20 hover:bg-sky-500/35 disabled:opacity-40 border border-sky-400/40 text-sky-200 text-[10px] font-semibold whitespace-nowrap"
                             >
                               {lang === 'en' ? 'Influence (18 pts)' : 'Wpływ (18 pkt)'}
                             </button>
@@ -615,18 +618,20 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 {/* Taktyczna Bateria Rakietowa 3x3 */}
-                <div className="p-3.5 rounded-xl bg-[#0b0f17] border border-rose-500/35 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-bold text-rose-200 text-sm">
-                      {lang === 'en' ? '🚀 Tactical Missile Battery (3×3)' : '🚀 Bateria Rakiet Taktycznych (3×3)'}
-                    </h4>
-                    <span className="font-mono text-amber-300 font-bold">{formatCompactMoney(1_800_000)}</span>
+                <div className="p-3.5 rounded-xl bg-[#0b0f17] border border-rose-500/35 flex flex-col justify-between h-full gap-2.5">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-bold text-rose-200 text-sm">
+                        {lang === 'en' ? '🚀 Tactical Missile Battery (3×3)' : '🚀 Bateria Rakiet Taktycznych (3×3)'}
+                      </h4>
+                      <span className="font-mono text-amber-300 font-bold whitespace-nowrap">{formatCompactMoney(1_800_000)}</span>
+                    </div>
+                    <p className="text-slate-400">
+                      {lang === 'en'
+                        ? 'Destroys structures and roads in a 3×3 radius, leaving plants in ruins. Requires a PMC Base with Flagship upgrade.'
+                        : 'Niszczy obiekty i drogi w obszarze 3×3 zamieniając zakłady w ruiny. Wymaga Bazy PMC z ulepszeniem Flagowym.'}
+                    </p>
                   </div>
-                  <p className="text-slate-400">
-                    {lang === 'en'
-                      ? 'Destroys structures and roads in a 3×3 radius, leaving plants in ruins. Requires a PMC Base with Flagship upgrade.'
-                      : 'Niszczy obiekty i drogi w obszarze 3×3 zamieniając zakłady w ruiny. Wymaga Bazy PMC z ulepszeniem Flagowym.'}
-                  </p>
                   <button
                     type="button"
                     disabled={!hasMissileBase || missileCooldown > 0 || currentPlayer.cash < 1_800_000}
@@ -634,7 +639,7 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                       onClose();
                       onStartMissileTarget?.();
                     }}
-                    className="w-full py-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold"
+                    className="mt-auto w-full py-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold whitespace-nowrap"
                   >
                     {!hasMissileBase
                       ? lang === 'en'
@@ -652,22 +657,24 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
 
                 {/* Tajny Program Jądrowy (ukryty aż do odkrycia!) */}
                 {currentPlayer.secretNuclearRevealed && (
-                  <div className="p-3.5 rounded-xl bg-gradient-to-br from-lime-950/40 to-[#0b0f17] border border-lime-400/60 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-bold text-lime-300 text-sm">
-                        {lang === 'en' ? '☢️ Secret Nuclear Program (5×5)' : '☢️ Tajny Program Jądrowy (5×5)'}
-                      </h4>
-                      <span className="font-mono text-lime-200 font-bold">
-                        {lang === 'en' ? 'Warheads:' : 'Głowice:'} {currentPlayer.nuclearWarheadsReady ?? 0}
-                      </span>
+                  <div className="p-3.5 rounded-xl bg-gradient-to-br from-lime-950/40 to-[#0b0f17] border border-lime-400/60 flex flex-col justify-between h-full gap-2.5">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="font-bold text-lime-300 text-sm">
+                          {lang === 'en' ? '☢️ Secret Nuclear Program (5×5)' : '☢️ Tajny Program Jądrowy (5×5)'}
+                        </h4>
+                        <span className="font-mono text-lime-200 font-bold whitespace-nowrap">
+                          {lang === 'en' ? 'Warheads:' : 'Głowice:'} {currentPlayer.nuclearWarheadsReady ?? 0}
+                        </span>
+                      </div>
+                      <p className="text-slate-300">
+                        {lang === 'en'
+                          ? `Levels a 5×5 area and leaves an uninhabitable fallout zone for 180 ticks. Assembly: ${formatCompactMoney(8_500_000)} + 25 kg Uranium.`
+                          : `Zrównuje z ziemią obszar 5×5 i pozostawia nieużywalną strefę skażenia na 180 tur. Montaż: ${formatCompactMoney(8_500_000)} + 25 kg Uranu.`}
+                      </p>
                     </div>
-                    <p className="text-slate-300">
-                      {lang === 'en'
-                        ? `Levels a 5×5 area and leaves an uninhabitable fallout zone for 180 ticks. Assembly: ${formatCompactMoney(8_500_000)} + 25 kg Uranium.`
-                        : `Zrównuje z ziemią obszar 5×5 i pozostawia nieużywalną strefę skażenia na 180 tur. Montaż: ${formatCompactMoney(8_500_000)} + 25 kg Uranu.`}
-                    </p>
                     {currentPlayer.nuclearProjectActive ? (
-                      <div className="space-y-1">
+                      <div className="mt-auto space-y-1">
                         <div className="flex justify-between font-mono text-[11px] text-lime-300">
                           <span>
                             {lang === 'en' ? 'Warhead assembly in progress...' : 'Składanie głowicy w toku...'}
@@ -682,11 +689,11 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                         </div>
                       </div>
                     ) : (
-                      <div className="flex gap-2">
+                      <div className="mt-auto flex gap-2">
                         <button
                           type="button"
                           onClick={() => onStartNuclearProject?.()}
-                          className="flex-1 py-2 rounded-lg bg-lime-700 hover:bg-lime-600 text-white font-bold"
+                          className="flex-1 py-2 rounded-lg bg-lime-700 hover:bg-lime-600 text-white font-bold whitespace-nowrap"
                         >
                           🔧 {lang === 'en' ? 'Assemble Warhead' : 'Zbuduj Głowicę'} ({formatCompactMoney(8_500_000)} + 25U)
                         </button>
@@ -697,7 +704,7 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                               onClose();
                               onStartNuclearStrikeTarget?.();
                             }}
-                            className="flex-1 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold animate-pulse"
+                            className="flex-1 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold animate-pulse whitespace-nowrap"
                           >
                             {lang === 'en' ? '☢️ Launch Strike (5×5)' : '☢️ Odpal na Mapę (5×5)'}
                           </button>
@@ -750,7 +757,7 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                     const cashOk = currentPlayer.cash >= spec.cashCost;
                     const resEntries = Object.entries(spec.resources) as Array<[ResourceType, number]>;
                     const stockOk = resEntries.every(
-                      ([rk, need]) => (currentPlayer.warehouseStockpile[rk] ?? 0) >= need
+                      ([rk, need]) => getPlayerUnifiedResourceStock(currentPlayer, rk) >= need
                     );
                     const disabled = activeSiloCount === 0 || cd > 0 || !cashOk || !stockOk;
                     const isEmp = kind === 'tactical_emp';
@@ -758,47 +765,49 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                     return (
                       <div
                         key={kind}
-                        className="p-2.5 rounded-lg bg-[#131b2b] border border-[#243044] space-y-2"
+                        className="p-2.5 rounded-lg bg-[#131b2b] border border-[#243044] flex flex-col justify-between h-full gap-2"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-slate-100">
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-100">
+                              {isEmp
+                                ? lang === 'en'
+                                  ? '⚡ Tactical EMP (3×3)'
+                                  : '⚡ Taktyczny EMP (3×3)'
+                                : lang === 'en'
+                                  ? '🚀 Strategic Ballistic (5×5)'
+                                  : '🚀 Balistyczna Strategiczna (5×5)'}
+                            </span>
+                            <span className="font-mono text-amber-300 font-bold whitespace-nowrap">
+                              {formatCompactMoney(spec.cashCost)}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-400">
                             {isEmp
                               ? lang === 'en'
-                                ? '⚡ Tactical EMP (3×3)'
-                                : '⚡ Taktyczny EMP (3×3)'
+                                ? 'Paralyzes structures (45% damage + 12T blackout). 82% per enemy shield.'
+                                : 'Paraliżuje zakłady (45% szkód + 12T blackoutu). 82% na tarczę.'
                               : lang === 'en'
-                                ? '🚀 Strategic Ballistic (5×5)'
-                                : '🚀 Balistyczna Strategiczna (5×5)'}
-                          </span>
-                          <span className="font-mono text-amber-300 font-bold">
-                            {formatCompactMoney(spec.cashCost)}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-400">
-                          {isEmp
-                            ? lang === 'en'
-                              ? 'Paralyzes structures (45% damage + 12T blackout). 82% per enemy shield.'
-                              : 'Paraliżuje zakłady (45% szkód + 12T blackoutu). 82% na tarczę.'
-                            : lang === 'en'
-                              ? 'Ruins 3×3 core + 40T fallout + 5×5 shockwave. Strike #2 triggers Sanctions!'
-                              : 'Zamienia 3×3 w ruiny (40T skażenia) + fala 5×5. 2. strzał = Sankcje!'}
-                        </div>
-                        <div className="flex flex-wrap gap-1 font-mono text-[10px]">
-                          {resEntries.map(([rk, need]) => {
-                            const have = currentPlayer.warehouseStockpile[rk] ?? 0;
-                            return (
-                              <span
-                                key={rk}
-                                className={`px-1.5 py-0.5 rounded border ${
-                                  have >= need
-                                    ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
-                                    : 'bg-rose-500/15 border-rose-500/45 text-rose-300'
-                                }`}
-                              >
-                                {rk}: {Math.floor(have)}/{need}
-                              </span>
-                            );
-                          })}
+                                ? 'Ruins 3×3 core + 40T fallout + 5×5 shockwave. Strike #2 triggers Sanctions!'
+                                : 'Zamienia 3×3 w ruiny (40T skażenia) + fala 5×5. 2. strzał = Sankcje!'}
+                          </div>
+                          <div className="flex flex-wrap gap-1 font-mono text-[10px]">
+                            {resEntries.map(([rk, need]) => {
+                              const have = getPlayerUnifiedResourceStock(currentPlayer, rk);
+                              return (
+                                <span
+                                  key={rk}
+                                  className={`px-1.5 py-0.5 rounded border ${
+                                    have >= need
+                                      ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
+                                      : 'bg-rose-500/15 border-rose-500/45 text-rose-300'
+                                  }`}
+                                >
+                                  {rk}: {Math.floor(have)}/{need}
+                                </span>
+                              );
+                            })}
+                          </div>
                         </div>
                         <button
                           type="button"
@@ -807,7 +816,7 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                             onClose();
                             onStartSiloMissileTarget?.(kind);
                           }}
-                          className={`w-full py-1.5 rounded-lg font-bold text-white cursor-pointer disabled:bg-slate-800 disabled:text-slate-500 ${
+                          className={`mt-auto w-full py-1.5 rounded-lg font-bold text-white cursor-pointer disabled:bg-slate-800 disabled:text-slate-500 whitespace-nowrap ${
                             isEmp ? 'bg-sky-600 hover:bg-sky-500' : 'bg-rose-600 hover:bg-rose-500'
                           }`}
                         >
@@ -985,7 +994,7 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                 return (
                   <div
                     key={act.id}
-                    className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] flex flex-col justify-between gap-3"
+                    className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] flex flex-col justify-between h-full gap-3"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
@@ -1007,7 +1016,7 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                       </div>
                     </div>
 
-                    <div className="space-y-1.5">
+                    <div className="mt-auto space-y-1.5">
                       <div className="flex justify-between text-[11px] text-slate-400">
                         <span>
                           {lang === 'en' ? 'Required influence:' : 'Wymagane wpływy:'} {act.requiredScore}{' '}
@@ -1026,7 +1035,7 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                             targetBuildingId || undefined
                           )
                         }
-                        className="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold text-xs transition-colors"
+                        className="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold text-xs transition-colors whitespace-nowrap"
                       >
                         {cd > 0
                           ? lang === 'en'

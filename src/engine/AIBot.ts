@@ -50,7 +50,7 @@ import {
   addPlotWarehouseStock,
   canTransportGoodsBetweenPlots,
   computeNetworkClusters,
-  consumePlotWarehouseStock,
+  consumePlayerWarehouseStockAny,
   hasExternalMarketAccess,
   hasRoadAccess,
   isRoadExemptBuilding,
@@ -864,20 +864,7 @@ function manageFinancialSafetyAndCleanup(ctx: AITurnContext): void {
 
 function sellStockFromAIWarehouse(player: Player, res: ResourceType, qty: number, unitPrice: number): void {
   if (qty <= 0 || unitPrice <= 0) return;
-  let remaining = qty;
-  if (player.stockLocations) {
-    for (const locId of Object.keys(player.stockLocations)) {
-      if (remaining <= 0.001) break;
-      remaining -= consumePlotWarehouseStock(player, locId, res, remaining);
-    }
-  }
-  if (remaining > 0.001) {
-    const avail = player.warehouseStockpile[res] ?? 0;
-    const take = Math.min(avail, remaining);
-    player.warehouseStockpile[res] = Math.max(0, Number((avail - take).toFixed(2)));
-    remaining -= take;
-  }
-  const sold = Math.max(0, qty - remaining);
+  const sold = consumePlayerWarehouseStockAny(player, res, qty);
   if (sold > 0) {
     player.cash += Math.round(sold * unitPrice);
   }

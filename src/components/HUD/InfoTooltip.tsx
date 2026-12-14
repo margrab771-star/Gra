@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/useI18n';
 
 interface InfoTooltipProps {
@@ -12,12 +13,14 @@ interface InfoTooltipProps {
 
 interface TooltipPopupProps extends InfoTooltipProps {
   triggerRef: React.RefObject<HTMLButtonElement | null>;
+  popupRef: React.RefObject<HTMLDivElement | null>;
   onCancelClose: () => void;
   onScheduleClose: () => void;
 }
 
 const TooltipPopup: React.FC<TooltipPopupProps> = ({
   triggerRef,
+  popupRef,
   title,
   description,
   bullets,
@@ -26,7 +29,6 @@ const TooltipPopup: React.FC<TooltipPopupProps> = ({
   onCancelClose,
   onScheduleClose,
 }) => {
-  const popupRef = useRef<HTMLDivElement>(null);
   const [coords, setCoords] = useState<{ left: number; top: number; ready: boolean }>({
     left: 0,
     top: 0,
@@ -54,7 +56,7 @@ const TooltipPopup: React.FC<TooltipPopupProps> = ({
     }
 
     setCoords({ left, top, ready: true });
-  }, [triggerRef, title, description, bullets, pros, cons]);
+  }, [triggerRef, popupRef, title, description, bullets, pros, cons]);
 
   return (
     <div
@@ -68,7 +70,7 @@ const TooltipPopup: React.FC<TooltipPopupProps> = ({
         top: `${coords.top}px`,
         visibility: coords.ready ? 'visible' : 'hidden',
       }}
-      className="z-[90] w-64 max-w-[calc(100vw-20px)] rounded-xl bg-[#0d1421] border border-[#2d3b52] p-2.5 shadow-2xl text-[11px] text-slate-200 leading-relaxed pointer-events-auto"
+      className="z-[210] w-64 max-w-[calc(100vw-20px)] rounded-xl bg-[#0d1421] border border-[#2d3b52] p-2.5 shadow-2xl text-[11px] text-slate-200 leading-relaxed pointer-events-auto"
     >
       {title && <div className="font-bold text-sky-300 mb-1 text-[11px] leading-tight">{title}</div>}
       {description && <div className="text-slate-300">{description}</div>}
@@ -124,6 +126,7 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({
   const open = hoverOpen || pinnedOpen;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const wrapRef = useRef<HTMLSpanElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const closeTimerRef = useRef<number | null>(null);
 
   const clearCloseTimer = () => {
@@ -153,7 +156,13 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({
     };
     const onOutside = (e: PointerEvent) => {
       const target = e.target as Node | null;
-      if (!target || wrapRef.current?.contains(target)) return;
+      if (
+        !target ||
+        wrapRef.current?.contains(target) ||
+        popupRef.current?.contains(target)
+      ) {
+        return;
+      }
       closeAll();
     };
     const onKey = (e: KeyboardEvent) => {
@@ -201,18 +210,22 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({
         ⓘ
       </button>
 
-      {open && (
-        <TooltipPopup
-          triggerRef={triggerRef}
-          title={title}
-          description={description}
-          bullets={bullets}
-          pros={pros}
-          cons={cons}
-          onCancelClose={clearCloseTimer}
-          onScheduleClose={handleMouseLeave}
-        />
-      )}
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <TooltipPopup
+            triggerRef={triggerRef}
+            popupRef={popupRef}
+            title={title}
+            description={description}
+            bullets={bullets}
+            pros={pros}
+            cons={cons}
+            onCancelClose={clearCloseTimer}
+            onScheduleClose={handleMouseLeave}
+          />,
+          document.body
+        )}
     </span>
   );
 };

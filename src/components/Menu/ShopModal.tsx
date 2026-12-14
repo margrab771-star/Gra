@@ -189,7 +189,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               return (
                 <div
                   key={item.id}
-                  className={`p-3.5 rounded-xl border flex flex-col justify-between gap-3 ${
+                  className={`p-3.5 rounded-xl border flex flex-col justify-between h-full gap-3 ${
                     owned
                       ? 'bg-[#0b131e] border-emerald-500/45'
                       : 'bg-[#0b0f17] border-[#243044]'
@@ -232,16 +232,16 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                               lang === 'en' ? `Activated: ${item.name}` : `Aktywowano: ${item.name}`,
                           });
                         }}
-                        className={`w-full py-2 rounded-lg font-bold text-xs ${
+                        className={`mt-auto w-full py-2 border rounded-lg font-bold text-xs leading-4 whitespace-nowrap ${
                           isEquipped
-                            ? 'bg-amber-500/20 border border-amber-400/50 text-amber-200'
-                            : 'bg-sky-600 hover:bg-sky-500 text-white'
+                            ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                            : 'bg-sky-600 hover:bg-sky-500 border-transparent text-white'
                         }`}
                       >
                         {isEquipped ? t('shop.activeNow') : t('shop.activateNow')}
                       </button>
                     ) : (
-                      <div className="w-full py-2 text-center rounded-lg bg-emerald-950/35 border border-emerald-500/30 text-emerald-300 font-semibold text-xs">
+                      <div className="mt-auto w-full py-2 text-center rounded-lg bg-emerald-950/35 border border-emerald-500/30 text-emerald-300 font-semibold text-xs leading-4 whitespace-nowrap">
                         {t('shop.readyInLobby')}
                       </div>
                     )
@@ -250,7 +250,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       type="button"
                       disabled={!canAfford}
                       onClick={() => handleBuy(item.id)}
-                      className="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-[#1a2233] disabled:text-slate-500 disabled:border disabled:border-[#243044] text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                      className="mt-auto w-full py-2 border rounded-lg bg-amber-500 hover:bg-amber-400 border-transparent disabled:bg-[#1a2233] disabled:text-slate-500 disabled:border-[#243044] text-slate-950 font-bold text-xs leading-4 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                     >
                       <MCoinIcon size={14} />
                       <span>

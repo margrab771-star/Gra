@@ -385,7 +385,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                         key={arch.id}
                         type="button"
                         onClick={() => setArchetype(arch.id)}
-                        className={`p-4 rounded-xl border text-left transition-all flex flex-col justify-between gap-2 cursor-pointer ${
+                        className={`p-4 rounded-xl border text-left transition-all flex flex-col justify-between h-full gap-2 cursor-pointer ${
                           isSelected
                             ? unlocked
                               ? 'bg-[#162235] border-amber-400 text-white shadow-lg shadow-amber-950/30'
@@ -474,7 +474,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                   <button
                     type="button"
                     onClick={() => setMode('challenge1h')}
-                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between h-full cursor-pointer ${
                       mode === 'challenge1h'
                         ? 'bg-emerald-950/40 border-emerald-400 text-white shadow-lg shadow-emerald-950/30'
                         : 'bg-[#0b0f17] border-[#243044] text-slate-300 hover:border-slate-500'
@@ -488,7 +488,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                   <button
                     type="button"
                     onClick={() => setMode('endless')}
-                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between h-full cursor-pointer ${
                       mode === 'endless'
                         ? 'bg-amber-950/40 border-amber-400 text-white shadow-lg shadow-amber-950/30'
                         : 'bg-[#0b0f17] border-[#243044] text-slate-300 hover:border-slate-500'
@@ -509,7 +509,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                       setScenarioId('sandbox');
                       setDisastersEnabled(false);
                     }}
-                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between h-full cursor-pointer ${
                       isRankedLeague
                         ? 'bg-rose-950/45 border-rose-400 text-white shadow-lg shadow-rose-950/35'
                         : 'bg-[#0b0f17] border-rose-500/35 text-slate-200 hover:border-rose-400/70'
@@ -566,7 +566,8 @@ export const GameSetup: React.FC<GameSetupProps> = ({
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl bg-[#0b0f17] border border-[#243044] space-y-2.5">
+                <div className="p-4 rounded-xl bg-[#0b0f17] border border-[#243044] flex flex-col justify-between h-full gap-2.5">
+                  <div className="space-y-2.5">
                   <label className="text-sm md:text-base text-slate-200 font-bold flex items-center gap-2">
                     <span>{t('setup.scenario')}</span>
                     <InfoTooltip {...getScenarioTooltip(scenarioId)} />
@@ -618,18 +619,19 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                       🌐 {t('setup.mpOnlyNotice')}
                     </div>
                   )}
+                  </div>
                   {!scenarioUnlocked && (
                     <button
                       type="button"
                       onClick={onOpenShop}
-                      className="w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-bold text-xs md:text-sm cursor-pointer"
+                      className="mt-auto w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-bold text-xs md:text-sm cursor-pointer"
                     >
                       {t('setup.unlockScenarioBtn')}
                     </button>
                   )}
                 </div>
 
-                <div className="p-4 rounded-xl bg-[#0b0f17] border border-[#243044] space-y-2.5">
+                <div className="p-4 rounded-xl bg-[#0b0f17] border border-[#243044] flex flex-col h-full gap-2.5">
                   <label className="text-sm md:text-base text-slate-200 font-bold flex items-center gap-2">
                     <span>{t('setup.economyDiff')}</span>
                     <InfoTooltip {...getDifficultyPresetTooltip(difficultyPreset)} />
@@ -724,7 +726,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
           {step === 3 && (
             <div className="space-y-5">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl bg-[#0b0f17] border border-[#243044] space-y-2.5">
+                <div className="p-4 rounded-xl bg-[#0b0f17] border border-[#243044] flex flex-col h-full gap-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm md:text-base font-bold text-slate-200 flex items-center gap-2">
                       <span>{t('setup.victoryCond')}</span>
@@ -833,7 +835,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                   {MUTATOR_META.map((m) => (
                     <div
                       key={m.key}
-                      className={`p-3.5 rounded-xl border transition-colors ${
+                      className={`p-3.5 rounded-xl border transition-colors flex flex-col justify-between h-full gap-1.5 ${
                         m.featured
                           ? mutators[m.key]
                             ? 'bg-amber-950/35 border-amber-400/70'

@@ -38,6 +38,7 @@ import {
   consumeReachableWarehouseStock,
   countReachableWarehousesForPlot,
   evaluatePlotLogisticsMode,
+  getPlayerUnifiedResourceStock,
   hasExternalMarketAccess,
   hasRoadAccess,
   isRoadExemptBuilding,
@@ -100,7 +101,20 @@ function getPlotLocationStockUsed(player: Player, plotId: string): number {
   return sum;
 }
 
+function getPlotLocationStockForResource(
+  player: Player,
+  plotId: string,
+  resource: ResourceType
+): number {
+  return Math.max(0, player.stockLocations?.[plotId]?.[resource] ?? 0);
+}
+
 export const BASE_CENTRAL_STORAGE_CAPACITY = 500;
+export const BASE_PER_RESOURCE_STORAGE_CAPACITY = BASE_CENTRAL_STORAGE_CAPACITY;
+
+export function getPlayerResourceStockUsed(player: Player, resource: ResourceType): number {
+  return getPlayerUnifiedResourceStock(player, resource);
+}
 
 export function getPlayerTotalStockUsed(player: Player): number {
   let total = 0;
@@ -126,6 +140,13 @@ export function getPlayerTotalStockCapacity(state: GameState, player: Player): n
     extra += Math.max(1, p.building.storageCapacity || 600);
   }
   return BASE_CENTRAL_STORAGE_CAPACITY + extra;
+}
+
+/**
+ * Niezależny limit pojemności na KAŻDY typ surowca (zapobiega blokowaniu stali/uranu przez zapas innego towaru).
+ */
+export function getPlayerResourceStockCap(state: GameState, player: Player): number {
+  return getPlayerTotalStockCapacity(state, player);
 }
 
 export function getPlayerWarehouseCapacitySummary(
@@ -658,7 +679,8 @@ export function checkBuildingRequirements(
 export function getBuildingConstructionCost(
   buildingType: BuildingType,
   state: GameState,
-  player: Player
+  player: Player,
+  reservedWarehouseStock?: Partial<Record<ResourceType, number>>
 ): number {
   const def = BUILDING_DEFINITIONS[buildingType];
   const mods = getPlayerEntrepreneurModifiers(state, player);
@@ -682,9 +704,11 @@ export function getBuildingConstructionCost(
   let materialsCost = 0;
   for (const [res, qty] of Object.entries(def.buildConstructionInputs)) {
     if (!qty) continue;
-    const stock = player.warehouseStockpile[res as ResourceType] ?? 0;
-    const missing = Math.max(0, qty - stock);
-    materialsCost += missing * getResourcePrice(state, res as ResourceType) * (1 - mods.buyPriceDiscount);
+    const resType = res as ResourceType;
+    const stock = getPlayerUnifiedResourceStock(player, resType);
+    const usable = Math.max(0, stock - (reservedWarehouseStock?.[resType] ?? 0));
+    const missing = Math.max(0, qty - usable);
+    materialsCost += missing * getResourcePrice(state, resType) * (1 - mods.buyPriceDiscount);
   }
   return Math.round(def.baseCost * buildMult + materialsCost);
 }
@@ -693,18 +717,24 @@ export function constructBuildingOnPlot(
   state: GameState,
   player: Player,
   plot: Plot,
-  buildingType: BuildingType
+  buildingType: BuildingType,
+  reservedWarehouseStock?: Partial<Record<ResourceType, number>>
 ): { ok: boolean; error?: string; building?: Building } {
   const check = checkBuildingRequirements(player, plot, buildingType, state);
   if (!check.ok) return { ok: false, error: check.reason };
 
   const def = BUILDING_DEFINITIONS[buildingType];
-  const totalCost = getBuildingConstructionCost(buildingType, state, player);
+  const totalCost = getBuildingConstructionCost(buildingType, state, player, reservedWarehouseStock);
 
   for (const [resKey, qty] of Object.entries(def.buildConstructionInputs)) {
     const res = resKey as ResourceType;
     if (!qty) continue;
-    consumePlayerWarehouseStockAny(player, res, qty);
+    const avail = getPlayerUnifiedResourceStock(player, res);
+    const usable = Math.max(0, avail - (reservedWarehouseStock?.[res] ?? 0));
+    const consumeQty = Math.min(qty, usable);
+    if (consumeQty > 0.001) {
+      consumePlayerWarehouseStockAny(player, res, consumeQty);
+    }
   }
 
   player.cash -= totalCost;
@@ -881,7 +911,6 @@ export function computeCloneBlueprint(
   source: Building,
   includeUpgrades = true
 ): CloneBlueprint {
-  const baseCost = getBuildingConstructionCost(source.type, state, player);
   const doneNodes = includeUpgrades ? getBuildingDoneTechNodes(source) : [];
   // Bez omijania czasu badań i bez kradzieży wyższych tierów: klonowanie kolejkuje wyłącznie 1. kwalifikujący się moduł
   const starterTree = BUILDING_DEFINITIONS[source.type]?.internalTechTree ?? [];
@@ -891,6 +920,11 @@ export function computeCloneBlueprint(
         return Boolean(defNode && defNode.prerequisites.length === 0);
       })
     : undefined;
+  const upgradeReserved: Partial<Record<ResourceType, number>> =
+    firstQueueableNode?.requirements?.requiredResources
+      ? { ...firstQueueableNode.requirements.requiredResources }
+      : {};
+  const baseCost = getBuildingConstructionCost(source.type, state, player, upgradeReserved);
   const unlockedTechIds = firstQueueableNode ? [firstQueueableNode.id] : [];
   const entMods = getPlayerEntrepreneurModifiers(state, player);
   const upgradesCost = firstQueueableNode
@@ -947,6 +981,9 @@ export function cloneBuildingOnPlot(
 
   const blueprint = computeCloneBlueprint(state, player, source, includeUpgrades);
 
+  // Zarezerwuj wymagane surowce na pierwsze ulepszenie, aby budowa bazy nie zabrała ich przed startBuildingTechResearch
+  const upgradeReserved: Partial<Record<ResourceType, number>> = {};
+
   // Zweryfikuj wszystkie wymagania technologiczne/zasobowe dla modułów w planie klonowania
   if (includeUpgrades && blueprint.unlockedTechIds.length > 0) {
     const starterTree = def.internalTechTree ?? [];
@@ -967,6 +1004,13 @@ export function cloneBuildingOnPlot(
               : 'Nie spełniono wymagań technologicznych ulepszeń do klonowania.',
         };
       }
+      if (nodeDef.requirements?.requiredResources) {
+        for (const [rk, rq] of Object.entries(nodeDef.requirements.requiredResources)) {
+          if (!rq) continue;
+          const r = rk as ResourceType;
+          upgradeReserved[r] = (upgradeReserved[r] ?? 0) + rq;
+        }
+      }
     }
   }
 
@@ -983,7 +1027,7 @@ export function cloneBuildingOnPlot(
   // a 1. ulepszenie zostanie uruchomione uczciwie z pełnym czasem wdrożenia (bez omijania researchTicks!)
   const fleetCost = blueprint.fleetCost;
   player.cash -= fleetCost;
-  const res = constructBuildingOnPlot(state, player, targetPlot, source.type);
+  const res = constructBuildingOnPlot(state, player, targetPlot, source.type, upgradeReserved);
   if (!res.ok || !res.building) {
     player.cash += fleetCost;
     return { ok: false, error: res.error };
@@ -1003,7 +1047,10 @@ export function cloneBuildingOnPlot(
   if (includeUpgrades && blueprint.unlockedTechIds.length > 0) {
     const firstNodeId = blueprint.unlockedTechIds[0];
     // Uruchom normalne badanie/wdrożenie modułu z pełnym czasem researchTicks i pobraniem wymaganych materiałów
-    startBuildingTechResearch(cloned, player, firstNodeId, state, targetPlot);
+    const techStartRes = startBuildingTechResearch(cloned, player, firstNodeId, state, targetPlot);
+    if (!techStartRes.ok && techStartRes.error) {
+      return { ok: true, building: cloned, blueprint, error: techStartRes.error };
+    }
   }
 
   recalculateSpatialNetwork(state.plots);
@@ -2028,7 +2075,7 @@ export function processBuildingTick(
     for (const whPlot of reachableWarehouses) {
       if (remainingToStore <= 0.0001) break;
       const whCap = Math.max(1, whPlot.building?.storageCapacity ?? 600);
-      const whUsed = getPlotLocationStockUsed(player, whPlot.id);
+      const whUsed = getPlotLocationStockForResource(player, whPlot.id, resType);
       const whFree = Math.max(0, whCap - whUsed);
       if (whFree <= 0.001) continue;
       const putQty = Number(Math.min(remainingToStore, whFree).toFixed(2));
@@ -2093,10 +2140,10 @@ export function processBuildingTick(
       res !== 'electricity' && res !== 'water' && RESOURCE_DEFINITIONS[res]?.tradeable !== false;
 
     if (building.stockpileOutput && isPhysicalTradeable) {
-      const centralCap = getPlayerTotalStockCapacity(state, player);
-      const centralUsed = getPlayerTotalStockUsed(player);
-      const centralFree = Math.max(0, centralCap - centralUsed);
-      const toStore = Number(Math.min(produced, centralFree).toFixed(2));
+      const resCap = getPlayerResourceStockCap(state, player);
+      const resUsed = getPlayerUnifiedResourceStock(player, res);
+      const resFree = Math.max(0, resCap - resUsed);
+      const toStore = Number(Math.min(produced, resFree).toFixed(2));
       if (toStore > 0.001) {
         const whRes = deliverToReachableWarehouses(res, toStore);
         const locs = [...whRes.locations];

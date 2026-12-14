@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { RESOURCE_DEFINITIONS, TRADEABLE_RESOURCE_LIST } from '../../data/resources';
+import { getPlayerUnifiedResourceStock } from '../../engine/TransportSystem';
 import type { GameState, Player, ResourceType } from '../../engine/types';
 import {
   localizeResourceName,
@@ -114,7 +115,7 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
   const isMpClosed = gameState.settings.mode === 'mp_fast' || gameState.settings.mode === 'mp_long';
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 md:p-4">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 md:p-4">
       <div className="w-full max-w-5xl max-h-[90vh] flex flex-col rounded-xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden">
         <div className="px-4 py-3 border-b border-[#243044] bg-[#0b0f17] flex items-center justify-between gap-2">
           <div>
@@ -269,10 +270,10 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
                             const rName = localizeResourceName(r, rd.name, lang);
                             const rUnit = localizeResourceUnit(rd.unit, lang);
                             const deliv = myProg[r] ?? 0;
-                            const stock = currentPlayer.warehouseStockpile[r] ?? 0;
+                            const stock = getPlayerUnifiedResourceStock(currentPlayer, r);
                             const pct = Math.min(100, Math.round((deliv / Math.max(1, reqQty ?? 1)) * 100));
                             return (
-                              <div key={r} className="p-2 rounded bg-[#141c2b] border border-[#243044] space-y-1">
+                              <div key={r} className="p-2 rounded bg-[#141c2b] border border-[#243044] flex flex-col justify-between h-full gap-1">
                                 <div className="flex justify-between">
                                   <span className="text-slate-200 font-medium">
                                     {rd.emoji} {rName}
@@ -719,7 +720,7 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
                       return (
                         <div
                           key={c.id}
-                          className="p-3 rounded-lg bg-sky-950/20 border border-sky-500/40 flex items-center justify-between gap-2"
+                          className="p-3 rounded-lg bg-sky-950/20 border border-sky-500/40 flex items-center justify-between h-full gap-2"
                         >
                           <div>
                             <div className="font-semibold text-slate-100">
@@ -754,7 +755,7 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
                             <button
                               type="button"
                               onClick={() => onCancel(c.id)}
-                              className="px-2.5 py-1 rounded bg-rose-950/50 border border-rose-500/40 text-rose-300"
+                              className="px-2.5 py-1 rounded bg-rose-950/50 border border-rose-500/40 text-rose-300 whitespace-nowrap shrink-0"
                             >
                               {lang === 'en' ? 'Withdraw' : 'Wycofaj'}
                             </button>
@@ -762,7 +763,7 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
                             <button
                               type="button"
                               onClick={() => onAccept(c.id)}
-                              className="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                              className="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap shrink-0"
                             >
                               {lang === 'en' ? 'Accept Deal' : 'Zawrzyj'}
                             </button>

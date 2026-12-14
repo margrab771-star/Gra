@@ -9,6 +9,7 @@ import {
 } from '../../config/gameConfig';
 import { RESOURCE_DEFINITIONS, TRADEABLE_RESOURCE_LIST } from '../../data/resources';
 import { computePlayerUtilityAndResourceBalance } from '../../engine/BalanceSystem';
+import { getPlayerResourceStockCap } from '../../engine/BuildingSystem';
 import {
   calculateMonopolyShares,
   canWinByMarketDomination,
@@ -18,6 +19,7 @@ import {
   getResourcePrice,
 } from '../../engine/EconomyEngine';
 import { getTrainAllCrewsMaxSummary } from '../../engine/HRSystem';
+import { getPlayerUnifiedResourceStock } from '../../engine/TransportSystem';
 import type { BuildingCategory, GameState, Player, ResourceType } from '../../engine/types';
 import { BUILDINGS_EN } from '../../i18n/buildingsEn';
 import {
@@ -113,6 +115,7 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
   const [tplEnabled, setTplEnabled] = useState(currentPlayer.defaultAutoRepair.enabled);
   const [tplThreshold, setTplThreshold] = useState(currentPlayer.defaultAutoRepair.threshold);
   const [tplDefault, setTplDefault] = useState(true);
+  const [showFreeRoads, setShowFreeRoads] = useState(false);
 
   const monopolyShares = calculateMonopolyShares(gameState, currentPlayer.id);
   const dominance = getOverallDominanceScore(gameState, currentPlayer.id);
@@ -140,8 +143,24 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
     marginByCategory[b.category].profit += b.netProfit;
   }
 
-  const stockpileItems = Object.entries(currentPlayer.warehouseStockpile).filter(([, v]) => (v ?? 0) > 0.2);
+  const perResourceCap = getPlayerResourceStockCap(gameState, currentPlayer);
+  const stockpileItems = TRADEABLE_RESOURCE_LIST.map(
+    (res) => [res, getPlayerUnifiedResourceStock(currentPlayer, res)] as const
+  ).filter(([, v]) => v > 0.05);
+  const activeExportOnlyResources = TRADEABLE_RESOURCE_LIST.filter((res) => {
+    if (getPlayerUnifiedResourceStock(currentPlayer, res) > 0.05) return false;
+    return gameState.plots.some(
+      (p) =>
+        p.ownerId === currentPlayer.id &&
+        p.building &&
+        p.building.isActive &&
+        !p.building.destroyedRuins &&
+        (p.building.productionPerTick?.[res] ?? 0) > 0.01
+    );
+  });
   const spotPrice = gameState.resourcePrices.find((r) => r.type === spotRes)?.price ?? 200;
+  const spotResUsed = getPlayerUnifiedResourceStock(currentPlayer, spotRes);
+  const spotResFree = Math.max(0, Number((perResourceCap - spotResUsed).toFixed(2)));
 
   const balanceReport = useMemo(
     () =>
@@ -547,146 +566,260 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                     : 'Powyżej 42% rośnie ryzyko skandalu w Gazecie, kary skarbowej i spadku kursu akcji (-18%). Posterunki Policji (Kontrwywiad) i Biura Lobbingu stopniowo redukują ryzyko.'}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2">
-                  <div className="p-3 rounded-lg bg-[#151c28] border border-[#243044] space-y-2">
-                    <div className="font-semibold text-rose-300">
-                      {lang === 'en' ? '🔫 Black Market Arms (−32%)' : '🔫 Czarny Rynek Broni (−32%)'}
-                    </div>
-                    <div className="text-slate-400">
-                      {lang === 'en'
-                        ? 'Buy 20 Weapons for your PMC Base off-market (+14% audit risk).'
-                        : 'Kup 20 szt. Broni dla Bazy PMC poza oficjalną giełdą (+14% ryzyka kontroli).'}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onGreyMarketAction('black_arms')}
-                      className="w-full py-1.5 rounded bg-rose-600/25 hover:bg-rose-600/45 border border-rose-400/40 text-rose-200 font-semibold"
-                    >
-                      {lang === 'en' ? 'Buy' : 'Kup'} ({formatMoney(Math.round(20 * getResourcePrice(gameState, 'weapons') * 0.68))})
-                    </button>
-                  </div>
+                {(() => {
+                  const closedEcon = isClosedEconomyMode(gameState.settings.mode);
+                  const armsCost = Math.round(20 * getResourcePrice(gameState, 'weapons') * 0.85);
+                  const fuelCost = Math.round(
+                    (50 * getResourcePrice(gameState, 'fuel') +
+                      25 * getResourcePrice(gameState, 'chemicals')) *
+                      0.84
+                  );
+                  const bribeCost = Math.max(
+                    95_000,
+                    Math.round(Math.max(0, currentPlayer.netWorth) * 0.015)
+                  );
+                  const armsCd = currentPlayer.actionCooldowns?.['grey_black_arms'] ?? 0;
+                  const fuelCd = currentPlayer.actionCooldowns?.['grey_black_fuel'] ?? 0;
+                  const shelterCd = currentPlayer.actionCooldowns?.['grey_tax_shelter'] ?? 0;
+                  const bribeCd = currentPlayer.actionCooldowns?.['grey_bribe_auditor'] ?? 0;
+                  const armsBlocked = closedEcon || armsCd > 0 || currentPlayer.cash < armsCost;
+                  const fuelBlocked = closedEcon || fuelCd > 0 || currentPlayer.cash < fuelCost;
+                  const shelterBlocked = shelterCd > 0;
+                  const bribeBlocked = bribeCd > 0 || currentPlayer.cash < bribeCost;
 
-                  <div className="p-3 rounded-lg bg-[#151c28] border border-[#243044] space-y-2">
-                    <div className="font-semibold text-amber-300">
-                      {lang === 'en' ? '🛢️ Smuggled Fuel & Chemicals' : '🛢️ Kontrabanda Paliwa & Chemii'}
-                    </div>
-                    <div className="text-slate-400">
-                      {lang === 'en'
-                        ? 'Buy 50 Fuel + 25 Chemicals at ~34% discount (+12% audit risk).'
-                        : 'Kup 50 Paliwa + 25 Chemikaliów z rabatem ~34% (+12% ryzyka).'}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onGreyMarketAction('black_fuel')}
-                      className="w-full py-1.5 rounded bg-amber-600/25 hover:bg-amber-600/45 border border-amber-400/40 text-amber-200 font-semibold"
-                    >
-                      {lang === 'en' ? 'Buy' : 'Kup'} (
-                      {formatMoney(
-                        Math.round(
-                          (50 * getResourcePrice(gameState, 'fuel') +
-                            25 * getResourcePrice(gameState, 'chemicals')) *
-                            0.66
-                        )
-                      )}
-                      )
-                    </button>
-                  </div>
+                  return (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2">
+                      <div className="p-3 rounded-lg bg-[#151c28] border border-[#243044] flex flex-col justify-between h-full gap-2.5">
+                        <div className="space-y-1.5">
+                          <div className="font-semibold text-rose-300">
+                            {lang === 'en' ? '🔫 Black Market Arms (−15%)' : '🔫 Czarny Rynek Broni (−15%)'}
+                          </div>
+                          <div className="text-slate-400">
+                            {lang === 'en'
+                              ? 'Buy 20 Weapons for your PMC Base off-market (+18% audit risk, 12T spot lock).'
+                              : 'Kup 20 szt. Broni poza giełdą z rabatem 15% (+18% ryzyka kontroli, blokada spot 12T).'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onGreyMarketAction('black_arms')}
+                          className={`mt-auto w-full py-1.5 px-3 rounded border border-rose-400/40 bg-rose-600/25 hover:bg-rose-600/45 text-rose-200 font-semibold whitespace-nowrap transition-opacity ${
+                            armsBlocked ? 'opacity-55' : ''
+                          }`}
+                        >
+                          {closedEcon
+                            ? lang === 'en'
+                              ? 'Closed Economy (Locked)'
+                              : 'Gospodarka Zamknięta'
+                            : armsCd > 0
+                              ? `${lang === 'en' ? 'Cooldown' : 'Odnowienie'} (${armsCd}T)`
+                              : `${lang === 'en' ? 'Buy' : 'Kup'} (${formatMoney(armsCost)})`}
+                        </button>
+                      </div>
 
-                  <div className="p-3 rounded-lg bg-[#151c28] border border-[#243044] space-y-2">
-                    <div className="font-semibold text-emerald-300">
-                      {lang === 'en' ? '🏝️ Offshore Tax Haven' : '🏝️ Raj Podatkowy (Optymalizacja)'}
-                    </div>
-                    <div className="text-slate-400">
-                      {lang === 'en'
-                        ? 'Immediate tax shield (-40% CIT for 18 ticks) in exchange for +18% audit risk.'
-                        : 'Natychmiastowa tarcza podatkowa (−40% CIT na 18 cykli) za +18% ryzyka kontroli.'}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onGreyMarketAction('tax_shelter')}
-                      className="w-full py-1.5 rounded bg-emerald-600/25 hover:bg-emerald-600/45 border border-emerald-400/40 text-emerald-200 font-semibold"
-                    >
-                      {lang === 'en' ? 'Activate Offshore Shield' : 'Uruchom Tarczę Offshore'}
-                    </button>
-                  </div>
+                      <div className="p-3 rounded-lg bg-[#151c28] border border-[#243044] flex flex-col justify-between h-full gap-2.5">
+                        <div className="space-y-1.5">
+                          <div className="font-semibold text-amber-300">
+                            {lang === 'en' ? '🛢️ Smuggled Fuel & Chemicals (−16%)' : '🛢️ Kontrabanda Paliwa & Chemii (−16%)'}
+                          </div>
+                          <div className="text-slate-400">
+                            {lang === 'en'
+                              ? 'Buy 50 Fuel + 25 Chemicals at 16% discount (+15% audit risk, 10T spot lock).'
+                              : 'Kup 50 Paliwa + 25 Chemikaliów z rabatem 16% (+15% ryzyka, blokada spot 10T).'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onGreyMarketAction('black_fuel')}
+                          className={`mt-auto w-full py-1.5 px-3 rounded border border-amber-400/40 bg-amber-600/25 hover:bg-amber-600/45 text-amber-200 font-semibold whitespace-nowrap transition-opacity ${
+                            fuelBlocked ? 'opacity-55' : ''
+                          }`}
+                        >
+                          {closedEcon
+                            ? lang === 'en'
+                              ? 'Closed Economy (Locked)'
+                              : 'Gospodarka Zamknięta'
+                            : fuelCd > 0
+                              ? `${lang === 'en' ? 'Cooldown' : 'Odnowienie'} (${fuelCd}T)`
+                              : `${lang === 'en' ? 'Buy' : 'Kup'} (${formatMoney(fuelCost)})`}
+                        </button>
+                      </div>
 
-                  <div className="p-3 rounded-lg bg-[#151c28] border border-[#243044] space-y-2">
-                    <div className="font-semibold text-sky-300">
-                      {lang === 'en' ? '🧹 Cook Books & Bribe Auditor' : '🧹 Czyszczenie Ksiąg i Audyt'}
+                      <div className="p-3 rounded-lg bg-[#151c28] border border-[#243044] flex flex-col justify-between h-full gap-2.5">
+                        <div className="space-y-1.5">
+                          <div className="font-semibold text-emerald-300">
+                            {lang === 'en' ? '🏝️ Offshore Tax Haven' : '🏝️ Raj Podatkowy (Optymalizacja)'}
+                          </div>
+                          <div className="text-slate-400">
+                            {lang === 'en'
+                              ? 'Immediate tax shield (−40% CIT for 18 ticks) in exchange for +20% audit risk.'
+                              : 'Natychmiastowa tarcza podatkowa (−40% CIT na 18 cykli) za +20% ryzyka kontroli.'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onGreyMarketAction('tax_shelter')}
+                          className={`mt-auto w-full py-1.5 px-3 rounded border border-emerald-400/40 bg-emerald-600/25 hover:bg-emerald-600/45 text-emerald-200 font-semibold whitespace-nowrap transition-opacity ${
+                            shelterBlocked ? 'opacity-55' : ''
+                          }`}
+                        >
+                          {shelterCd > 0
+                            ? `${lang === 'en' ? 'Cooldown' : 'Odnowienie'} (${shelterCd}T)`
+                            : lang === 'en'
+                              ? 'Activate Offshore Shield'
+                              : 'Uruchom Tarczę Offshore'}
+                        </button>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-[#151c28] border border-[#243044] flex flex-col justify-between h-full gap-2.5">
+                        <div className="space-y-1.5">
+                          <div className="font-semibold text-sky-300">
+                            {lang === 'en' ? '🧹 Cook Books & Bribe Auditor' : '🧹 Czyszczenie Ksiąg i Audyt'}
+                          </div>
+                          <div className="text-slate-400">
+                            {lang === 'en'
+                              ? 'Drops Audit Risk Meter by 30% via back-room settlements (scales with 1.5% Net Worth).'
+                              : 'Obniża Wskaźnik Ryzyka Kontroli o 30% poprzez zakulisowe rozliczenia (1,5% Wyceny Netto).'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onGreyMarketAction('bribe_auditor')}
+                          className={`mt-auto w-full py-1.5 px-3 rounded border border-sky-400/40 bg-sky-600/25 hover:bg-sky-600/45 text-sky-200 font-semibold whitespace-nowrap transition-opacity ${
+                            bribeBlocked ? 'opacity-55' : ''
+                          }`}
+                        >
+                          {bribeCd > 0
+                            ? `${lang === 'en' ? 'Cooldown' : 'Odnowienie'} (${bribeCd}T)`
+                            : `${lang === 'en' ? 'Wash Books' : 'Wyczyść Księgi'} (${formatCompactMoney(bribeCost)})`}
+                        </button>
+                      </div>
                     </div>
-                    <div className="text-slate-400">
-                      {lang === 'en'
-                        ? 'Drops Audit Risk Meter by 30% via back-room settlements.'
-                        : 'Obniża Wskaźnik Ryzyka Kontroli o 30% poprzez zakulisowe rozliczenia.'}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={currentPlayer.cash < 95_000}
-                      onClick={() => onGreyMarketAction('bribe_auditor')}
-                      className="w-full py-1.5 rounded bg-sky-600/25 hover:bg-sky-600/45 border border-sky-400/40 text-sky-200 font-semibold disabled:opacity-40"
-                    >
-                      {lang === 'en' ? 'Wash Books' : 'Wyczyść Księgi'} ({formatMoney(95_000)})
-                    </button>
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
 
               {/* Przegląd Twoich Dróg, Autostrad i Zbieranych Opłat Myta */}
-              <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-2">
-                <div className="font-semibold text-slate-100 text-sm">
-                  {lang === 'en'
-                    ? '🛣️ Your Roads, Toll Highways & Toll Revenues'
-                    : '🛣️ Twoje Drogi, Autostrady Płatne i Przychody z Myta'}
-                </div>
-                {gameState.plots.filter((p) => p.ownerId === currentPlayer.id && p.hasRoad).length === 0 ? (
-                  <div className="text-slate-500">
-                    {lang === 'en'
-                      ? 'You own no private roads or highways yet. Click any owned plot on the map to build road infrastructure.'
-                      : 'Nie posiadasz jeszcze własnych dróg ani autostrad. Kliknij kupioną działkę na mapie, aby ją zabudować drogą.'}
+              {(() => {
+                const playerRoads = gameState.plots.filter(
+                  (p) => p.ownerId === currentPlayer.id && p.hasRoad
+                );
+                const paidRoads = playerRoads
+                  .filter(
+                    (rp) =>
+                      rp.roadType === 'highway' ||
+                      rp.tollRate !== 'free' ||
+                      (rp.tollRevenueTotal ?? 0) > 0 ||
+                      rp.roadBlocked
+                  )
+                  .sort((a, b) => (b.tollRevenueTotal ?? 0) - (a.tollRevenueTotal ?? 0));
+                const freeRoads = playerRoads.filter(
+                  (rp) =>
+                    rp.roadType !== 'highway' &&
+                    rp.tollRate === 'free' &&
+                    (rp.tollRevenueTotal ?? 0) <= 0 &&
+                    !rp.roadBlocked
+                );
+                const renderRoadTile = (rp: (typeof playerRoads)[number]) => (
+                  <div
+                    key={rp.id}
+                    className="p-2.5 rounded bg-[#151c28] border border-[#243044] flex justify-between items-center gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-100 truncate">
+                        ({rp.gridX}, {rp.gridY}) ·{' '}
+                        {rp.roadType === 'highway'
+                          ? lang === 'en'
+                            ? '🚧 Highway'
+                            : '🚧 Autostrada'
+                          : rp.roadType === 'bridge'
+                            ? lang === 'en'
+                              ? '🌉 Bridge'
+                              : '🌉 Most'
+                            : lang === 'en'
+                              ? '🛣️ Road'
+                              : '🛣️ Droga'}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {rp.roadBlocked
+                          ? lang === 'en'
+                            ? '🚫 Transit blocked'
+                            : '🚫 Blokada tranzytu'
+                          : localizeTollRate(rp.tollRate, TOLL_RATE_CONFIG[rp.tollRate].label, lang)}
+                      </div>
+                    </div>
+                    <div className="font-mono text-emerald-400 font-semibold whitespace-nowrap shrink-0">
+                      +{formatMoney(rp.tollRevenueTotal ?? 0)}
+                    </div>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {gameState.plots
-                      .filter((p) => p.ownerId === currentPlayer.id && p.hasRoad)
-                      .map((rp) => (
-                        <div
-                          key={rp.id}
-                          className="p-2.5 rounded bg-[#151c28] border border-[#243044] flex justify-between items-center"
+                );
+
+                return (
+                  <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-semibold text-slate-100 text-sm">
+                        {lang === 'en'
+                          ? '🛣️ Your Roads, Toll Highways & Toll Revenues'
+                          : '🛣️ Twoje Drogi, Autostrady Płatne i Przychody z Myta'}
+                      </div>
+                      {freeRoads.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowFreeRoads((v) => !v)}
+                          className="px-2.5 py-1 rounded-md bg-[#151c28] hover:bg-[#1c2638] border border-[#2d3b52] text-[11px] font-semibold text-slate-300 whitespace-nowrap"
                         >
-                          <div>
-                            <div className="font-semibold text-slate-100">
-                              ({rp.gridX}, {rp.gridY}) ·{' '}
-                              {rp.roadType === 'highway'
-                                ? lang === 'en'
-                                  ? '🚧 Highway'
-                                  : '🚧 Autostrada'
-                                : lang === 'en'
-                                  ? '🛣️ Road'
-                                  : '🛣️ Droga'}
+                          {showFreeRoads
+                            ? lang === 'en'
+                              ? `Hide free roads (${freeRoads.length})`
+                              : `Ukryj darmowe drogi (${freeRoads.length})`
+                            : lang === 'en'
+                              ? `Show free roads (${freeRoads.length})`
+                              : `Pokaż darmowe drogi (${freeRoads.length})`}
+                        </button>
+                      )}
+                    </div>
+
+                    {playerRoads.length === 0 ? (
+                      <div className="text-slate-500">
+                        {lang === 'en'
+                          ? 'You own no private roads or highways yet. Click any owned plot on the map to build road infrastructure.'
+                          : 'Nie posiadasz jeszcze własnych dróg ani autostrad. Kliknij kupioną działkę na mapie, aby ją zabudować drogą.'}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {paidRoads.length > 0 ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                            {paidRoads.map(renderRoadTile)}
+                          </div>
+                        ) : (
+                          <div className="text-xs text-slate-400">
+                            {lang === 'en'
+                              ? `No toll highways or revenue-generating road segments yet (${freeRoads.length} free public roads hidden below).`
+                              : `Brak płatnych autostrad lub odcinków z przychodem (ukryto ${freeRoads.length} darmowych dróg).`}
+                          </div>
+                        )}
+                        {showFreeRoads && freeRoads.length > 0 && (
+                          <div className="pt-2 border-t border-[#1e293b] space-y-1.5">
+                            <div className="text-[11px] font-semibold text-slate-400">
+                              {lang === 'en' ? 'Free local roads (+0)' : 'Darmowe drogi lokalne (+0 zł)'}
                             </div>
-                            <div className="text-[11px] text-slate-400">
-                              {rp.roadBlocked
-                                ? lang === 'en'
-                                  ? '🚫 Transit blocked'
-                                  : '🚫 Blokada tranzytu'
-                                : localizeTollRate(rp.tollRate, TOLL_RATE_CONFIG[rp.tollRate].label, lang)}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                              {freeRoads.map(renderRoadTile)}
                             </div>
                           </div>
-                          <div className="font-mono text-emerald-400 font-semibold">
-                            +{formatMoney(rp.tollRevenueTotal ?? 0)}
-                          </div>
-                        </div>
-                      ))}
+                        )}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })()}
             </div>
           )}
 
           {tab === 'balance' && balanceReport && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-2">
+                <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] flex flex-col justify-between h-full gap-2">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-amber-300 text-sm">
                       {lang === 'en' ? '⚡ Electric Power (MW)' : '⚡ Energia Elektryczna (MW)'}
@@ -738,7 +871,7 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                   )}
                 </div>
 
-                <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-2">
+                <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] flex flex-col justify-between h-full gap-2">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-sky-300 text-sm">
                       {lang === 'en' ? '💧 Industrial Water (m³)' : '💧 Woda Przemysłowa (m³)'}
@@ -791,7 +924,7 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                 </div>
 
                 {/* Nowe media: Ścieki & Odpady */}
-                <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-2">
+                <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] flex flex-col justify-between h-full gap-2">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-teal-300 text-sm">
                       {lang === 'en' ? '🚰 Industrial Sewage (m³)' : '🚰 Ścieki Przemysłowe (m³)'}
@@ -817,7 +950,7 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                   </div>
                 </div>
 
-                <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-2">
+                <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] flex flex-col justify-between h-full gap-2">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-lime-300 text-sm">
                       {lang === 'en' ? '🗑️ Waste & Recycling (t)' : '🗑️ Odpady i Recykling (t)'}
@@ -897,7 +1030,7 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                     return (
                       <div
                         key={rb.resource}
-                        className="p-2.5 rounded bg-[#151c28] border border-[#243044] space-y-1"
+                        className="p-2.5 rounded bg-[#151c28] border border-[#243044] flex flex-col justify-between h-full gap-1"
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-medium text-slate-100">
@@ -940,45 +1073,49 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="p-3 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-1.5">
-                  <div className="font-semibold text-emerald-400 uppercase tracking-wide mb-1">
-                    {lang === 'en' ? 'Revenue Breakdown (Per Tick)' : 'Struktura Przychodów (Cykl)'}
-                  </div>
-                  {revEntries.length === 0 ? (
-                    <div className="text-slate-500">
-                      {lang === 'en' ? 'No operating revenue yet.' : 'Brak przychodów operacyjnych.'}
+                <div className="p-3 rounded-lg bg-[#0b0f17] border border-[#243044] flex flex-col justify-between h-full gap-1.5">
+                  <div className="space-y-1.5">
+                    <div className="font-semibold text-emerald-400 uppercase tracking-wide mb-1">
+                      {lang === 'en' ? 'Revenue Breakdown (Per Tick)' : 'Struktura Przychodów (Cykl)'}
                     </div>
-                  ) : (
-                    revEntries.map(([cat, amt]) => (
-                      <div key={cat} className="flex justify-between">
-                        <span className="text-slate-300">{locPnlCat(cat)}</span>
-                        <span className="font-mono text-emerald-300">+{formatMoney(amt)}</span>
+                    {revEntries.length === 0 ? (
+                      <div className="text-slate-500">
+                        {lang === 'en' ? 'No operating revenue yet.' : 'Brak przychodów operacyjnych.'}
                       </div>
-                    ))
-                  )}
-                  <div className="border-t border-[#1b2434] pt-1.5 flex justify-between font-bold text-slate-100">
+                    ) : (
+                      revEntries.map(([cat, amt]) => (
+                        <div key={cat} className="flex justify-between">
+                          <span className="text-slate-300">{locPnlCat(cat)}</span>
+                          <span className="font-mono text-emerald-300">+{formatMoney(amt)}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <div className="mt-auto border-t border-[#1b2434] pt-1.5 flex justify-between font-bold text-slate-100">
                     <span>{lang === 'en' ? 'Total Revenue' : 'Razem Przychody'}</span>
                     <span className="font-mono text-emerald-400">+{formatMoney(totalRev)}</span>
                   </div>
                 </div>
 
-                <div className="p-3 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-1.5">
-                  <div className="font-semibold text-rose-400 uppercase tracking-wide mb-1">
-                    {lang === 'en' ? 'Cost & Tax Breakdown' : 'Struktura Kosztów i Podatków'}
-                  </div>
-                  {costEntries.map(([cat, amt]) => (
-                    <div key={cat} className="flex justify-between">
-                      <span className="text-slate-300">{locPnlCat(cat)}</span>
-                      <span className="font-mono text-rose-300">-{formatMoney(amt)}</span>
+                <div className="p-3 rounded-lg bg-[#0b0f17] border border-[#243044] flex flex-col justify-between h-full gap-1.5">
+                  <div className="space-y-1.5">
+                    <div className="font-semibold text-rose-400 uppercase tracking-wide mb-1">
+                      {lang === 'en' ? 'Cost & Tax Breakdown' : 'Struktura Kosztów i Podatków'}
                     </div>
-                  ))}
-                  <div className="flex justify-between">
-                    <span className="text-slate-300">
-                      {lang === 'en' ? 'Corporate Income Tax (Effective CIT)' : 'Podatek CIT (Efektywny)'}
-                    </span>
-                    <span className="font-mono text-rose-300">-{formatMoney(currentPlayer.lastTickTaxes.cit)}</span>
+                    {costEntries.map(([cat, amt]) => (
+                      <div key={cat} className="flex justify-between">
+                        <span className="text-slate-300">{locPnlCat(cat)}</span>
+                        <span className="font-mono text-rose-300">-{formatMoney(amt)}</span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between">
+                      <span className="text-slate-300">
+                        {lang === 'en' ? 'Corporate Income Tax (Effective CIT)' : 'Podatek CIT (Efektywny)'}
+                      </span>
+                      <span className="font-mono text-rose-300">-{formatMoney(currentPlayer.lastTickTaxes.cit)}</span>
+                    </div>
                   </div>
-                  <div className="border-t border-[#1b2434] pt-1.5 flex justify-between font-bold text-slate-100">
+                  <div className="mt-auto border-t border-[#1b2434] pt-1.5 flex justify-between font-bold text-slate-100">
                     <span>{lang === 'en' ? 'Net Income (Per Tick)' : 'Wynik Netto (Cykl)'}</span>
                     <span className={`font-mono ${totalRev - totalCost >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                       {formatMoney(totalRev - totalCost)}
@@ -1290,15 +1427,21 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                 </div>
               ) : (
                 <div className="p-3.5 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-2.5">
-                  <div className="font-semibold text-slate-100 text-sm">
-                    {lang === 'en'
-                      ? 'Purchase Physical Commodities on Spot Exchange (to Warehouse)'
-                      : 'Zakup Fizycznych Surowców na Giełdzie (do Magazynu)'}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-semibold text-slate-100 text-sm">
+                      {lang === 'en'
+                        ? 'Purchase Physical Commodities on Spot Exchange (to Warehouse)'
+                        : 'Zakup Fizycznych Surowców na Giełdzie (do Magazynu)'}
+                    </div>
+                    <span className="text-[11px] font-mono text-sky-300">
+                      {lang === 'en' ? 'Slot limit:' : 'Limit surowca:'} {spotResUsed.toFixed(1)} / {perResourceCap}{' '}
+                      {localizeResourceUnit(RESOURCE_DEFINITIONS[spotRes].unit, lang)}
+                    </span>
                   </div>
                   <p className="text-[11px] text-slate-400">
                     {lang === 'en'
-                      ? 'Stored reserves keep factories running and let you profit from capital news spikes.'
-                      : 'Zgromadzone w magazynie surowce zasilają fabryki oraz pozwalają spekulować na skokach cen z Gazety.'}
+                      ? 'Each commodity has its own independent warehouse capacity limit, so large stocks of one good never block others.'
+                      : 'Każdy surowiec ma niezależny limit pojemności — duży zapas jednego towaru nie blokuje kupna ani składowania pozostałych.'}
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <select
@@ -1324,12 +1467,49 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                     />
                     <button
                       type="button"
-                      disabled={currentPlayer.cash < spotQty * spotPrice}
+                      title={
+                        currentPlayer.cash < spotQty * spotPrice
+                          ? lang === 'en'
+                            ? `Insufficient cash (need ${formatMoney(spotQty * spotPrice)})`
+                            : `Brak środków (potrzeba ${formatMoney(spotQty * spotPrice)})`
+                          : spotResFree < spotQty - 0.001
+                            ? lang === 'en'
+                              ? `Warehouse slot full for this good (${spotResUsed.toFixed(0)}/${perResourceCap})`
+                              : `Brak wolnego miejsca dla tego surowca (${spotResUsed.toFixed(0)}/${perResourceCap})`
+                            : undefined
+                      }
                       onClick={() => onBuyStock(spotRes, spotQty)}
-                      className="py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-semibold"
+                      className={`py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold whitespace-nowrap transition-opacity ${
+                        currentPlayer.cash < spotQty * spotPrice || spotResFree < spotQty - 0.001
+                          ? 'opacity-55'
+                          : ''
+                      }`}
                     >
                       {lang === 'en' ? 'Buy' : 'Kup'} ({formatMoney(spotQty * spotPrice)})
                     </button>
+                  </div>
+                </div>
+              )}
+
+              {activeExportOnlyResources.length > 0 && (
+                <div className="p-3 rounded-lg bg-[#0b0f17] border border-amber-500/30 text-[11px] text-amber-200/90 space-y-1">
+                  <div className="font-semibold">
+                    {lang === 'en'
+                      ? '💹 Actively produced goods currently 100% exported to market (0 in warehouse):'
+                      : '💹 Aktywnie produkowane towary sprzedawane w 100% na rynek (0 w magazynie):'}{' '}
+                    <span className="text-white">
+                      {activeExportOnlyResources
+                        .map((r) => {
+                          const rd = RESOURCE_DEFINITIONS[r];
+                          return `${rd.emoji} ${localizeResourceName(r, rd.name, lang)}`;
+                        })
+                        .join(', ')}
+                    </span>
+                  </div>
+                  <div className="text-slate-400">
+                    {lang === 'en'
+                      ? 'Toggle "📦 Store" on that facility (or set a storage allocation % in a Warehouse) to keep future output in stock.'
+                      : 'Włącz „📦 Magazynuj zapasy” w panelu tego zakładu lub ustaw % zatrzymania w Magazynie, aby gromadzić produkcję na użytek własny.'}
                   </div>
                 </div>
               )}
@@ -1341,21 +1521,23 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                       ? '🏅 Active Technology Patents & Royalties'
                       : '🏅 Aktywne Patenty Technologiczne i Tantiemy'}
                   </div>
-                  {(gameState.patents ?? []).map((rawPt) => {
-                    const pt = localizePatent(rawPt, lang);
-                    return (
-                      <div key={pt.techId} className="flex justify-between text-[11px] text-slate-300">
-                        <span>
-                          {pt.techName} · {lang === 'en' ? 'Owner:' : 'Właściciel:'}{' '}
-                          <strong className="text-white">{pt.ownerName}</strong>
-                        </span>
-                        <span className="font-mono text-emerald-400">
-                          +{formatMoney(pt.royaltyPerTick)}/T ({lang === 'en' ? 'total' : 'łącznie'}{' '}
-                          {formatCompactMoney(pt.totalRoyaltiesEarned)})
-                        </span>
-                      </div>
-                    );
-                  })}
+                  <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
+                    {(gameState.patents ?? []).map((rawPt) => {
+                      const pt = localizePatent(rawPt, lang);
+                      return (
+                        <div key={pt.techId} className="flex justify-between text-[11px] text-slate-300 gap-2">
+                          <span className="truncate">
+                            {pt.techName} · {lang === 'en' ? 'Owner:' : 'Właściciel:'}{' '}
+                            <strong className="text-white">{pt.ownerName}</strong>
+                          </span>
+                          <span className="font-mono text-emerald-400 whitespace-nowrap shrink-0">
+                            +{formatMoney(pt.royaltyPerTick)}/T ({lang === 'en' ? 'total' : 'łącznie'}{' '}
+                            {formatCompactMoney(pt.totalRoyaltiesEarned)})
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
@@ -1367,29 +1549,39 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {stockpileItems.map(([resKey, qty]) => {
-                    const res = resKey as ResourceType;
+                  {stockpileItems.map(([res, qty]) => {
                     const def = RESOURCE_DEFINITIONS[res];
                     const price = gameState.resourcePrices.find((p) => p.type === res)?.price ?? def.basePrice;
-                    const val = Math.round((qty ?? 0) * price);
+                    const val = Math.round(qty * price);
+                    const pct = Math.min(100, Math.round((qty / Math.max(1, perResourceCap)) * 100));
                     return (
-                      <div key={res} className="p-3 rounded-lg bg-[#0b0f17] border border-[#243044] flex items-center justify-between gap-2">
-                        <div>
-                          <div className="font-semibold text-slate-100">
-                            {def.emoji} {localizeResourceName(res, def.name, lang)}
+                      <div key={res} className="p-3 rounded-lg bg-[#0b0f17] border border-[#243044] flex flex-col justify-between h-full gap-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-100">
+                              {def.emoji} {localizeResourceName(res, def.name, lang)}
+                            </div>
+                            <div className="font-mono text-slate-400 text-[11px]">
+                              {qty.toFixed(1)} / {perResourceCap} {localizeResourceUnit(def.unit, lang)} ·{' '}
+                              {lang === 'en' ? 'Value:' : 'Wycena:'} {formatMoney(val)}
+                            </div>
                           </div>
-                          <div className="font-mono text-slate-400">
-                            {(qty ?? 0).toFixed(1)} {localizeResourceUnit(def.unit, lang)} ·{' '}
-                            {lang === 'en' ? 'Value:' : 'Wycena:'} {formatMoney(val)}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onSellStock(res, qty)}
+                            className="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shrink-0 whitespace-nowrap"
+                          >
+                            {lang === 'en' ? 'Sell All' : 'Sprzedaj Całość'}
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onSellStock(res, qty ?? 0)}
-                          className="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shrink-0"
-                        >
-                          {lang === 'en' ? 'Sell All' : 'Sprzedaj Całość'}
-                        </button>
+                        <div className="h-1.5 rounded-full bg-[#151c28] overflow-hidden">
+                          <div
+                            className={`h-full transition-all ${
+                              qty >= perResourceCap * 0.9 ? 'bg-amber-400' : 'bg-sky-400'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
                       </div>
                     );
                   })}
@@ -1526,8 +1718,10 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
                 );
               })()}
 
-              <div className="space-y-1.5">
-                {ownedBuildings.map((b) => (
+              <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                {[...ownedBuildings]
+                  .sort((a, b) => b.damagePercent - a.damagePercent)
+                  .map((b) => (
                   <div key={b.id} className="p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044] flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span>{b.icon}</span>

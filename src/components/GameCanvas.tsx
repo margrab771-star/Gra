@@ -80,6 +80,9 @@ interface GameCanvasProps {
   focusRequest?: { plotId: string; nonce: number } | null;
   rightPanelOpen?: boolean;
   performanceMode?: boolean;
+  actionToast?: { text: string; ok: boolean } | null;
+  missileAlert?: GameState['activeMissileAlert'];
+  onFocusMissileAlert?: () => void;
   onCancelSpecialMode?: () => void;
   onTargetPlot?: (plotId: string) => void;
   onChangeHeatmapMode?: (mode: MapHeatmapMode) => void;
@@ -145,6 +148,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
     focusRequest = null,
     rightPanelOpen = false,
     performanceMode = false,
+    actionToast = null,
+    missileAlert = null,
+    onFocusMissileAlert,
     onCancelSpecialMode,
     onTargetPlot,
     onChangeHeatmapMode,
@@ -645,71 +651,144 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
           onTouchEnd={handleTouchEnd}
         />
 
-        {/* Aktywny baner celowania / klonowania 1:1 / rysowania drogi */}
-        {(targetMode || cloneBlueprintSource || cloneBuildingType || roadPreviewInfo) && (
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#0e1522]/95 border border-rose-500/60 shadow-2xl backdrop-blur-md max-w-[calc(100%-24px)]">
-            <span className="text-xs font-semibold text-rose-100">
-              {targetMode === 'nuke'
-                ? t('canvas.bannerNuke')
-                : targetMode === 'missile'
-                  ? t('canvas.bannerMissile')
-                  : targetMode === 'silo_tactical'
-                    ? t('canvas.bannerSiloTactical')
-                    : targetMode === 'silo_strategic'
-                      ? t('canvas.bannerSiloStrategic')
-                      : roadPreviewInfo
-                    ? t('canvas.roadDrawInfo', {
-                        prefix: t('canvas.bannerRoad'),
-                        count: roadPreviewInfo.count,
-                        cost: formatMoney(roadPreviewInfo.cost),
+        {/* Wspólny pionowy stos banerów mapy (Alert rakietowy + Tryb klonowania/dróg/celowania + Powiadomienie akcji) */}
+        {(missileAlert || targetMode || cloneBlueprintSource || cloneBuildingType || roadPreviewInfo || actionToast) && (
+          <div
+            id="map-overlay-banner-stack"
+            className={`absolute top-[96px] md:top-[88px] left-3 z-30 pointer-events-none flex flex-col items-center gap-2 ${
+              rightPanelOpen ? 'right-3 md:right-[384px]' : 'right-3'
+            }`}
+          >
+            {missileAlert && (
+              <button
+                id="map-missile-alert"
+                type="button"
+                onClick={onFocusMissileAlert}
+                className={`pointer-events-auto px-4 py-2 rounded-xl border shadow-2xl backdrop-blur-md text-xs font-semibold flex items-center gap-2 cursor-pointer transition-transform hover:scale-[1.02] max-w-full ${
+                  missileAlert.intercepted
+                    ? 'bg-cyan-950/92 border-cyan-400/70 text-cyan-100'
+                    : 'bg-rose-950/92 border-rose-500/80 text-rose-100 animate-pulse'
+                }`}
+              >
+                <span className="shrink-0">
+                  {missileAlert.intercepted
+                    ? '🛡️'
+                    : missileAlert.kind === 'strategic_ballistic'
+                      ? '☢️'
+                      : '⚡'}
+                </span>
+                <span className="truncate">
+                  {missileAlert.intercepted
+                    ? t('app.missileAlertIntercepted', {
+                        company: missileAlert.launcherCompany,
+                        x: missileAlert.targetX,
+                        y: missileAlert.targetY,
                       })
-                    : cloneBlueprintSource && cloneBlueprintCost
-                      ? t('canvas.cloneBlueprintBanner', {
-                          name:
-                            (lang === 'en'
-                              ? BUILDINGS_EN[cloneBlueprintSource.buildingType]?.name
-                              : undefined) ??
-                            BUILDING_DEFINITIONS[cloneBlueprintSource.buildingType]?.name ??
-                            cloneBlueprintSource.buildingType,
-                          total: formatMoney(cloneBlueprintCost.totalCost),
-                          base: formatCompactMoney(cloneBlueprintCost.baseCost),
-                          extra: formatCompactMoney(
-                            cloneBlueprintCost.upgradesCost + cloneBlueprintCost.fleetCost
-                          ),
+                    : missileAlert.kind === 'strategic_ballistic'
+                      ? t('app.missileAlertStrategic', {
+                          company: missileAlert.launcherCompany,
+                          x: missileAlert.targetX,
+                          y: missileAlert.targetY,
                         })
-                      : t('canvas.cloneBasicBanner', {
-                          name:
-                            (lang === 'en' && cloneBuildingType
-                              ? BUILDINGS_EN[cloneBuildingType]?.name
-                              : undefined) ??
-                            BUILDING_DEFINITIONS[cloneBuildingType!]?.name ??
-                            cloneBuildingType!,
+                      : t('app.missileAlertTactical', {
+                          company: missileAlert.launcherCompany,
+                          x: missileAlert.targetX,
+                          y: missileAlert.targetY,
                         })}
-            </span>
-            {cloneBlueprintSource && onToggleCloneUpgrades && (
-              <div className="text-[11px] bg-[#162033] px-2 py-1 rounded border border-[#2d3b52]">
-                <DarkToggle
-                  checked={cloneBlueprintSource.includeUpgrades}
-                  onChange={onToggleCloneUpgrades}
-                  label={t('canvas.cloneUpgradesToggle')}
-                />
+                </span>
+              </button>
+            )}
+
+            {(targetMode || cloneBlueprintSource || cloneBuildingType || roadPreviewInfo) && (
+              <div
+                id="map-mode-banner"
+                className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#0e1522]/95 border border-rose-500/60 shadow-2xl backdrop-blur-md max-w-full"
+              >
+                <span className="text-xs font-semibold text-rose-100">
+                  {targetMode === 'nuke'
+                    ? t('canvas.bannerNuke')
+                    : targetMode === 'missile'
+                      ? t('canvas.bannerMissile')
+                      : targetMode === 'silo_tactical'
+                        ? t('canvas.bannerSiloTactical')
+                        : targetMode === 'silo_strategic'
+                          ? t('canvas.bannerSiloStrategic')
+                          : roadPreviewInfo
+                        ? t('canvas.roadDrawInfo', {
+                            prefix: t('canvas.bannerRoad'),
+                            count: roadPreviewInfo.count,
+                            cost: formatMoney(roadPreviewInfo.cost),
+                          })
+                        : cloneBlueprintSource && cloneBlueprintCost
+                          ? t('canvas.cloneBlueprintBanner', {
+                              name:
+                                (lang === 'en'
+                                  ? BUILDINGS_EN[cloneBlueprintSource.buildingType]?.name
+                                  : undefined) ??
+                                BUILDING_DEFINITIONS[cloneBlueprintSource.buildingType]?.name ??
+                                cloneBlueprintSource.buildingType,
+                              total: formatMoney(cloneBlueprintCost.totalCost),
+                              base: formatCompactMoney(cloneBlueprintCost.baseCost),
+                              extra: formatCompactMoney(
+                                cloneBlueprintCost.upgradesCost + cloneBlueprintCost.fleetCost
+                              ),
+                            })
+                          : t('canvas.cloneBasicBanner', {
+                              name:
+                                (lang === 'en' && cloneBuildingType
+                                  ? BUILDINGS_EN[cloneBuildingType]?.name
+                                  : undefined) ??
+                                BUILDING_DEFINITIONS[cloneBuildingType!]?.name ??
+                                cloneBuildingType!,
+                            })}
+                </span>
+                {cloneBlueprintSource && onToggleCloneUpgrades && (
+                  <div className="text-[11px] bg-[#162033] px-2 py-1 rounded border border-[#2d3b52]">
+                    <DarkToggle
+                      checked={cloneBlueprintSource.includeUpgrades}
+                      onChange={onToggleCloneUpgrades}
+                      label={t('canvas.cloneUpgradesToggle')}
+                    />
+                  </div>
+                )}
+                {onCancelSpecialMode && (
+                  <button
+                    type="button"
+                    onClick={onCancelSpecialMode}
+                    className="px-2 py-0.5 rounded bg-[#0f1623] border border-[#243044] text-[11px] text-slate-300 hover:text-white whitespace-nowrap shrink-0"
+                  >
+                    {t('canvas.cancelMode')}
+                  </button>
+                )}
               </div>
             )}
-            {onCancelSpecialMode && (
-              <button
-                type="button"
-                onClick={onCancelSpecialMode}
-                className="px-2 py-0.5 rounded bg-[#0f1623] border border-[#243044] text-[11px] text-slate-300 hover:text-white"
+
+            {actionToast && (
+              <div
+                id="map-action-toast"
+                className={`pointer-events-auto px-4 py-2 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur-md max-w-full text-center animate-fadeIn ${
+                  actionToast.ok
+                    ? 'bg-emerald-950/95 border-emerald-400/60 text-emerald-100'
+                    : 'bg-rose-950/95 border-rose-400/60 text-rose-100'
+                }`}
               >
-                {t('canvas.cancelMode')}
-              </button>
+                {actionToast.text}
+              </div>
             )}
           </div>
         )}
 
         {/* Pasek hurtowego zaznaczania obszaru (Kup wszystkie / Geologia) */}
         {areaSelectedPlotIds.length > 0 && (
-          <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0e1522]/95 border border-sky-500/60 shadow-2xl backdrop-blur-md text-xs">
+          <div
+            className={`absolute bottom-[76px] left-3 z-20 flex justify-center pointer-events-none ${
+              rightPanelOpen ? 'right-3 md:right-[384px]' : 'right-3'
+            }`}
+          >
+            <div
+              id="map-area-selection-bar"
+              className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-[#0e1522]/95 border border-sky-500/60 shadow-2xl backdrop-blur-md text-xs max-w-full"
+            >
             <span className="font-semibold text-sky-300">
               {t('canvas.areaSelected', { count: areaSelectedPlotIds.length })}
             </span>
@@ -746,6 +825,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
             >
               {t('canvas.clear')}
             </button>
+            </div>
           </div>
         )}
 

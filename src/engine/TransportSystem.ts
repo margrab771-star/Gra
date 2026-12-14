@@ -947,6 +947,139 @@ export function addPlotWarehouseStock(
   );
 }
 
+/**
+ * Zwraca jednolity, zsynchronizowany stan zapasu danego surowca gracza (nie gubi zapasu zlokalizowanego ani niezlokalizowanego).
+ */
+export function getPlayerUnifiedResourceStock(
+  player: Player,
+  resource: ResourceType
+): number {
+  const wh = Math.max(0, player.warehouseStockpile?.[resource] ?? 0);
+  const loc = getPlayerLocatedStockForResource(player, resource);
+  return Number(Math.max(wh, loc).toFixed(2));
+}
+
+export function resolvePlayerDeliveryPlot(
+  state: GameState,
+  player: Player
+): Plot | undefined {
+  return (
+    state.plots.find(
+      (p) =>
+        p.ownerId === player.id &&
+        p.building &&
+        !p.building.destroyedRuins &&
+        (p.building.type === 'warehouse' ||
+          p.building.type === 'coldStorage' ||
+          p.building.type === 'corporateHQ') &&
+        hasExternalMarketAccess(state, p, player.id)
+    ) ??
+    state.plots.find(
+      (p) =>
+        p.ownerId === player.id &&
+        p.building &&
+        !p.building.destroyedRuins &&
+        hasExternalMarketAccess(state, p, player.id)
+    ) ??
+    state.plots.find(
+      (p) =>
+        p.ownerId === player.id &&
+        p.building &&
+        !p.building.destroyedRuins &&
+        (p.building.type === 'warehouse' ||
+          p.building.type === 'coldStorage' ||
+          p.building.type === 'corporateHQ')
+    ) ??
+    state.plots.find((p) => p.ownerId === player.id && p.building && !p.building.destroyedRuins) ??
+    state.plots.find((p) => p.ownerId === player.id)
+  );
+}
+
+/**
+ * Dodaje surowiec do centralnego magazynu gracza, utrzymując pełną spójność warehouseStockpile i stockLocations.
+ */
+export function addPlayerWarehouseStock(
+  state: GameState,
+  player: Player,
+  resource: ResourceType,
+  qty: number,
+  preferredPlotId?: string
+): void {
+  if (qty <= 0) return;
+  const targetPlotId = preferredPlotId ?? resolvePlayerDeliveryPlot(state, player)?.id;
+  if (targetPlotId) {
+    addPlotWarehouseStock(player, targetPlotId, resource, qty);
+    return;
+  }
+  player.warehouseStockpile[resource] = Number(((player.warehouseStockpile[resource] ?? 0) + qty).toFixed(2));
+}
+
+/**
+ * Uzgadnia `warehouseStockpile` i `stockLocations` podczas migracji zapisów:
+ * usuwa osierocone działki oraz „duchy” w stockLocations i przypina niezlokalizowane zapasy do działki bazowej.
+ */
+export function reconcilePlayerWarehouseStock(
+  player: Player,
+  validPlotIds: Set<string>,
+  anchorPlotId?: string
+): void {
+  if (!player.warehouseStockpile) player.warehouseStockpile = {};
+  if (!player.stockLocations) player.stockLocations = {};
+
+  for (const locPlotId of Object.keys(player.stockLocations)) {
+    if (!validPlotIds.has(locPlotId)) {
+      delete player.stockLocations[locPlotId];
+    }
+  }
+
+  const allRes = new Set<ResourceType>(Object.keys(player.warehouseStockpile) as ResourceType[]);
+  for (const locMap of Object.values(player.stockLocations)) {
+    for (const rk of Object.keys(locMap)) {
+      allRes.add(rk as ResourceType);
+    }
+  }
+
+  for (const res of allRes) {
+    const whRaw = Number((player.warehouseStockpile[res] ?? 0).toFixed(2));
+    const whAmt = whRaw > 0.001 ? whRaw : 0;
+    if (whAmt <= 0) {
+      delete player.warehouseStockpile[res];
+    } else {
+      player.warehouseStockpile[res] = whAmt;
+    }
+
+    let locAmt = getPlayerLocatedStockForResource(player, res);
+    if (locAmt > whAmt + 0.01) {
+      let excess = Number((locAmt - whAmt).toFixed(2));
+      for (const [locPlotId, locMap] of Object.entries(player.stockLocations)) {
+        if (excess <= 0.001) break;
+        const avail = locMap[res] ?? 0;
+        if (avail <= 0) continue;
+        const cut = Math.min(avail, excess);
+        const nextLoc = Number((avail - cut).toFixed(2));
+        if (nextLoc <= 0.001) {
+          delete locMap[res];
+        } else {
+          locMap[res] = nextLoc;
+        }
+        excess = Number((excess - cut).toFixed(2));
+        if (Object.keys(locMap).length === 0) {
+          delete player.stockLocations[locPlotId];
+        }
+      }
+      locAmt = getPlayerLocatedStockForResource(player, res);
+    }
+
+    if (whAmt > locAmt + 0.01 && anchorPlotId) {
+      const diff = Number((whAmt - locAmt).toFixed(2));
+      if (!player.stockLocations[anchorPlotId]) player.stockLocations[anchorPlotId] = {};
+      player.stockLocations[anchorPlotId][res] = Number(
+        ((player.stockLocations[anchorPlotId][res] ?? 0) + diff).toFixed(2)
+      );
+    }
+  }
+}
+
 export function consumePlotWarehouseStock(
   player: Player,
   plotId: string,

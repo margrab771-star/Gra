@@ -964,7 +964,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                         return (
                           <div
                             key={m.key}
-                            className={`p-1.5 rounded bg-[#0b0f17] border border-[#243044] ${
+                            className={`p-2 rounded bg-[#0b0f17] border border-[#243044] flex flex-col justify-between h-full gap-1 ${
                               !isHost ? 'opacity-75 pointer-events-none' : ''
                             }`}
                           >
@@ -1049,7 +1049,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                     return (
                       <div
                         key={p.id}
-                        className={`p-2.5 rounded-xl bg-[#0b0f17] border-2 ${frameClass} flex items-center justify-between gap-2`}
+                        className={`p-2.5 rounded-xl bg-[#0b0f17] border-2 ${frameClass} flex items-center justify-between h-full gap-2`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           {card ? (

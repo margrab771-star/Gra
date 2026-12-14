@@ -10,6 +10,7 @@ import {
   canTransportGoodsBetweenPlots,
   consumeReachableWarehouseStock,
   getCargoTransportModeBetweenPlayers,
+  getPlayerUnifiedResourceStock,
   getPlayerUnlocatedStock,
 } from './TransportSystem';
 import type { B2BContract, CashTransferRecord, GameState, Player, ResourceType } from './types';
@@ -240,7 +241,7 @@ function evaluateAIContractAcceptance(
 ): 'active' | 'cancelled' {
   const mkt = getResourcePrice(state, resource);
   const { needPerTick, ownOutputPerTick } = getAIResourceConsumptionAndOutput(state, ai, resource);
-  const currentStock = ai.warehouseStockpile[resource] ?? 0;
+  const currentStock = getPlayerUnifiedResourceStock(ai, resource);
 
   if (kind === 'barter') {
     if (!barterResource || !barterQtyPerTick || barterQtyPerTick <= 0 || quantityPerTick <= 0) {
@@ -249,7 +250,7 @@ function evaluateAIContractAcceptance(
     const wantBarterVal = barterQtyPerTick * getResourcePrice(state, barterResource);
     const giveVal = quantityPerTick * mkt;
     const aiGivesNeed = getAIResourceConsumptionAndOutput(state, ai, barterResource).needPerTick;
-    const aiGivesStock = ai.warehouseStockpile[barterResource] ?? 0;
+    const aiGivesStock = getPlayerUnifiedResourceStock(ai, barterResource);
     const fairValue =
       giveVal > 0 &&
       wantBarterVal > 0 &&
@@ -533,8 +534,8 @@ function executeContractSettlement(
   }
 
   if (c.kind === 'barter' && c.barterResource && (c.barterQtyPerTick ?? 0) > 0) {
-    const sellerStock = seller.warehouseStockpile[c.resource] ?? 0;
-    const buyerStock = buyer.warehouseStockpile[c.barterResource] ?? 0;
+    const sellerStock = getPlayerUnifiedResourceStock(seller, c.resource);
+    const buyerStock = getPlayerUnifiedResourceStock(buyer, c.barterResource);
     const giveRatio = Math.min(sellerStock / c.quantityPerTick, buyerStock / (c.barterQtyPerTick ?? 1), 1);
     if (giveRatio <= 0.01) {
       c.blockedReason = en

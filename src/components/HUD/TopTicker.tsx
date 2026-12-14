@@ -16,6 +16,7 @@ import {
   getCapitalRaceTarget,
   getOverallDominanceScore,
 } from '../../engine/EconomyEngine';
+import { getPlayerUnifiedResourceStock } from '../../engine/TransportSystem';
 import type {
   GameSpeed,
   GameState,
@@ -1636,7 +1637,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                     {gameState.resourcePrices.map((rp) => {
                       const isPinned = pinnedResources.includes(rp.type);
                       const isUp = rp.changePercent >= 0;
-                      const stockOwned = currentPlayer.warehouseStockpile[rp.type] ?? 0;
+                      const stockOwned = getPlayerUnifiedResourceStock(currentPlayer, rp.type);
                       const rName = localizeResourceName(rp.type, rp.name, lang);
                       const rUnit = localizeResourceUnit(rp.unit, lang);
                       return (

@@ -3,6 +3,7 @@ import { getArchetypeDefinition } from '../data/archetypes';
 import { getCurrentLanguage } from '../i18n';
 import { formatCompactMoney, formatGameDate, formatMoney } from '../utils/formatters';
 import { getResourcePrice, getUnifiedDebtStatus } from './EconomyEngine';
+import { addPlayerWarehouseStock } from './TransportSystem';
 import type { CorporateStock, GameState, Player } from './types';
 
 export function syncCorporateStocks(state: GameState): void {
@@ -399,7 +400,7 @@ export function executeGreyMarketActionForPlayer(
         };
       }
       player.cash -= cost;
-      player.warehouseStockpile.weapons = (player.warehouseStockpile.weapons ?? 0) + qty;
+      addPlayerWarehouseStock(state, player, 'weapons', qty);
       const riskGain = Math.round(18 * fortressRiskMult);
       player.inspectionRisk = Math.min(100, player.inspectionRisk + riskGain);
       player.actionCooldowns[cdKey] = 18;
@@ -431,8 +432,8 @@ export function executeGreyMarketActionForPlayer(
         };
       }
       player.cash -= cost;
-      player.warehouseStockpile.fuel = (player.warehouseStockpile.fuel ?? 0) + 50;
-      player.warehouseStockpile.chemicals = (player.warehouseStockpile.chemicals ?? 0) + 25;
+      addPlayerWarehouseStock(state, player, 'fuel', 50);
+      addPlayerWarehouseStock(state, player, 'chemicals', 25);
       const fuelRiskGain = Math.round(15 * fortressRiskMult);
       player.inspectionRisk = Math.min(100, player.inspectionRisk + fuelRiskGain);
       player.actionCooldowns[cdKey] = 18;

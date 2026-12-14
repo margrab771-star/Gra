@@ -4,6 +4,7 @@ import { buildRanked1hLeagueGameSettings, getRanked1hLeagueSpec } from '../src/d
 import { computePlayerUtilityAndResourceBalance } from '../src/engine/BalanceSystem';
 import {
   cloneBuildingOnPlot,
+  getPlayerResourceStockCap,
   getPlayerTotalStockCapacity,
   getPlayerTotalStockUsed,
   getRebuildRuinsCost,
@@ -28,6 +29,7 @@ import {
   getEligibleSpeedVoterIds,
   initializeMultiplayerGame,
   initializeSinglePlayerGame,
+  migrateGameStateInPlace,
   prepareStateForSave,
   resolveSpeedVoteIfReadyOrExpired,
   stepGameSimulation,
@@ -63,7 +65,12 @@ import {
   tradeCorporateStock,
 } from '../src/engine/StockMarketSystem';
 import { evaluateSynergyForPlotAndType } from '../src/engine/SynergySystem';
-import { addPlotWarehouseStock } from '../src/engine/TransportSystem';
+import { consumeRequiredResources } from '../src/engine/RequirementsSystem';
+import {
+  addPlotWarehouseStock,
+  getPlayerLocatedStockForResource,
+  getPlayerUnifiedResourceStock,
+} from '../src/engine/TransportSystem';
 import type { BuildingType, GameSettings, GameState, LobbyState, Player, Plot } from '../src/engine/types';
 import { applyStateDelta, buildStateDelta } from '../src/network/multiplayerManager';
 import { validateCleanText } from '../src/utils/profanityFilter';
@@ -1313,6 +1320,249 @@ console.log('14) Auditing v1.5 7 Fixed Techs/Skills, cloneBuildingOnPlot Securit
 
   console.log(
     `   PASS: CEO caps enforced (sell=${(maxedEnt.sellPriceBonus * 100).toFixed(0)}%, buy=${(maxedEnt.buyPriceDiscount * 100).toFixed(0)}%), all 7 techs/skills active, clone anti-bypass & Police ETA<=3T verified.`
+  );
+}
+
+console.log('\n15) Auditing v1.5.1 Late-Game Warehouse Per-Resource Caps, Cloning 1:1, Save Migration & Mode Isolation...');
+{
+  const heavy = initializeSinglePlayerGame(
+    { ...BASE_SETTINGS, mode: 'endless', mapSize: 28, playerCount: 1, aiCount: 0, disastersEnabled: false },
+    'LateGameCEO',
+    'Empire Heavy SA',
+    '#38bdf8'
+  );
+  const hp = heavy.players[0];
+  hp.cash = 800_000_000;
+  hp.corporationLevel = 5;
+  hp.globalTech['ind_logistics'].status = 'done';
+  hp.globalTech['log_maritime'].status = 'done';
+  hp.globalTech['ind_metallurgy'].status = 'done';
+  hp.globalTech['mod_water_works'].status = 'done';
+  hp.globalTech['mod_grid'].status = 'done';
+  heavy.speed = 1;
+
+  // Zabezpiecz 105 działek i 52 budynki L1–L5
+  const grassPlots = heavy.plots.filter((p) => p.terrain === 'grass' && p.purchasable && p.ownerId === null);
+  const desertPlots = heavy.plots.filter((p) => p.terrain === 'desert' && p.purchasable && p.ownerId === null);
+  const urbanPlots = heavy.plots.filter((p) => p.terrain === 'urban' && p.purchasable && p.ownerId === null);
+  const coastalPlots = heavy.plots.filter((p) => p.terrain === 'coastal' && p.purchasable && p.ownerId === null);
+
+  const claimPool = [...grassPlots.slice(0, 80), ...urbanPlots.slice(0, 15), ...desertPlots.slice(0, 10), ...coastalPlots.slice(0, 6)];
+  assert.ok(claimPool.length >= 105, `Expected >= 105 plots in 28x28 map, got ${claimPool.length}`);
+  for (const pl of claimPool.slice(0, 105)) {
+    pl.ownerId = hp.id;
+  }
+  hp.ownedPlotCount = claimPool.slice(0, 105).length;
+
+  // Sieć spójnych dróg od miasta przez działki przemysłowe
+  const ownedGrass = claimPool.filter((p) => p.terrain === 'grass');
+  const roadPlot = ownedGrass[0];
+  roadPlot.hasRoad = true;
+  roadPlot.roadType = 'highway';
+  const whPlots = [ownedGrass[1], ownedGrass[2]];
+  for (const whP of whPlots) {
+    whP.hasRoad = true;
+    const rWh = applyPlayerAction(heavy, { type: 'buildOnPlot', playerId: hp.id, plotId: whP.id, buildingType: 'warehouse' });
+    assert.equal(rWh.ok, true, `Warehouse build failed: ${rWh.message}`);
+  }
+  const perResCap = getPlayerResourceStockCap(heavy, hp);
+  assert.equal(perResCap, 500 + 600 * 2, `Expected 1700 per-resource cap with 2 warehouses, got ${perResCap}`);
+
+  // Huta stali podłączona drogą + zapas rudy i węgla + prąd/woda/ścieki/odpady
+  const millPlot = ownedGrass[3];
+  const solarPlot = ownedGrass[4];
+  const sewagePlot = ownedGrass[5];
+  const wastePlot = ownedGrass[6];
+  const waterPlot = coastalPlots[0];
+  for (const sp of [millPlot, solarPlot, sewagePlot, wastePlot, waterPlot]) {
+    sp.ownerId = hp.id;
+    sp.hasRoad = true;
+  }
+  // Połącz wszystkie obiekty robocze (Huta, Magazyny, OZE, Woda, Ścieki, Odpady) spójną drogą z miastem
+  const urbanSeed = heavy.plots.find((p) => p.terrain === 'urban')!;
+  urbanSeed.hasRoad = true;
+  const connectPlots = [millPlot, ...whPlots, solarPlot, sewagePlot, wastePlot, waterPlot];
+  const plotsByXY = new Map(heavy.plots.map((p) => [`${p.gridX},${p.gridY}`, p]));
+  const carveRoad = (a: Plot, b: Plot) => {
+    let cx = a.gridX;
+    let cy = a.gridY;
+    const mark = (gx: number, gy: number) => {
+      const tp = plotsByXY.get(`${gx},${gy}`);
+      if (!tp || tp.building) return;
+      if (tp.ownerId === null && tp.terrain !== 'water') tp.ownerId = hp.id;
+      tp.hasRoad = true;
+      tp.roadType = tp.terrain === 'water' ? 'bridge' : 'local';
+    };
+    mark(cx, cy);
+    while (cx !== b.gridX) {
+      cx += cx < b.gridX ? 1 : -1;
+      mark(cx, cy);
+    }
+    while (cy !== b.gridY) {
+      cy += cy < b.gridY ? 1 : -1;
+      mark(cx, cy);
+    }
+  };
+  for (const cp of connectPlots) {
+    carveRoad(cp, urbanSeed);
+  }
+  // Użyj osobnych działek bez drogi na domki/solar jeśli któryś z carved plots miał być w puli budowy
+  for (const sp of [millPlot, solarPlot, sewagePlot, wastePlot, waterPlot, ...whPlots]) {
+    sp.hasRoad = false; // kafelek budynku sąsiaduje z drogą miejsko-klastrową
+    const adj = heavy.plots.find(
+      (n) => Math.abs(n.gridX - sp.gridX) + Math.abs(n.gridY - sp.gridY) === 1 && !n.building
+    );
+    if (adj) {
+      if (adj.ownerId === null && adj.terrain !== 'water') adj.ownerId = hp.id;
+      adj.hasRoad = true;
+      adj.roadType = adj.terrain === 'water' ? 'bridge' : 'local';
+      carveRoad(adj, urbanSeed);
+    }
+  }
+  const rSolar = applyPlayerAction(heavy, { type: 'buildOnPlot', playerId: hp.id, plotId: solarPlot.id, buildingType: 'solarFarm' });
+  assert.equal(rSolar.ok, true, `solarFarm failed: ${rSolar.message}`);
+  const rWater = applyPlayerAction(heavy, { type: 'buildOnPlot', playerId: hp.id, plotId: waterPlot.id, buildingType: 'waterPlant' });
+  assert.equal(rWater.ok, true, `waterPlant failed: ${rWater.message}`);
+  const rSew = applyPlayerAction(heavy, { type: 'buildOnPlot', playerId: hp.id, plotId: sewagePlot.id, buildingType: 'sewagePlant' });
+  assert.equal(rSew.ok, true, `sewagePlant failed: ${rSew.message}`);
+  const rWaste = applyPlayerAction(heavy, { type: 'buildOnPlot', playerId: hp.id, plotId: wastePlot.id, buildingType: 'wasteIncinerator' });
+  assert.equal(rWaste.ok, true, `wasteIncinerator failed: ${rWaste.message}`);
+  const rMill = applyPlayerAction(heavy, { type: 'buildOnPlot', playerId: hp.id, plotId: millPlot.id, buildingType: 'steelMill' });
+  assert.equal(rMill.ok, true, `steelMill failed: ${rMill.message}`);
+
+  // Dodaj >= 52 budynków różnych typów (dopasowanych do terenu, bez zużywania stali)
+  let builtTotal = heavy.plots.filter((p) => p.ownerId === hp.id && p.building).length;
+  for (const op of claimPool) {
+    if (builtTotal >= 52) break;
+    if (op.building || op.hasRoad || op.terrain === 'water') continue;
+    const bType: BuildingType =
+      op.terrain === 'urban'
+        ? 'apartmentBlock'
+        : builtTotal % 4 === 0
+          ? 'sewagePlant'
+          : builtTotal % 4 === 1
+            ? 'wasteIncinerator'
+            : 'solarFarm';
+    const bRes = applyPlayerAction(heavy, { type: 'buildOnPlot', playerId: hp.id, plotId: op.id, buildingType: bType });
+    if (bRes.ok) {
+      op.building!.visualTier = builtTotal % 5;
+      builtTotal++;
+    }
+  }
+  assert.ok(builtTotal >= 50, `Expected >= 50 buildings in late-game suite, got ${builtTotal}`);
+
+  // 15a. Wstrzyknięcie ogromnych zapasów (18k Cu, 10.9k Li, 8.8k Oil, 0 Steel) + artefaktów starszej wersji save
+  hp.warehouseStockpile = {
+    copper: 18_000,
+    lithium: 10_900,
+    oil: 8_800,
+    ironOre: 300,
+    coal: 120,
+    prefabs: 200,
+  };
+  hp.stockLocations = {
+    [whPlots[0].id]: { copper: 18_000, lithium: 10_900, oil: 8_800, ironOre: 300, prefabs: 200, steel: 40 }, // steel:40 = ghost drift!
+    nonexistent_plot_999: { ironOre: 50 }, // orphaned!
+  };
+  // Legacy budynek z osadzonym techTree bez unlockedTechIds
+  const legacyBldgPlot = heavy.plots.find(
+    (p) => p.ownerId === hp.id && p.building && BUILDING_DEFINITIONS[p.building.type].internalTechTree.length > 0
+  )!;
+  const legacyBldg = legacyBldgPlot.building!;
+  const legacyFirstNode = BUILDING_DEFINITIONS[legacyBldg.type].internalTechTree[0];
+  legacyBldg.unlockedTechIds = [];
+  legacyBldg.techTree = [{ ...legacyFirstNode, status: 'done', progress: 100 }];
+
+  migrateGameStateInPlace(heavy);
+  assert.equal(legacyBldg.techTree, undefined, 'migrateGameStateInPlace must strip legacy techTree');
+  assert.ok(legacyBldg.unlockedTechIds?.includes(legacyFirstNode.id), 'migrateGameStateInPlace must preserve done tech IDs');
+  assert.equal(hp.stockLocations['nonexistent_plot_999'], undefined, 'Orphaned stockLocations must be purged on migration');
+  assert.equal(getPlayerLocatedStockForResource(hp, 'steel'), 0, 'Ghost steel stockLocations drift must be reconciled to 0');
+  assert.equal(getPlayerLocatedStockForResource(hp, 'coal'), 120, 'Unlocated coal must attach to an active delivery plot');
+
+  // 15b. Niezależny limit per surowiec: kupno 20 t Stali MUSI zadziałać mimo 37 700+ innych surowców
+  const buySteel = applyPlayerAction(heavy, { type: 'buyWarehouseStock', playerId: hp.id, resource: 'steel', amount: 20 });
+  assert.equal(buySteel.ok, true, `Buying 20t Steel must succeed despite 18k Copper: ${buySteel.message}`);
+  assert.equal(hp.warehouseStockpile.steel, 20);
+  assert.equal(getPlayerUnifiedResourceStock(hp, 'steel'), 20);
+  assert.equal(getPlayerLocatedStockForResource(hp, 'steel'), 20);
+
+  // Próba kupna Miedzi powyżej własnego limitu (18 000 > 1 700) musi zwrócić czytelny błąd
+  const buyCopper = applyPlayerAction(heavy, { type: 'buyWarehouseStock', playerId: hp.id, resource: 'copper', amount: 10 });
+  assert.equal(buyCopper.ok, false, 'Buying Copper over per-resource cap must be rejected');
+  assert.ok(Boolean(buyCopper.message && buyCopper.message.length > 10), 'Rejected warehouse buy must explain limit');
+
+  // 15c. Huta Stali w trybie stockpileOutput musi produkować Stal do magazynu (bez storageFull!)
+  const millB = millPlot.building!;
+  millB.stockpileOutput = true;
+  millB.workers = millB.maxWorkers;
+  millB.workerSkill = 80;
+  // Upewnij się że huta i magazyny mają sąsiedztwo drogowe (ustaw wspólną linię drogową jeśli trzeba)
+  recalculateSpatialNetwork(heavy.plots);
+  const steelBeforeProd = getPlayerUnifiedResourceStock(hp, 'steel');
+  stepGameSimulation(heavy);
+  stepGameSimulation(heavy);
+  stepGameSimulation(heavy);
+  const steelAfterProd = getPlayerUnifiedResourceStock(hp, 'steel');
+  assert.ok(steelAfterProd > steelBeforeProd, `Steel Mill in stockpileOutput mode must store steel (${steelBeforeProd} -> ${steelAfterProd})`);
+  assert.equal(millB.status.storageFull, false, 'Steel Mill storageFull must stay false when Copper is full');
+
+  // 15d. Klonowanie 1:1 z nakładającymi się materiałami budowy i pierwszego ulepszenia (cargoPort: 18 build + 20 port_cranes)
+  // Ustaw stal na 20.0 t oraz prefabrykaty na 40 t
+  consumeRequiredResources({ requiredResources: { steel: steelAfterProd } }, hp);
+  addPlotWarehouseStock(hp, whPlots[0].id, 'steel', 20);
+  assert.equal(getPlayerUnifiedResourceStock(hp, 'steel'), 20);
+  assert.equal(getPlayerLocatedStockForResource(hp, 'steel'), 20);
+
+  const srcPortPlot = coastalPlots[1];
+  const dstPortPlot = coastalPlots[2];
+  srcPortPlot.ownerId = hp.id;
+  dstPortPlot.ownerId = hp.id;
+  srcPortPlot.hasRoad = true;
+  dstPortPlot.hasRoad = true;
+  const buildSrcPort = applyPlayerAction(heavy, { type: 'buildOnPlot', playerId: hp.id, plotId: srcPortPlot.id, buildingType: 'cargoPort' });
+  assert.equal(buildSrcPort.ok, true, `cargoPort src build failed: ${buildSrcPort.message}`);
+  // Przywróć dokładnie 20 t Stali na potrzeby klonowania (bo cargoPort ma też buildConstructionInputs.steel=18 i port_cranes=20!)
+  const curSteelForClone = getPlayerUnifiedResourceStock(hp, 'steel');
+  if (curSteelForClone < 20) addPlotWarehouseStock(hp, whPlots[0].id, 'steel', 20 - curSteelForClone);
+  addPlotWarehouseStock(hp, whPlots[0].id, 'prefabs', 40);
+  srcPortPlot.building!.unlockedTechIds = ['port_cranes'];
+
+  const clonePortRes = cloneBuildingOnPlot(heavy, hp, dstPortPlot, srcPortPlot.building!, true);
+  assert.equal(
+    clonePortRes.ok,
+    true,
+    `cloneBuildingOnPlot MUST queue port_cranes when 20t Steel is reserved from construction inputs: ${clonePortRes.error}`
+  );
+  assert.equal(clonePortRes.building!.activeResearchId, 'port_cranes');
+  assert.equal(clonePortRes.building!.activeResearchProgress, 0);
+  // 20 t Stali zużyte równo w warehouseStockpile I stockLocations (0 dryfu!)
+  assert.equal(hp.warehouseStockpile.steel ?? 0, 0);
+  assert.equal(getPlayerLocatedStockForResource(hp, 'steel'), 0);
+
+  // Przy 0 t Stali klonowanie tego samego portu z ulepszeniami musi zgłosić czytelny błąd
+  const dstPortFail = coastalPlots[3];
+  dstPortFail.ownerId = hp.id;
+  dstPortFail.hasRoad = true;
+  const cloneFailRes = cloneBuildingOnPlot(heavy, hp, dstPortFail, srcPortPlot.building!, true);
+  assert.equal(cloneFailRes.ok, false, 'cloneBuildingOnPlot must fail when < 20t Steel available for upgrade');
+  assert.ok(Boolean(cloneFailRes.error && cloneFailRes.error.length > 5));
+
+  // 15e. Izolacja trybów (Endless / Sandbox nie przejmują restrykcji ranked_1h_autarky)
+  applyPlayerAction(heavy, { type: 'setSpeed', playerId: hp.id, speed: 10 });
+  assert.equal(heavy.speed, 10, 'Endless mode must allow 10x speed');
+  applyPlayerAction(heavy, { type: 'setSpeed', playerId: hp.id, speed: 0 });
+  millB.workers = Math.max(1, millB.maxWorkers - 2);
+  const pausedHireEndless = applyPlayerAction(heavy, {
+    type: 'hireWorkers',
+    playerId: hp.id,
+    buildingId: millB.id,
+    count: 1,
+  });
+  assert.equal(pausedHireEndless.ok, true, `Endless mode must NOT inherit Ranked 1h Read-Only Pause: ${pausedHireEndless.message}`);
+
+  console.log(
+    `   PASS: Per-resource cap (${perResCap}/good), 37.7k+ legacy stock, migration cleanup, Steel Mill storage, 1:1 clone reserve & Endless isolation verified.`
   );
 }
 

@@ -6,8 +6,8 @@ import { getBuildingTechTree, hasBuildingTechDone } from '../../engine/buildingT
 import {
   getInsurancePremiumPerTick,
   getPhysicalInputSpecsForBuilding,
-  getPlayerTotalStockCapacity,
-  getPlayerTotalStockUsed,
+  getPlayerResourceStockCap,
+  getPlayerResourceStockUsed,
   getPlayerWarehouseCapacitySummary,
   getPowerPlantFuelSpec,
   getRebuildRuinsCost,
@@ -31,7 +31,12 @@ import {
   isPlotBuildingVisibleToViewer,
 } from '../../engine/PlotSystem';
 import { evaluateNonFinancialRequirements } from '../../engine/RequirementsSystem';
-import { getPlotRoadAccessDetail, hasExternalMarketAccess, isRoadExemptBuilding } from '../../engine/TransportSystem';
+import {
+  getPlayerUnifiedResourceStock,
+  getPlotRoadAccessDetail,
+  hasExternalMarketAccess,
+  isRoadExemptBuilding,
+} from '../../engine/TransportSystem';
 import type { Building, BuildingTechNode, BuildingType, EmergencyServiceKind, GameState, Player, Plot, ResourceType } from '../../engine/types';
 import { BUILDINGS_EN, translateBuildingTechNode } from '../../i18n/buildingsEn';
 import {
@@ -195,17 +200,31 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
         const r = rk as ResourceType;
         if (producedPerTickByRes[r] === undefined) producedPerTickByRes[r] = 0;
       }
-      for (const [rk, amt] of Object.entries(currentPlayer.warehouseStockpile ?? {})) {
+      for (const rk of Object.keys(currentPlayer.warehouseStockpile ?? {})) {
         if (
           rk === 'electricity' ||
           rk === 'water' ||
-          RESOURCE_DEFINITIONS[rk as ResourceType]?.tradeable === false ||
-          (amt ?? 0) <= 0.05
+          RESOURCE_DEFINITIONS[rk as ResourceType]?.tradeable === false
         ) {
           continue;
         }
         const r = rk as ResourceType;
+        if (getPlayerUnifiedResourceStock(currentPlayer, r) <= 0.05) continue;
         if (producedPerTickByRes[r] === undefined) producedPerTickByRes[r] = 0;
+      }
+      for (const locMap of Object.values(currentPlayer.stockLocations ?? {})) {
+        for (const rk of Object.keys(locMap ?? {})) {
+          if (
+            rk === 'electricity' ||
+            rk === 'water' ||
+            RESOURCE_DEFINITIONS[rk as ResourceType]?.tradeable === false
+          ) {
+            continue;
+          }
+          const r = rk as ResourceType;
+          if (getPlayerUnifiedResourceStock(currentPlayer, r) <= 0.05) continue;
+          if (producedPerTickByRes[r] === undefined) producedPerTickByRes[r] = 0;
+        }
       }
     }
     const warehouseResourceList = Object.keys(producedPerTickByRes) as ResourceType[];
@@ -756,7 +775,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                     const cashOk = currentPlayer.cash >= spec.cashCost;
                     const resEntries = Object.entries(spec.resources) as Array<[ResourceType, number]>;
                     const stockOk = resEntries.every(
-                      ([rk, need]) => (currentPlayer.warehouseStockpile[rk] ?? 0) >= need
+                      ([rk, need]) => getPlayerUnifiedResourceStock(currentPlayer, rk) >= need
                     );
                     const disabled = !siloPowered || cd > 0 || !cashOk || !stockOk;
                     const isEmp = kind === 'tactical_emp';
@@ -783,7 +802,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                         </div>
                         <div className="flex flex-wrap gap-1">
                           {resEntries.map(([rk, need]) => {
-                            const have = currentPlayer.warehouseStockpile[rk] ?? 0;
+                            const have = getPlayerUnifiedResourceStock(currentPlayer, rk);
                             const ok = have >= need;
                             const rName = localizeResourceName(rk, RESOURCE_DEFINITIONS[rk].name, lang);
                             return (
@@ -991,27 +1010,26 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
           <div className="p-3 rounded-lg bg-[#0b0f17] border border-amber-500/35 space-y-3 text-xs animate-fadeIn">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-amber-300">{t('bldg.whSplitTitle')}</span>
-              <span className="font-mono font-bold text-slate-100">
-                {warehouseSummary.totalUsed.toFixed(1)} / {warehouseSummary.totalCapacity} t
+              <span className="font-mono font-bold text-slate-100 whitespace-nowrap">
+                {lang === 'en' ? 'Cap / good:' : 'Limit / surowiec:'}{' '}
+                <span className="text-sky-300">{warehouseSummary.totalCapacity} t</span>
               </span>
             </div>
 
-            <div className="space-y-1">
-              <div className="h-2 w-full rounded-full bg-[#151c28] border border-[#243044] overflow-hidden">
-                <div
-                  className="h-full bg-amber-400 transition-all duration-300"
-                  style={{
-                    width: `${Math.min(100, (warehouseSummary.totalUsed / Math.max(1, warehouseSummary.totalCapacity)) * 100)}%`,
-                  }}
-                />
-              </div>
+            <div className="text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {lang === 'en' ? 'Total stored across goods:' : 'Łącznie w magazynach:'}{' '}
+                <strong className="font-mono text-slate-200">
+                  {warehouseSummary.totalStockpileUsed.toFixed(1)}
+                </strong>
+              </span>
               {thisWhSummary && warehouseSummary.warehouses.length > 1 && (
-                <div className="text-[10px] text-slate-400 flex justify-between">
-                  <span>{t('bldg.thisWarehouse', { x: plot.gridX, y: plot.gridY })}</span>
-                  <span className="font-mono text-slate-300">
-                    {thisWhSummary.used.toFixed(1)} / {thisWhSummary.capacity} t
-                  </span>
-                </div>
+                <span>
+                  {t('bldg.thisWarehouse', { x: plot.gridX, y: plot.gridY })}:{' '}
+                  <strong className="font-mono text-slate-300">
+                    +{thisWhSummary.capacity} t/{lang === 'en' ? 'res' : 'sur.'}
+                  </strong>
+                </span>
               )}
             </div>
 
@@ -1100,7 +1118,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                     const rd = RESOURCE_DEFINITIONS[rk];
                     const customVal = currentPlayer.stockpileAllocation?.byResource?.[rk];
                     const effPct = getResourceStorageSplitPercent(currentPlayer, rk);
-                    const stockAmt = currentPlayer.warehouseStockpile[rk] ?? 0;
+                    const stockAmt = getPlayerUnifiedResourceStock(currentPlayer, rk);
                     const rate = producedPerTickByRes[rk] ?? 0;
                     return (
                       <div key={rk} className="p-2.5 rounded-lg bg-[#131b2b] border border-[#243044] space-y-1.5">
@@ -1218,8 +1236,11 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                 building.type !== 'waterPlant' &&
                 building.type !== 'waterTreatmentPlant' &&
                 building.type !== 'desalinationPlant';
-              const whUsed = getPlayerTotalStockUsed(currentPlayer);
-              const whCap = getPlayerTotalStockCapacity(gameState, currentPlayer);
+              const primaryOutRes = outputEntries.find(
+                ([rk]) => rk !== 'electricity' && rk !== 'water' && RESOURCE_DEFINITIONS[rk as ResourceType]?.tradeable !== false
+              )?.[0] as ResourceType | undefined;
+              const whUsed = primaryOutRes ? getPlayerResourceStockUsed(currentPlayer, primaryOutRes) : 0;
+              const whCap = getPlayerResourceStockCap(gameState, currentPlayer);
               return (
                 <div className="p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044] space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
@@ -1266,20 +1287,22 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                       );
                     })}
                   </div>
-                  {isStockpileCapable && (
+                  {isStockpileCapable && primaryOutRes && (
                     <div className="text-[11px] text-slate-400 flex items-center justify-between border-t border-[#1e293b] pt-1.5">
                       <span>
-                        {lang === 'en' ? 'Company Warehouse:' : 'Magazyn firmy:'}{' '}
+                        {lang === 'en'
+                          ? `Warehouse (${localizeResourceName(primaryOutRes, RESOURCE_DEFINITIONS[primaryOutRes].name, lang)}):`
+                          : `Magazyn (${RESOURCE_DEFINITIONS[primaryOutRes].name}):`}{' '}
                         <strong className="font-mono text-sky-300">
-                          {whUsed.toFixed(0)} / {whCap.toFixed(0)}
+                          {whUsed.toFixed(0)} / {whCap.toFixed(0)} {localizeResourceUnit(RESOURCE_DEFINITIONS[primaryOutRes].unit, lang)}
                         </strong>
                       </span>
                       {building.stockpileOutput && (
                         <span className="text-amber-300 font-semibold">
                           {building.status.storageFull
                             ? lang === 'en'
-                              ? '⛔ Warehouse full'
-                              : '⛔ Magazyn pełny'
+                              ? '⛔ Limit reached'
+                              : '⛔ Limit surowca pełny'
                             : lang === 'en'
                               ? '📦 0% market sales'
                               : '📦 0% sprzedaży rynkowej'}

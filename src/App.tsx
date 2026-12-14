@@ -785,6 +785,20 @@ const PlayingScreen: React.FC = () => {
             focusRequest={focusRequest}
             rightPanelOpen={rightPanelOpen}
             performanceMode={performanceMode}
+            actionToast={activeModal === 'none' ? toast : null}
+            missileAlert={
+              gameState.settings.scenarioId === 'missile_warfare'
+                ? gameState.activeMissileAlert
+                : null
+            }
+            onFocusMissileAlert={() => {
+              const a = gameState.activeMissileAlert;
+              if (!a) return;
+              const targetPlot = gameState.plots.find(
+                (p) => p.gridX === a.targetX && p.gridY === a.targetY
+              );
+              if (targetPlot) actions.focusPlot(targetPlot.id);
+            }}
             onCancelSpecialMode={handleCancelSpecialMode}
             onTargetPlot={handleCanvasTargetPlot}
             onChangeHeatmapMode={actions.setHeatmapMode}
@@ -796,66 +810,6 @@ const PlayingScreen: React.FC = () => {
             onToggleCloneUpgrades={handleToggleCloneUpgrades}
             onSelectPlot={handleCanvasSelectPlot}
           />
-
-          {/* Pilny alert rakietowy HUD (tylko Wojna Rakietowa PvP) */}
-          {gameState.settings.scenarioId === 'missile_warfare' && gameState.activeMissileAlert && (
-            <button
-              type="button"
-              onClick={() => {
-                const a = gameState.activeMissileAlert;
-                if (!a) return;
-                const targetPlot = gameState.plots.find(
-                  (p) => p.gridX === a.targetX && p.gridY === a.targetY
-                );
-                if (targetPlot) actions.focusPlot(targetPlot.id);
-              }}
-              className={`absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl border shadow-2xl backdrop-blur-md text-xs font-semibold flex items-center gap-2 cursor-pointer transition-transform hover:scale-[1.02] max-w-[calc(100%-24px)] ${
-                gameState.activeMissileAlert.intercepted
-                  ? 'bg-cyan-950/92 border-cyan-400/70 text-cyan-100'
-                  : 'bg-rose-950/92 border-rose-500/80 text-rose-100 animate-pulse'
-              }`}
-            >
-              <span>
-                {gameState.activeMissileAlert.intercepted
-                  ? '🛡️'
-                  : gameState.activeMissileAlert.kind === 'strategic_ballistic'
-                    ? '☢️'
-                    : '⚡'}
-              </span>
-              <span className="truncate">
-                {gameState.activeMissileAlert.intercepted
-                  ? t('app.missileAlertIntercepted', {
-                      company: gameState.activeMissileAlert.launcherCompany,
-                      x: gameState.activeMissileAlert.targetX,
-                      y: gameState.activeMissileAlert.targetY,
-                    })
-                  : gameState.activeMissileAlert.kind === 'strategic_ballistic'
-                    ? t('app.missileAlertStrategic', {
-                        company: gameState.activeMissileAlert.launcherCompany,
-                        x: gameState.activeMissileAlert.targetX,
-                        y: gameState.activeMissileAlert.targetY,
-                      })
-                    : t('app.missileAlertTactical', {
-                        company: gameState.activeMissileAlert.launcherCompany,
-                        x: gameState.activeMissileAlert.targetX,
-                        y: gameState.activeMissileAlert.targetY,
-                      })}
-              </span>
-            </button>
-          )}
-
-          {/* Powiadomienia akcji (Toast) */}
-          {toast && (
-            <div
-              className={`absolute top-14 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-lg border shadow-xl text-xs font-medium backdrop-blur-md animate-fadeIn ${
-                toast.ok
-                  ? 'bg-emerald-950/90 border-emerald-400/50 text-emerald-200'
-                  : 'bg-rose-950/90 border-rose-400/50 text-rose-200'
-              }`}
-            >
-              {toast.text}
-            </div>
-          )}
 
           {/* Dolny pasek narzędziowy (Dock) */}
           <nav
@@ -925,8 +879,31 @@ const PlayingScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* Kolejka powiadomień silnika (state.notifications -> auto-znikanie 4.8s) */}
-      <NotificationToasts notifications={gameState.notifications} />
+      {/* Powiadomienia akcji ponad aktywnymi oknami modalnymi (z-[120] > z-50) */}
+      {toast && activeModal !== 'none' && (
+        <div
+          id="modal-action-toast"
+          className={`fixed top-4 left-1/2 -translate-x-1/2 z-[120] max-w-[calc(100vw-24px)] px-4 py-2 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur-md pointer-events-none text-center animate-fadeIn ${
+            toast.ok
+              ? 'bg-emerald-950/95 border-emerald-400/60 text-emerald-100'
+              : 'bg-rose-950/95 border-rose-400/60 text-rose-100'
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
+
+      {/* Kolejka powiadomień silnika (state.notifications -> auto-znikanie 4.8s, z odseparowaniem od paska zoomu, czatu MP i paska zaznaczania) */}
+      <NotificationToasts
+        notifications={gameState.notifications}
+        bottomOffsetClass={
+          chatOpen
+            ? 'bottom-[348px]'
+            : areaSelectedPlotIds.length > 0
+              ? 'bottom-[136px]'
+              : 'bottom-[76px]'
+        }
+      />
 
       {/* Wysuwana dolna szuflada na Telefonach */}
       {isMobile && sidePanelContent && (

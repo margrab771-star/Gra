@@ -126,6 +126,8 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 md:p-4 overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -247,7 +249,7 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                 return (
                   <div
                     key={tier.level}
-                    className={`p-3 rounded-xl border flex flex-col justify-between gap-2 ${
+                    className={`p-3 rounded-xl border flex flex-col justify-between h-full gap-2 ${
                       isSeasonFinale
                         ? `sm:col-span-2 lg:col-span-3 border-2 ${
                             claimed
@@ -307,19 +309,19 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                     )}
 
                     {claimed ? (
-                      <div className="py-1 text-center rounded bg-emerald-950/35 text-[11px] text-emerald-300">
+                      <div className="mt-auto py-1.5 border border-transparent text-center rounded-lg bg-emerald-950/35 text-xs leading-4 text-emerald-300 whitespace-nowrap">
                         {lang === 'en' ? 'Unlocked on account' : 'Odblokowano na koncie'}
                       </div>
                     ) : unlocked ? (
                       <button
                         type="button"
                         onClick={() => handleClaim(tier.level)}
-                        className="w-full py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs"
+                        className="mt-auto w-full py-1.5 border border-transparent rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs leading-4 whitespace-nowrap"
                       >
                         {t('bp.claimReward')}
                       </button>
                     ) : (
-                      <div className="py-1 text-center rounded bg-[#151c28] text-[10px] text-slate-500 font-mono">
+                      <div className="mt-auto py-1.5 border border-transparent text-center rounded-lg bg-[#151c28] text-xs leading-4 text-slate-500 font-mono whitespace-nowrap">
                         🔒 {t('bp.requiresLvl', { lvl: tier.level })}
                       </div>
                     )}
@@ -339,35 +341,39 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                     return (
                       <div
                         key={q.id}
-                        className={`p-3 rounded-xl border space-y-2 ${
+                        className={`p-3 rounded-xl border flex flex-col justify-between h-full gap-2 ${
                           q.completed
                             ? 'bg-emerald-950/25 border-emerald-500/45'
                             : 'bg-[#0b0f17] border-[#243044]'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-bold text-white">{q.title}</span>
-                          {q.completed && (
-                            <span className="text-[10px] text-emerald-300 font-bold">
-                              {lang === 'en' ? '✓ DONE' : '✓ UKOŃCZONE'}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-bold text-white">{q.title}</span>
+                            {q.completed && (
+                              <span className="text-[10px] text-emerald-300 font-bold shrink-0">
+                                {lang === 'en' ? '✓ DONE' : '✓ UKOŃCZONE'}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-400">{q.description}</p>
+                        </div>
+                        <div className="mt-auto space-y-1.5">
+                          <div className="space-y-1">
+                            <div className="flex justify-between font-mono text-[10px] text-slate-300">
+                              <span>{t('bp.progress', { cur: q.progress, target: q.target })}</span>
+                              <span>{pct}%</span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-[#151c28] overflow-hidden">
+                              <div className="h-full bg-amber-400" style={{ width: `${pct}%` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 pt-1 text-[11px] font-mono">
+                            <span className="text-sky-300">+{q.bpXpReward} BP XP</span>
+                            <span className="text-amber-300 flex items-center gap-1">
+                              <MCoinIcon size={12} />+{q.mCoinReward} M
                             </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-400">{q.description}</p>
-                        <div className="space-y-1">
-                          <div className="flex justify-between font-mono text-[10px] text-slate-300">
-                            <span>{t('bp.progress', { cur: q.progress, target: q.target })}</span>
-                            <span>{pct}%</span>
                           </div>
-                          <div className="h-1.5 rounded-full bg-[#151c28] overflow-hidden">
-                            <div className="h-full bg-amber-400" style={{ width: `${pct}%` }} />
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 pt-1 text-[11px] font-mono">
-                          <span className="text-sky-300">+{q.bpXpReward} BP XP</span>
-                          <span className="text-amber-300 flex items-center gap-1">
-                            <MCoinIcon size={12} />+{q.mCoinReward} M
-                          </span>
                         </div>
                       </div>
                     );
@@ -385,35 +391,39 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                     return (
                       <div
                         key={q.id}
-                        className={`p-3.5 rounded-xl border space-y-2 ${
+                        className={`p-3.5 rounded-xl border flex flex-col justify-between h-full gap-2 ${
                           q.completed
                             ? 'bg-emerald-950/25 border-emerald-500/45'
                             : 'bg-[#0b0f17] border-[#243044]'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-bold text-white text-sm">{q.title}</span>
-                          {q.completed && (
-                            <span className="text-[10px] text-emerald-300 font-bold">
-                              {lang === 'en' ? '✓ DONE' : '✓ UKOŃCZONE'}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-bold text-white text-sm">{q.title}</span>
+                            {q.completed && (
+                              <span className="text-[10px] text-emerald-300 font-bold shrink-0">
+                                {lang === 'en' ? '✓ DONE' : '✓ UKOŃCZONE'}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-300">{q.description}</p>
+                        </div>
+                        <div className="mt-auto space-y-1.5">
+                          <div className="space-y-1">
+                            <div className="flex justify-between font-mono text-[10px] text-slate-300">
+                              <span>{t('bp.progress', { cur: q.progress, target: q.target })}</span>
+                              <span>{pct}%</span>
+                            </div>
+                            <div className="h-2 rounded-full bg-[#151c28] overflow-hidden">
+                              <div className="h-full bg-sky-400" style={{ width: `${pct}%` }} />
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3 pt-1 text-[11px] font-mono">
+                            <span className="text-sky-300 font-semibold">+{q.bpXpReward} BP XP</span>
+                            <span className="text-amber-300 font-semibold flex items-center gap-1">
+                              <MCoinIcon size={13} />+{q.mCoinReward} M
                             </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-300">{q.description}</p>
-                        <div className="space-y-1">
-                          <div className="flex justify-between font-mono text-[10px] text-slate-300">
-                            <span>{t('bp.progress', { cur: q.progress, target: q.target })}</span>
-                            <span>{pct}%</span>
                           </div>
-                          <div className="h-2 rounded-full bg-[#151c28] overflow-hidden">
-                            <div className="h-full bg-sky-400" style={{ width: `${pct}%` }} />
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-3 pt-1 text-[11px] font-mono">
-                          <span className="text-sky-300 font-semibold">+{q.bpXpReward} BP XP</span>
-                          <span className="text-amber-300 font-semibold flex items-center gap-1">
-                            <MCoinIcon size={13} />+{q.mCoinReward} M
-                          </span>
                         </div>
                       </div>
                     );

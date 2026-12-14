@@ -5,10 +5,11 @@ import { localizeNotification } from '../../i18n/dataTranslations';
 
 interface NotificationToastsProps {
   notifications: GameNotification[];
+  bottomOffsetClass?: string;
 }
 
 export const NotificationToasts: React.FC<NotificationToastsProps> = React.memo(
-  ({ notifications }) => {
+  ({ notifications, bottomOffsetClass = 'bottom-[76px]' }) => {
     const { lang } = useI18n();
     const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set());
     const [seenAtById, setSeenAtById] = useState<Record<string, number>>({});
@@ -59,8 +60,9 @@ export const NotificationToasts: React.FC<NotificationToastsProps> = React.memo(
 
     return (
       <div
+        id="notification-toasts"
         aria-live="polite"
-        className="fixed bottom-4 right-3 sm:right-4 z-[45] flex flex-col gap-2 w-[310px] max-w-[calc(100vw-24px)] pointer-events-none"
+        className={`fixed left-2.5 md:left-4 z-[45] flex flex-col-reverse gap-2 w-[310px] max-w-[calc(100vw-24px)] pointer-events-none ${bottomOffsetClass}`}
       >
         {visible.map((rawItem) => {
           const item = localizeNotification(rawItem, lang);

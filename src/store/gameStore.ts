@@ -1193,8 +1193,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       isMultiplayer: false,
       isHost: true,
       selectedPlotId: null,
+      showBuildSelector: false,
       activeModal: 'none',
+      showTutorial: false,
       showVictoryModal: false,
+      recordedMatchEnded: false,
+      lastMatchRewardSummary: null,
+      mapToolMode: 'normal',
+      areaSelectedPlotIds: [],
+      cloneBlueprintSource: null,
       focusRequest: anchor ? { plotId: anchor, nonce: Date.now() } : null,
     });
     navigateHash('#/play');
@@ -1327,8 +1334,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       isMultiplayer: false,
       isHost: true,
       selectedPlotId: null,
+      showBuildSelector: false,
       activeModal: 'none',
+      showTutorial: false,
       showVictoryModal: false,
+      recordedMatchEnded: false,
+      lastMatchRewardSummary: null,
+      mapToolMode: 'normal',
+      areaSelectedPlotIds: [],
+      cloneBlueprintSource: null,
       focusRequest: anchor ? { plotId: anchor, nonce: Date.now() } : null,
     });
     navigateHash('#/play');

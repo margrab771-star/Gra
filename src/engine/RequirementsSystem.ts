@@ -10,7 +10,11 @@ import {
   localizeTechNode,
 } from '../i18n/dataTranslations';
 import { getResourcePrice } from './EconomyEngine';
-import { hasRoadAccess } from './TransportSystem';
+import {
+  consumePlayerWarehouseStockAny,
+  getPlayerUnifiedResourceStock,
+  hasRoadAccess,
+} from './TransportSystem';
 import type {
   Building,
   GameState,
@@ -26,7 +30,7 @@ export function getPlayerAvailableResource(
   resource: ResourceType,
   building?: Building
 ): number {
-  const globalStock = player.warehouseStockpile[resource] ?? 0;
+  const globalStock = getPlayerUnifiedResourceStock(player, resource);
   const localStock = building?.storage[resource] ?? 0;
   return globalStock + localStock;
 }
@@ -358,8 +362,7 @@ export function consumeRequiredResources(
     }
 
     if (remaining > 0) {
-      const global = player.warehouseStockpile[res] ?? 0;
-      player.warehouseStockpile[res] = Math.max(0, global - remaining);
+      consumePlayerWarehouseStockAny(player, res, remaining);
     }
   }
 }

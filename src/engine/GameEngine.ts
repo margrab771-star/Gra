@@ -39,6 +39,7 @@ import {
   createScenarioPrebuiltBuilding,
   demolishBuildingOnPlot,
   ensureBuildingInputBuffers,
+  getPlayerResourceStockCap,
   getPowerPlantFuelSpec,
   isBuildingAllowedInScenario,
   processBuildingTick,
@@ -144,13 +145,16 @@ import {
 } from './StockMarketSystem';
 import { recalculateSynergiesAndPassengerDemand } from './SynergySystem';
 import {
+  addPlayerWarehouseStock,
   addPlotWarehouseStock,
   computeEmergencyResponseEtaGrid,
   computeNetworkClusters,
   consumePlayerWarehouseStockAny,
-  hasExternalMarketAccess,
+  getPlayerUnifiedResourceStock,
   processTollsAndLogisticsTick,
+  reconcilePlayerWarehouseStock,
   refreshBuildingsRoadStatus,
+  resolvePlayerDeliveryPlot,
   syncVehiclesForWorld,
 } from './TransportSystem';
 import type {
@@ -1589,7 +1593,7 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
             : `Towar objęty kwarantanną celną po zakupie na czarnym rynku (pozostało ${lockTicks} tur).`,
         };
       }
-      const stock = player.warehouseStockpile[action.resource] ?? 0;
+      const stock = getPlayerUnifiedResourceStock(player, action.resource);
       const qty = Math.min(stock, action.amount);
       if (qty <= 0) return { ok: false, message: en ? 'No stock in warehouse.' : 'Brak towaru w magazynie.' };
       const revenue = Math.round(qty * getResourcePrice(state, action.resource));
@@ -1626,6 +1630,19 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       if (!Number.isFinite(action.amount) || action.amount <= 0) {
         return { ok: false, message: en ? 'Invalid quantity.' : 'Nieprawidłowa ilość.' };
       }
+      const resCap = getPlayerResourceStockCap(state, player);
+      const resUsed = getPlayerUnifiedResourceStock(player, action.resource);
+      const resFree = Math.max(0, Number((resCap - resUsed).toFixed(2)));
+      const unitLabel = localizeResourceUnit(rdef.unit, lang);
+      const rName = localizeResourceName(action.resource, rdef.name, lang);
+      if (resFree < action.amount - 0.001) {
+        return {
+          ok: false,
+          message: en
+            ? `Warehouse capacity limit for ${rName}: ${resUsed.toFixed(0)} / ${resCap} ${unitLabel} (free: ${resFree.toFixed(1)}). Build another Warehouse or buy a smaller batch.`
+            : `Limit magazynu dla ${rdef.genitiveName}: ${resUsed.toFixed(0)} / ${resCap} ${unitLabel} (wolne: ${resFree.toFixed(1)}). Zbuduj kolejny Magazyn lub kup mniejszą partię.`,
+        };
+      }
       const unitPrice = getResourcePrice(state, action.resource);
       const totalCost = Math.round(action.amount * unitPrice);
       if (player.cash < totalCost) {
@@ -1636,26 +1653,8 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
             : `Brak środków na zakup na giełdzie (${formatMoney(totalCost)}).`,
         };
       }
-      const deliveryPlot =
-        state.plots.find(
-          (p) =>
-            p.ownerId === player.id &&
-            p.building &&
-            (p.building.type === 'warehouse' || p.building.type === 'corporateHQ') &&
-            hasExternalMarketAccess(state, p, player.id)
-        ) ??
-        state.plots.find((p) => p.ownerId === player.id && p.building && hasExternalMarketAccess(state, p, player.id)) ??
-        state.plots.find((p) => p.ownerId === player.id && (p.building?.type === 'corporateHQ' || p.building?.type === 'warehouse')) ??
-        state.plots.find((p) => p.ownerId === player.id);
       player.cash -= totalCost;
-      if (deliveryPlot) {
-        addPlotWarehouseStock(player, deliveryPlot.id, action.resource, action.amount);
-      } else {
-        player.warehouseStockpile[action.resource] =
-          (player.warehouseStockpile[action.resource] ?? 0) + action.amount;
-      }
-      const unitLabel = localizeResourceUnit(rdef.unit, lang);
-      const rName = localizeResourceName(action.resource, rdef.name, lang);
+      addPlayerWarehouseStock(state, player, action.resource, action.amount);
       return {
         ok: true,
         message: en
@@ -2787,6 +2786,9 @@ export function migrateGameStateInPlace(state: GameState): void {
   state.fuelDeliveries = state.fuelDeliveries ?? [];
   state.b2bRoutes = state.b2bRoutes ?? [];
   state.cashTransfers = state.cashTransfers ?? [];
+  const validPlotIds = new Set<string>();
+  for (const pl of state.plots) validPlotIds.add(pl.id);
+
   for (const p of state.players) {
     p.ownedPlotCount = getPlayerOwnedPlotCount(state, p.id);
     // Uzupełnij nowe węzły technologiczne w starych zapisach
@@ -2805,22 +2807,8 @@ export function migrateGameStateInPlace(state: GameState): void {
       );
       p.stockpileAllocation = { globalPercent: hasWh && !p.isAI ? 30 : 0, byResource: {} };
     }
-    if (!p.stockLocations) {
-      p.stockLocations = {};
-      const anchor =
-        state.plots.find((pl) => pl.ownerId === p.id && pl.building?.type === 'corporateHQ') ??
-        state.plots.find((pl) => pl.ownerId === p.id && pl.building) ??
-        state.plots.find((pl) => pl.ownerId === p.id);
-      if (anchor) {
-        const seeded: Partial<Record<ResourceType, number>> = {};
-        for (const [k, v] of Object.entries(p.warehouseStockpile ?? {})) {
-          if ((v ?? 0) > 0) seeded[k as ResourceType] = v;
-        }
-        if (Object.keys(seeded).length > 0) {
-          p.stockLocations[anchor.id] = seeded;
-        }
-      }
-    }
+    const anchor = resolvePlayerDeliveryPlot(state, p);
+    reconcilePlayerWarehouseStock(p, validPlotIds, anchor?.id);
   }
   state.news = (state.news ?? []).filter((n) => !String(n.id).startsWith('sse_'));
   assignSecretGoalsForPlayers(state);
