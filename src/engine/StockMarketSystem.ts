@@ -1,3 +1,4 @@
+import { isClosedEconomyMode } from '../config/gameConfig';
 import { getArchetypeDefinition } from '../data/archetypes';
 import { getCurrentLanguage } from '../i18n';
 import { formatCompactMoney, formatGameDate, formatMoney } from '../utils/formatters';
@@ -360,7 +361,8 @@ export function executeGreyMarketActionForPlayer(
         : 'Wznów symulację (wyłącz pauzę), aby wykonywać operacje w szarej strefie.',
     };
   }
-  const isMpClosedEconomy = state.settings.mode === 'mp_fast' || state.settings.mode === 'mp_long';
+  const isMpClosedEconomy = isClosedEconomyMode(state.settings.mode);
+  const fortressRiskMult = player.entrepreneurSkills?.['ent_neg_fortress'] === 'done' ? 0.65 : 1;
   player.inspectionRisk = player.inspectionRisk ?? 0;
   player.actionCooldowns = player.actionCooldowns ?? {};
 
@@ -398,14 +400,15 @@ export function executeGreyMarketActionForPlayer(
       }
       player.cash -= cost;
       player.warehouseStockpile.weapons = (player.warehouseStockpile.weapons ?? 0) + qty;
-      player.inspectionRisk = Math.min(100, player.inspectionRisk + 18);
+      const riskGain = Math.round(18 * fortressRiskMult);
+      player.inspectionRisk = Math.min(100, player.inspectionRisk + riskGain);
       player.actionCooldowns[cdKey] = 18;
       player.actionCooldowns['sell_lock_weapons'] = 12;
       return {
         ok: true,
         message: en
-          ? `Black-market shipment: +${qty} pcs Weapons for ${formatMoney(cost)} (-15% vs exchange, 12-tick spot sale lock). Audit risk +18%!`
-          : `Dostawa z szarej strefy: +${qty} szt. Broni za ${formatMoney(cost)} (-15% od giełdy, zakaz odsprzedaży spot przez 12 tur). Ryzyko kontroli +18%!`,
+          ? `Black-market shipment: +${qty} pcs Weapons for ${formatMoney(cost)} (-15% vs exchange, 12-tick spot sale lock). Audit risk +${riskGain}%!`
+          : `Dostawa z szarej strefy: +${qty} szt. Broni za ${formatMoney(cost)} (-15% od giełdy, zakaz odsprzedaży spot przez 12 tur). Ryzyko kontroli +${riskGain}%!`,
       };
     }
 
@@ -430,27 +433,29 @@ export function executeGreyMarketActionForPlayer(
       player.cash -= cost;
       player.warehouseStockpile.fuel = (player.warehouseStockpile.fuel ?? 0) + 50;
       player.warehouseStockpile.chemicals = (player.warehouseStockpile.chemicals ?? 0) + 25;
-      player.inspectionRisk = Math.min(100, player.inspectionRisk + 15);
+      const fuelRiskGain = Math.round(15 * fortressRiskMult);
+      player.inspectionRisk = Math.min(100, player.inspectionRisk + fuelRiskGain);
       player.actionCooldowns[cdKey] = 18;
       player.actionCooldowns['sell_lock_fuel'] = 10;
       player.actionCooldowns['sell_lock_chemicals'] = 10;
       return {
         ok: true,
         message: en
-          ? 'Black market: +50 fuel and +25 chemicals off the books (10-tick spot sale lock)! Audit risk +15%.'
-          : 'Czarny rynek: +50 paliwa i +25 chemikaliów poza oficjalnym obrotem (zakaz odsprzedaży spot 10 tur)! Ryzyko kontroli +15%.',
+          ? `Black market: +50 fuel and +25 chemicals off the books (10-tick spot sale lock)! Audit risk +${fuelRiskGain}%.`
+          : `Czarny rynek: +50 paliwa i +25 chemikaliów poza oficjalnym obrotem (zakaz odsprzedaży spot 10 tur)! Ryzyko kontroli +${fuelRiskGain}%.`,
       };
     }
 
     case 'tax_shelter': {
       player.activeTaxReliefTicks = Math.max(player.activeTaxReliefTicks, 18);
-      player.inspectionRisk = Math.min(100, player.inspectionRisk + 20);
+      const shelterRiskGain = Math.round(20 * fortressRiskMult);
+      player.inspectionRisk = Math.min(100, player.inspectionRisk + shelterRiskGain);
       player.actionCooldowns[cdKey] = 24;
       return {
         ok: true,
         message: en
-          ? 'Offshore tax haven active: -40% Corporate Tax for 18 ticks (Audit risk +20%).'
-          : 'Raj podatkowy uruchomiony: -40% podatku CIT przez 18 cykli (Ryzyko kontroli +20%).',
+          ? `Offshore tax haven active: -40% Corporate Tax for 18 ticks (Audit risk +${shelterRiskGain}%).`
+          : `Raj podatkowy uruchomiony: -40% podatku CIT przez 18 cykli (Ryzyko kontroli +${shelterRiskGain}%).`,
       };
     }
 

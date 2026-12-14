@@ -1,4 +1,5 @@
 import type { GameMode, LeaderboardEntry, ScenarioId } from '../engine/types';
+import { submitRanked1hScoreCloud } from './authManager';
 import { getSupabaseRealtimeClient } from './supabaseTransport';
 
 export const LEADERBOARD_KEY = 'market_dominion_global_leaderboard_v3';
@@ -35,7 +36,7 @@ export async function fetchGlobalLeaderboard(): Promise<LeaderboardEntry[]> {
 
   try {
     const res = await fetch(
-      `${cfg.url}/rest/v1/leaderboard?select=id,player_name,company_name,net_worth,strategy,score,mode,scenario_id,date_label,created_at&order=net_worth.desc&limit=50`,
+      `${cfg.url}/rest/v1/leaderboard?select=id,player_name,company_name,net_worth,strategy,score,mode,scenario_id,date_label,week_key,created_at&order=net_worth.desc&limit=100`,
       {
         headers: {
           apikey: cfg.anonKey,
@@ -54,6 +55,7 @@ export async function fetchGlobalLeaderboard(): Promise<LeaderboardEntry[]> {
       mode: GameMode;
       scenario_id?: ScenarioId;
       date_label?: string;
+      week_key?: string;
       created_at?: string;
     }>;
 
@@ -67,6 +69,7 @@ export async function fetchGlobalLeaderboard(): Promise<LeaderboardEntry[]> {
       score: Number(r.score),
       mode: r.mode || 'challenge1h',
       date: r.date_label || (r.created_at ?? new Date().toISOString()).slice(0, 10),
+      weekKey: r.week_key || undefined,
       source: 'supabase',
     }));
 
@@ -83,6 +86,8 @@ export async function submitLeaderboardResult(entry: {
   strategy: string;
   mode: GameMode;
   scenarioId?: ScenarioId;
+  weekKey?: string;
+  rankedRunId?: string | null;
 }): Promise<LeaderboardEntry[]> {
   const score = Math.max(0, Math.round(entry.netWorth / 1000));
   const dateLabel = new Date().toISOString().slice(0, 10);
@@ -96,12 +101,13 @@ export async function submitLeaderboardResult(entry: {
     score,
     mode: entry.mode,
     date: dateLabel,
+    weekKey: entry.weekKey,
     isCurrentPlayer: true,
     source: 'local',
   };
 
   const current = loadLocalLeaderboard();
-  const updated = rankEntries([record, ...current]).slice(0, 50);
+  const updated = rankEntries([record, ...current]).slice(0, 80);
   if (typeof localStorage !== 'undefined') {
     try {
       localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(updated));
@@ -111,6 +117,20 @@ export async function submitLeaderboardResult(entry: {
   }
 
   // Authenticated cloud submission via anti-cheat SECURITY DEFINER RPC
+  if (entry.mode === 'ranked_1h_autarky') {
+    if (entry.rankedRunId) {
+      await submitRanked1hScoreCloud({
+        runId: entry.rankedRunId,
+        companyName: entry.companyName,
+        netWorth: entry.netWorth,
+        score,
+        strategy: entry.strategy,
+        dateLabel,
+      });
+    }
+    return updated;
+  }
+
   const client = getSupabaseRealtimeClient();
   if (client) {
     try {

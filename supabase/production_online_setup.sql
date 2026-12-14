@@ -151,7 +151,7 @@ DROP POLICY IF EXISTS "profiles_no_direct_delete" ON public.profiles;
 REVOKE INSERT, UPDATE, DELETE ON public.profiles FROM anon, authenticated;
 GRANT SELECT ON public.profiles TO authenticated;
 
--- Helper: Compute level from XP matching frontend curve
+-- Helper: Compute level from XP matching v1.5 rebalanced frontend curve (~107k XP to Lvl 100)
 CREATE OR REPLACE FUNCTION public.compute_account_level(p_xp INTEGER)
 RETURNS INTEGER
 LANGUAGE plpgsql
@@ -163,7 +163,7 @@ DECLARE
   v_req INTEGER;
 BEGIN
   WHILE v_lvl < 100 LOOP
-    v_req := ROUND(180 + (v_lvl - 1) * 55 + POWER(v_lvl - 1, 1.45) * 3.5)::INTEGER;
+    v_req := ROUND(120 + (v_lvl - 1) * 16 + POWER(v_lvl - 1, 1.2) * 1.6)::INTEGER;
     EXIT WHEN v_req <= 0 OR v_rem < v_req;
     v_rem := v_rem - v_req;
     v_lvl := v_lvl + 1;
@@ -335,10 +335,11 @@ CREATE TABLE IF NOT EXISTS public.shop_catalog_prices (
   is_pro_only BOOLEAN NOT NULL DEFAULT FALSE
 );
 
+-- v1.5 Open Beta: all game scenarios are FREE from minute 1 (Shop = cosmetics + Archetypes only)
+DELETE FROM public.shop_catalog_prices
+WHERE item_id IN ('shop_scen_fallen_giant', 'shop_scen_green_transition', 'shop_scen_cold_war');
+
 INSERT INTO public.shop_catalog_prices (item_id, price_m, unlocks, is_pro_only) VALUES
-  ('shop_scen_fallen_giant', 350, '["scen_fallen_giant"]'::jsonb, FALSE),
-  ('shop_scen_green_transition', 450, '["scen_green_transition"]'::jsonb, FALSE),
-  ('shop_scen_cold_war', 550, '["scen_cold_war"]'::jsonb, FALSE),
   ('shop_arch_investment_fund', 300, '["arch_investment_fund"]'::jsonb, FALSE),
   ('shop_arch_tech_incubator', 350, '["arch_tech_incubator"]'::jsonb, FALSE),
   ('shop_arch_logistics_cartel', 400, '["arch_logistics_cartel"]'::jsonb, FALSE),
@@ -783,6 +784,7 @@ BEGIN
 
   DELETE FROM public.leaderboard WHERE user_id = v_uid;
   DELETE FROM public.claimed_match_rewards WHERE user_id = v_uid;
+  DELETE FROM public.ranked_runs WHERE user_id = v_uid;
   UPDATE public.reports
   SET reporter_user_id = NULL,
       reporter_name = 'Deleted User',
@@ -844,11 +846,13 @@ CREATE TABLE IF NOT EXISTS public.leaderboard (
 ALTER TABLE public.leaderboard ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE public.leaderboard ADD COLUMN IF NOT EXISTS scenario_id TEXT NOT NULL DEFAULT 'sandbox';
 ALTER TABLE public.leaderboard ADD COLUMN IF NOT EXISTS date_label TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.leaderboard ADD COLUMN IF NOT EXISTS week_key TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.leaderboard ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 CREATE INDEX IF NOT EXISTS leaderboard_score_desc_idx ON public.leaderboard (score DESC);
 CREATE INDEX IF NOT EXISTS leaderboard_net_worth_desc_idx ON public.leaderboard (net_worth DESC);
 CREATE INDEX IF NOT EXISTS leaderboard_user_id_idx ON public.leaderboard (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS leaderboard_ranked_1h_idx ON public.leaderboard (mode, week_key, net_worth DESC);
 
 ALTER TABLE public.leaderboard ENABLE ROW LEVEL SECURITY;
 
@@ -911,6 +915,10 @@ BEGIN
     v_strat := 'Konglomerat';
   END IF;
 
+  IF COALESCE(p_mode, '') = 'ranked_1h_autarky' THEN
+    RAISE EXCEPTION 'USE_RANKED_1H_RPC';
+  END IF;
+
   -- Plausibility bounds against blatant client-side score tampering
   IF COALESCE(p_score, 0) < 0 OR COALESCE(p_score, 0) > 10000000 THEN
     RAISE EXCEPTION 'SCORE_OUT_OF_RANGE';
@@ -940,6 +948,162 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.submit_leaderboard_score(TEXT, NUMERIC, TEXT, INTEGER, TEXT, TEXT, TEXT) TO authenticated;
+
+-- ----------------------------------------------------------------------------
+-- 6B. Ranked 1h Hardcore League (Autarky 1x) — Server Wall-Clock Verified Runs
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.ranked_runs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  week_key TEXT NOT NULL,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  finished_at TIMESTAMPTZ,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'submitted', 'abandoned'))
+);
+
+CREATE INDEX IF NOT EXISTS ranked_runs_user_status_idx ON public.ranked_runs (user_id, status, started_at DESC);
+CREATE INDEX IF NOT EXISTS ranked_runs_week_idx ON public.ranked_runs (week_key, started_at DESC);
+
+ALTER TABLE public.ranked_runs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "ranked_runs_select_own" ON public.ranked_runs;
+CREATE POLICY "ranked_runs_select_own"
+  ON public.ranked_runs FOR SELECT
+  TO authenticated
+  USING (auth.uid() = user_id);
+
+REVOKE INSERT, UPDATE, DELETE ON public.ranked_runs FROM anon, authenticated;
+GRANT SELECT ON public.ranked_runs TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.start_ranked_1h_run(p_week_key TEXT)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_week TEXT := UPPER(BTRIM(COALESCE(p_week_key, '')));
+  v_run_id UUID;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'AUTH_REQUIRED';
+  END IF;
+  IF v_week !~ '^LIGA-[0-9]{4}-W[0-9]{2}$' THEN
+    RAISE EXCEPTION 'INVALID_WEEK_KEY';
+  END IF;
+
+  -- Anti-spam: max 1 ranked run start per 30 seconds
+  IF EXISTS (
+    SELECT 1 FROM public.ranked_runs
+    WHERE user_id = v_uid AND started_at > NOW() - INTERVAL '30 seconds'
+  ) THEN
+    RAISE EXCEPTION 'RANKED_START_COOLDOWN';
+  END IF;
+
+  -- Abandon previous unfinished runs for this player
+  UPDATE public.ranked_runs
+  SET status = 'abandoned', finished_at = NOW()
+  WHERE user_id = v_uid AND status = 'active';
+
+  INSERT INTO public.ranked_runs (user_id, week_key, started_at, status)
+  VALUES (v_uid, v_week, NOW(), 'active')
+  RETURNING id INTO v_run_id;
+
+  RETURN v_run_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.submit_ranked_1h_score(
+  p_run_id UUID,
+  p_company_name TEXT,
+  p_net_worth NUMERIC,
+  p_score INTEGER,
+  p_strategy TEXT,
+  p_date_label TEXT
+)
+RETURNS public.leaderboard
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_prof public.profiles;
+  v_run public.ranked_runs;
+  v_comp TEXT := BTRIM(COALESCE(p_company_name, ''));
+  v_strat TEXT := LEFT(BTRIM(COALESCE(p_strategy, 'Autarkia 1x')), 48);
+  v_row public.leaderboard;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'AUTH_REQUIRED';
+  END IF;
+  IF p_run_id IS NULL THEN
+    RAISE EXCEPTION 'INVALID_RUN_ID';
+  END IF;
+
+  SELECT * INTO v_prof FROM public.profiles WHERE id = v_uid;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PROFILE_NOT_FOUND';
+  END IF;
+
+  SELECT * INTO v_run FROM public.ranked_runs WHERE id = p_run_id FOR UPDATE;
+  IF NOT FOUND OR v_run.user_id <> v_uid THEN
+    RAISE EXCEPTION 'RANKED_RUN_NOT_FOUND';
+  END IF;
+  IF v_run.status <> 'active' THEN
+    RAISE EXCEPTION 'RANKED_RUN_ALREADY_USED';
+  END IF;
+
+  -- Server wall-clock anti-cheat: at least 58 real minutes must have elapsed since start_ranked_1h_run
+  IF NOW() < v_run.started_at + INTERVAL '58 minutes' THEN
+    RAISE EXCEPTION 'RANKED_RUN_TOO_EARLY';
+  END IF;
+
+  IF v_comp = '' THEN
+    v_comp := v_prof.company_name;
+  END IF;
+  IF NOT public.is_clean_player_text(v_comp) THEN
+    RAISE EXCEPTION 'PROFANITY_OR_RESERVED';
+  END IF;
+  IF v_strat <> '' AND NOT public.is_clean_player_text(v_strat) THEN
+    v_strat := 'Autarkia 1x';
+  END IF;
+
+  IF COALESCE(p_score, 0) < 0 OR COALESCE(p_score, 0) > 10000000 THEN
+    RAISE EXCEPTION 'SCORE_OUT_OF_RANGE';
+  END IF;
+  IF COALESCE(p_net_worth, 0) < -1000000000 OR COALESCE(p_net_worth, 0) > 250000000000 THEN
+    RAISE EXCEPTION 'NET_WORTH_OUT_OF_RANGE';
+  END IF;
+
+  UPDATE public.ranked_runs
+  SET status = 'submitted', finished_at = NOW()
+  WHERE id = p_run_id;
+
+  INSERT INTO public.leaderboard (
+    user_id, player_name, company_name, net_worth, strategy, score, mode, scenario_id, date_label, week_key
+  )
+  VALUES (
+    v_uid,
+    v_prof.nickname,
+    v_comp,
+    ROUND(p_net_worth),
+    v_strat,
+    p_score,
+    'ranked_1h_autarky',
+    'sandbox',
+    LEFT(COALESCE(p_date_label, ''), 32),
+    v_run.week_key
+  )
+  RETURNING * INTO v_row;
+
+  RETURN v_row;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.start_ranked_1h_run(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.submit_ranked_1h_score(UUID, TEXT, NUMERIC, INTEGER, TEXT, TEXT) TO authenticated;
 
 -- ----------------------------------------------------------------------------
 -- 7. Public Lobbies Hardening (Owner-Authenticated RPCs + Server NOW() updated_at)

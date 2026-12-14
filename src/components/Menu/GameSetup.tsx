@@ -32,6 +32,7 @@ import {
   isArchetypeUnlocked,
   isScenarioUnlocked,
 } from '../../data/shopCatalog';
+import { getRanked1hLeagueSpec } from '../../data/weeklyChallenge';
 import {
   localizeArchetype,
   localizeDifficultyLabel,
@@ -82,7 +83,9 @@ export const GameSetup: React.FC<GameSetupProps> = ({
 }) => {
   const { lang, t } = useI18n();
   const [step, setStep] = useState<SetupStepTab>(1);
-  const [mode, setMode] = useState<'challenge1h' | 'endless'>('challenge1h');
+  const [mode, setMode] = useState<'challenge1h' | 'endless' | 'ranked_1h_autarky'>('challenge1h');
+  const rankedSpec = getRanked1hLeagueSpec();
+  const isRankedLeague = mode === 'ranked_1h_autarky';
   const [playerName, setPlayerName] = useState(defaultPlayerName || 'Prezes');
   const [companyName, setCompanyName] = useState('Dominion Capital S.A.');
   const [color, setColor] = useState(PLAYER_COLORS[0]);
@@ -194,6 +197,26 @@ export const GameSetup: React.FC<GameSetupProps> = ({
   const activeMutatorCount = Object.values(mutators).filter(Boolean).length;
 
   const handleLaunch = () => {
+    if (isRankedLeague) {
+      const settings: GameSettings = {
+        mode: 'ranked_1h_autarky',
+        playerCount: 1,
+        aiDifficulty: 2,
+        mapSize: rankedSpec.mapSize,
+        challengeDurationSeconds: rankedSpec.durationSeconds,
+        economyMultiplier: 1.0,
+        disastersEnabled: false,
+        victoryMode: 'solo',
+        dominationThreshold: 75,
+        difficultyPreset: rankedSpec.difficultyPreset,
+        scenarioId: 'sandbox',
+        mutators: { ...DEFAULT_MUTATORS },
+        mapSeed: rankedSpec.seed,
+        rankedWeekKey: rankedSpec.weekKey,
+      };
+      onStart(settings, playerName, companyName, color, false, { archetype: 'standard' });
+      return;
+    }
     if (!archetypeUnlocked || !scenarioUnlocked || selectedScenario.mpOnly) return;
     const settings: GameSettings = {
       mode: mode as GameMode,
@@ -447,36 +470,99 @@ export const GameSetup: React.FC<GameSetupProps> = ({
                   <span>{t('setup.tempoLabel')}</span>
                   <InfoTooltip {...getTempoTooltip(mode)} />
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <button
                     type="button"
                     onClick={() => setMode('challenge1h')}
-                    className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
+                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
                       mode === 'challenge1h'
                         ? 'bg-emerald-950/40 border-emerald-400 text-white shadow-lg shadow-emerald-950/30'
                         : 'bg-[#0b0f17] border-[#243044] text-slate-300 hover:border-slate-500'
                     }`}
                   >
                     <div className="font-bold text-sm md:text-base">{t('setup.mode1h')}</div>
-                    <div className="text-xs md:text-sm opacity-85 mt-1 leading-relaxed">
+                    <div className="text-xs opacity-85 mt-1 leading-relaxed">
                       {t('setup.mode1hDesc')}
                     </div>
                   </button>
                   <button
                     type="button"
                     onClick={() => setMode('endless')}
-                    className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
+                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
                       mode === 'endless'
                         ? 'bg-amber-950/40 border-amber-400 text-white shadow-lg shadow-amber-950/30'
                         : 'bg-[#0b0f17] border-[#243044] text-slate-300 hover:border-slate-500'
                     }`}
                   >
                     <div className="font-bold text-sm md:text-base">{t('setup.modeEndless')}</div>
-                    <div className="text-xs md:text-sm opacity-85 mt-1 leading-relaxed">
+                    <div className="text-xs opacity-85 mt-1 leading-relaxed">
                       {t('setup.modeEndlessDesc')}
                     </div>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('ranked_1h_autarky');
+                      setDifficultyPreset('kryzysowy');
+                      setPlayerCount(1);
+                      setMapSize(24);
+                      setScenarioId('sandbox');
+                      setDisastersEnabled(false);
+                    }}
+                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      isRankedLeague
+                        ? 'bg-rose-950/45 border-rose-400 text-white shadow-lg shadow-rose-950/35'
+                        : 'bg-[#0b0f17] border-rose-500/35 text-slate-200 hover:border-rose-400/70'
+                    }`}
+                  >
+                    <div className="font-bold text-sm md:text-base flex items-center justify-between gap-1.5">
+                      <span>🏆 {lang === 'en' ? '1h Hardcore League (1×)' : 'Liga 1h Hardcore (1×)'}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-rose-200 text-[10px] font-mono">
+                        {rankedSpec.weekKey}
+                      </span>
+                    </div>
+                    <div className="text-xs opacity-90 mt-1 leading-relaxed">
+                      {lang === 'en'
+                        ? 'Hard · 0 AI · Locked 1× · Read-only pause · 100% Autarky · Weekly Seed Ironman'
+                        : 'Hard · 0 AI · Blokada 1× · Pauza tylko do odczytu · 100% Autarkia · Tygodniowy Seed Ironman'}
+                    </div>
+                  </button>
                 </div>
+                {isRankedLeague && (
+                  <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-500/45 text-xs text-rose-100 space-y-1.5">
+                    <div className="font-bold text-rose-200">
+                      🔒{' '}
+                      {lang === 'en'
+                        ? `Official Rules Locked — Edition ${rankedSpec.weekKey}`
+                        : `Oficjalne Zasady Zablokowane — Edycja ${rankedSpec.weekKey}`}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-[11px]">
+                      <span className="px-2 py-0.5 rounded bg-[#0b0f17] border border-rose-500/35">
+                        {lang === 'en' ? 'Difficulty: Hard (Locked)' : 'Trudność: Hard (Sztywna)'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#0b0f17] border border-rose-500/35">
+                        {lang === 'en' ? 'Solo (0 AI)' : 'Solo (0 AI)'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#0b0f17] border border-rose-500/35">
+                        {lang === 'en' ? 'Speed: 1× Only' : 'Prędkość: Tylko 1×'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#0b0f17] border border-rose-500/35">
+                        {lang === 'en' ? '100% Autarky (No Market Buy)' : '100% Autarkia (Zero Zakupów Rynkowych)'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#0b0f17] border border-rose-500/35">
+                        Ironman
+                      </span>
+                    </div>
+                    {activeProfile.isGuest && (
+                      <div className="text-[11px] text-amber-200 pt-0.5">
+                        ⚠️{' '}
+                        {lang === 'en'
+                          ? 'Guest mode: you can practice this week’s seed, but sign in to record verified scores on the Global 1h League Leaderboard.'
+                          : 'Tryb Gościa: możesz zagrać treningowo na mapie tygodnia, ale oficjalny zapis wyniku w Rankingu Ligi 1h wymaga zalogowania.'}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -832,15 +918,23 @@ export const GameSetup: React.FC<GameSetupProps> = ({
             )}
             <button
               type="button"
-              disabled={!archetypeUnlocked || !scenarioUnlocked || Boolean(selectedScenario.mpOnly)}
+              disabled={!isRankedLeague && (!archetypeUnlocked || !scenarioUnlocked || Boolean(selectedScenario.mpOnly))}
               onClick={handleLaunch}
-              className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-[#1a2233] disabled:text-slate-400 disabled:border disabled:border-[#243044] text-white font-extrabold text-sm md:text-base shadow-lg cursor-pointer disabled:cursor-not-allowed"
+              className={`w-full sm:w-auto px-6 py-2.5 rounded-xl font-extrabold text-sm md:text-base shadow-lg cursor-pointer disabled:cursor-not-allowed ${
+                isRankedLeague
+                  ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                  : 'bg-emerald-600 hover:bg-emerald-500 disabled:bg-[#1a2233] disabled:text-slate-400 disabled:border disabled:border-[#243044] text-white'
+              }`}
             >
-              {selectedScenario.mpOnly
-                ? `🌐 ${t('setup.mpOnlyBadge')}`
-                : !archetypeUnlocked || !scenarioUnlocked
-                  ? t('setup.launchLocked')
-                  : t('setup.launchBtn')}
+              {isRankedLeague
+                ? lang === 'en'
+                  ? `🏆 Start 1h League (${rankedSpec.weekKey})`
+                  : `🏆 Startuj Ligę 1h (${rankedSpec.weekKey})`
+                : selectedScenario.mpOnly
+                  ? `🌐 ${t('setup.mpOnlyBadge')}`
+                  : !archetypeUnlocked || !scenarioUnlocked
+                    ? t('setup.launchLocked')
+                    : t('setup.launchBtn')}
             </button>
           </div>
         </div>

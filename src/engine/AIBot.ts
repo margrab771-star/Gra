@@ -104,17 +104,18 @@ interface AIDifficultyProfile {
 }
 
 function getDifficultyProfile(rawDifficulty: number, mapSize: number): AIDifficultyProfile {
-  const mapBonus = mapSize >= 32 ? 5 : mapSize >= 24 ? 2 : 0;
+  const mapScale = mapSize >= 40 ? 2.1 : mapSize >= 32 ? 1.65 : mapSize >= 24 ? 1.25 : 1.0;
+  const mapBonus = mapSize >= 40 ? 12 : mapSize >= 32 ? 7 : mapSize >= 24 ? 3 : 0;
   if (rawDifficulty <= 1) {
     return {
       tier: 1,
       cadence: 12,
       maxBuildsPerTurn: 1,
       maxUpgradesPerTurn: 1,
-      maxPlotsBase: 10 + Math.floor(mapBonus / 2),
-      maxBuildingsSoftCap: 8,
+      maxPlotsBase: Math.round((11 + mapBonus * 0.6) * mapScale),
+      maxBuildingsSoftCap: Math.round(10 * mapScale),
       targetSectorDiversity: 2,
-      maxSameBuilding: 1,
+      maxSameBuilding: 2,
       utilitySafetyPct: 0.08,
       minReserveFloor: 380_000,
       reservePerBuilding: 45_000,
@@ -143,10 +144,10 @@ function getDifficultyProfile(rawDifficulty: number, mapSize: number): AIDifficu
       cadence: 6,
       maxBuildsPerTurn: 1,
       maxUpgradesPerTurn: 1,
-      maxPlotsBase: 14 + mapBonus,
-      maxBuildingsSoftCap: 13,
+      maxPlotsBase: Math.round((16 + mapBonus) * mapScale),
+      maxBuildingsSoftCap: Math.round(16 * mapScale),
       targetSectorDiversity: 3,
-      maxSameBuilding: 2,
+      maxSameBuilding: 3,
       utilitySafetyPct: 0.08,
       minReserveFloor: 170_000,
       reservePerBuilding: 18_000,
@@ -175,10 +176,10 @@ function getDifficultyProfile(rawDifficulty: number, mapSize: number): AIDifficu
       cadence: 3,
       maxBuildsPerTurn: 2,
       maxUpgradesPerTurn: 1,
-      maxPlotsBase: 20 + mapBonus,
-      maxBuildingsSoftCap: 20,
+      maxPlotsBase: Math.round((24 + mapBonus) * mapScale),
+      maxBuildingsSoftCap: Math.round(25 * mapScale),
       targetSectorDiversity: 5,
-      maxSameBuilding: 2,
+      maxSameBuilding: 3,
       utilitySafetyPct: 0.08,
       minReserveFloor: 130_000,
       reservePerBuilding: 14_000,
@@ -201,16 +202,16 @@ function getDifficultyProfile(rawDifficulty: number, mapSize: number): AIDifficu
       allowsPoliticsAndOps: true,
     };
   }
-  const extraShark = rawDifficulty >= 5 ? 4 : 0;
+  const extraShark = rawDifficulty >= 5 ? 6 : 0;
   return {
     tier: 4,
     cadence: 2,
     maxBuildsPerTurn: rawDifficulty >= 5 ? 3 : 2,
     maxUpgradesPerTurn: 2,
-    maxPlotsBase: 26 + mapBonus + extraShark,
-    maxBuildingsSoftCap: 28 + extraShark,
+    maxPlotsBase: Math.round((30 + mapBonus + extraShark) * mapScale),
+    maxBuildingsSoftCap: Math.round((34 + extraShark) * mapScale),
     targetSectorDiversity: 8,
-    maxSameBuilding: 3,
+    maxSameBuilding: 4,
     utilitySafetyPct: 0.08,
     minReserveFloor: 100_000,
     reservePerBuilding: 11_000,
@@ -494,7 +495,7 @@ function buildAITurnContext(state: GameState, ai: Player, rawDifficulty: number)
       : scenarioId === 'gold_rush'
         ? {
             ...baseProfile,
-            geologyChance: Math.max(0.88, baseProfile.geologyChance),
+            geologyChance: 1.0,
             allowGeoradar: true,
             prospectAdjacent: true,
           }
@@ -2513,6 +2514,24 @@ function constructStrategicStructures(ctx: AITurnContext): void {
       }
     }
 
+    if (state.settings.scenarioId === 'gold_rush') {
+      candidates.add('goldMine');
+      candidates.add('diamondMine');
+      candidates.add('jewelryWorkshop');
+      candidates.add('jewelryLuxury');
+    }
+    if (state.settings.scenarioId === 'green_transition') {
+      candidates.add('recyclingPlant');
+      candidates.add('batteryFactory');
+      candidates.add('cityPark');
+    }
+    if (state.settings.scenarioId === 'cold_war') {
+      candidates.add('intelligenceCenter');
+      candidates.add('lobbyOffice');
+      candidates.add('uraniumMine');
+      candidates.add('weaponsComplex');
+    }
+
     for (const ep of ctx.emptyOwned) {
       if (!hasPlayerDiscoveredPlot(ep, ai.id, ai, state)) continue;
       for (const dep of ep.deposits) {
@@ -2564,7 +2583,14 @@ function constructStrategicStructures(ctx: AITurnContext): void {
       if (!def) continue;
       if (bType === 'corporateHQ' && hasHQ) continue;
       if (isUtilityBuilding(bType)) continue;
-      if ((ai.archetype === 'eco_innovator' || state.settings.scenarioId === 'green_transition') && (bType === 'wasteIncinerator' || bType === 'coalPowerPlant')) {
+      if (
+        (ai.archetype === 'eco_innovator' || state.settings.scenarioId === 'green_transition') &&
+        (bType === 'wasteIncinerator' ||
+          bType === 'coalPowerPlant' ||
+          bType === 'coalMine' ||
+          bType === 'oilWell' ||
+          bType === 'oilRefinery')
+      ) {
         continue;
       }
 
@@ -2730,6 +2756,24 @@ function constructStrategicStructures(ctx: AITurnContext): void {
       if (def.category === 'mining' && archMods.miningYieldMult > 1) rolePriority += 18;
       if ((bType === 'solarFarm' || bType === 'recyclingPlant' || bType === 'bioSewagePlant') && archMods.renewableRecycleMult > 1) {
         rolePriority += 22;
+      }
+      if (
+        state.settings.scenarioId === 'gold_rush' &&
+        (bType === 'goldMine' || bType === 'diamondMine' || bType === 'jewelryWorkshop' || bType === 'jewelryLuxury')
+      ) {
+        rolePriority += 85;
+      }
+      if (
+        state.settings.scenarioId === 'green_transition' &&
+        (bType === 'recyclingPlant' || bType === 'batteryFactory' || bType === 'cityPark' || bType === 'renewableFarm')
+      ) {
+        rolePriority += 55;
+      }
+      if (
+        state.settings.scenarioId === 'cold_war' &&
+        (bType === 'intelligenceCenter' || bType === 'lobbyOffice' || bType === 'uraniumMine' || bType === 'weaponsComplex')
+      ) {
+        rolePriority += 48;
       }
 
       const poweredCids = new Set(
@@ -2981,8 +3025,24 @@ function handleDiplomacyMarketAndFinance(ctx: AITurnContext): void {
         .filter((p) => p.id !== ai.id && !p.isEliminated)
         .sort((a, b) => b.netWorth - a.netWorth)[0];
 
-      if ((isColdWar || profile.tier >= 4) && topRival && ai.influence.military >= 15 && !ai.spiedPlayers[topRival.id] && !arePlayersAllied(state, ai.id, topRival.id)) {
-        executeInfluenceAction(state, ai, 'espionage', topRival.id);
+      if ((isColdWar || profile.tier >= 4) && topRival && !arePlayersAllied(state, ai.id, topRival.id)) {
+        const rivalBuilding = state.plots.find(
+          (p) =>
+            p.ownerId === topRival.id &&
+            p.building &&
+            p.building.isActive &&
+            !p.building.destroyedRuins &&
+            p.building.type !== 'corporateHQ'
+        )?.building;
+        if (isColdWar && ai.influence.military >= 25 && rivalBuilding && Math.random() < 0.45) {
+          executeInfluenceAction(state, ai, 'sabotage', topRival.id, undefined, rivalBuilding.id);
+        } else if (isColdWar && ai.influence.social >= 25 && Math.random() < 0.35) {
+          executeInfluenceAction(state, ai, 'organize_boycott', topRival.id);
+        } else if (ai.influence.military >= 15 && !ai.spiedPlayers[topRival.id]) {
+          executeInfluenceAction(state, ai, 'espionage', topRival.id);
+        } else if (ai.influence.financial >= 20 && ai.activeTaxReliefTicks <= 2) {
+          executeInfluenceAction(state, ai, 'lobbying');
+        }
       } else if (ai.influence.financial >= 20 && ai.activeTaxReliefTicks <= 2) {
         executeInfluenceAction(state, ai, 'lobbying');
       } else if (strategy === 'shadowBroker') {

@@ -37,14 +37,16 @@ export function mpSlugToTab(slug?: string): MpModeView {
 
 function extractRoomCode(rawHash: string, rawSearch: string): string | null {
   try {
-    const searchRoom = new URLSearchParams(rawSearch).get('room');
+    const searchParams = new URLSearchParams(rawSearch);
+    const searchRoom = searchParams.get('join') ?? searchParams.get('room');
     if (searchRoom) {
       const n = normalizeRoomCode(searchRoom);
       if (n) return n;
     }
     const qIdx = rawHash.indexOf('?');
     if (qIdx !== -1) {
-      const hashRoom = new URLSearchParams(rawHash.slice(qIdx + 1)).get('room');
+      const hashParams = new URLSearchParams(rawHash.slice(qIdx + 1));
+      const hashRoom = hashParams.get('join') ?? hashParams.get('room');
       if (hashRoom) {
         const n = normalizeRoomCode(hashRoom);
         if (n) return n;
@@ -52,6 +54,18 @@ function extractRoomCode(rawHash: string, rawSearch: string): string | null {
     }
   } catch {
     // ignoruj błędne query stringi
+  }
+  return null;
+}
+
+export function extractQuickJoinInviteCode(
+  rawSearch = typeof window !== 'undefined' ? window.location.search : ''
+): string | null {
+  try {
+    const raw = new URLSearchParams(rawSearch).get('join');
+    if (raw) return normalizeRoomCode(raw);
+  } catch {
+    // ignore malformed query string
   }
   return null;
 }

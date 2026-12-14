@@ -1,3 +1,4 @@
+import { isClosedEconomyMode } from '../config/gameConfig';
 import { BUILDING_DEFINITIONS } from '../data/buildings';
 import { RESOURCE_DEFINITIONS } from '../data/resources';
 import { getCurrentLanguage } from '../i18n';
@@ -296,7 +297,7 @@ export function evaluateNonFinancialRequirements(
     });
   }
 
-  const isMpClosedEconomy = state.settings.mode === 'mp_fast' || state.settings.mode === 'mp_long';
+  const isMpClosedEconomy = isClosedEconomyMode(state.settings.mode);
 
   if (req.requiredResources) {
     for (const [resKey, neededRaw] of Object.entries(req.requiredResources)) {

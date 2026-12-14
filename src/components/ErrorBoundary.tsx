@@ -1,6 +1,7 @@
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { subscribeLanguage, translate } from '../i18n';
+import { reportCrashError } from '../utils/telemetry';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -44,6 +45,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('Market Dominion UI Error:', error, info.componentStack);
+    reportCrashError(error, info.componentStack);
   }
 
   private handleResetSaves = (): void => {
@@ -54,6 +56,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         'market_dominion_slot_slot1',
         'market_dominion_slot_slot2',
         'market_dominion_slot_slot3',
+        'market_dominion_slot_ranked_ironman',
+        'market_dominion_slot_mp_host_autosave',
         'market_dominion_saves_meta_v2',
         'market_dominion_save_v1',
         'market_dominion_last_mp_session_v1',

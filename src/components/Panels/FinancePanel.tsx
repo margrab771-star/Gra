@@ -4,6 +4,8 @@ import {
   GAME_CONFIG,
   TOLL_RATE_CONFIG,
   formatBillionaireTargetLabel,
+  isClosedEconomyMode,
+  isRanked1hMode,
 } from '../../config/gameConfig';
 import { RESOURCE_DEFINITIONS, TRADEABLE_RESOURCE_LIST } from '../../data/resources';
 import { computePlayerUtilityAndResourceBalance } from '../../engine/BalanceSystem';
@@ -158,7 +160,7 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
     lang === 'en' ? PNL_CATEGORY_EN[rawCat] ?? rawCat : rawCat;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 md:p-4 animate-fadeIn">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 md:p-4 animate-fadeIn">
       <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden animate-scaleIn">
         <div className="px-4 py-3 border-b border-[#243044] bg-[#0b0f17] flex items-center justify-between gap-2">
           <div className="min-w-0">
@@ -1250,23 +1252,37 @@ export const FinancePanel: React.FC<FinancePanelProps> = ({
 
           {tab === 'warehouse' && (
             <div className="space-y-3">
-              {gameState.settings.mode === 'mp_fast' || gameState.settings.mode === 'mp_long' ? (
+              {isClosedEconomyMode(gameState.settings.mode) ? (
                 <div className="p-3.5 rounded-lg bg-amber-950/30 border border-amber-500/45 space-y-1.5 text-xs">
                   <div className="font-bold text-amber-300">
-                    {lang === 'en'
-                      ? '🔒 Closed Multiplayer Economy — NPC Spot Buying Disabled'
-                      : '🔒 Gospodarka Zamknięta Multiplayer — Zakupy od NPC Zablokowane'}
+                    {isRanked1hMode(gameState.settings.mode)
+                      ? lang === 'en'
+                        ? '🔒 Ranked 1h League (100% Autarky) — Global Market Buying Disabled'
+                        : '🔒 Liga 1h Hardcore (100% Autarkia) — Zakupy z Rynku Zablokowane'
+                      : lang === 'en'
+                        ? '🔒 Closed Multiplayer Economy — NPC Spot Buying Disabled'
+                        : '🔒 Gospodarka Zamknięta Multiplayer — Zakupy od NPC Zablokowane'}
                   </div>
                   <p className="text-slate-300 leading-relaxed">
-                    {lang === 'en' ? (
+                    {isRanked1hMode(gameState.settings.mode) ? (
+                      lang === 'en' ? (
+                        <>
+                          In Ranked 1h Autarky, you must survey deposits, extract raw resources, and process all goods internally (enable <strong>📦 Store Stock</strong> on mines/plants). Exporting surpluses works normally.
+                        </>
+                      ) : (
+                        <>
+                          W Lidze 1h Autarkii musisz samodzielnie badać złoża, wydobywać surowce i przetwarzać je we własnych łańcuchach (włącz <strong>📦 Magazynuj zapasy</strong> w kopalniach i hutach). Sprzedaż nadwyżek działa normalnie.
+                        </>
+                      )
+                    ) : lang === 'en' ? (
                       <>
-                        In online sessions, all goods circulate strictly between players. Produce your own commodities (enabling "Store %" on mines/plants) or purchase them from rivals in{' '}
+                        In online sessions, all goods circulate strictly between players. Produce your own commodities (enabling <strong>📦 Store Stock</strong> on mines/plants) or purchase them from rivals in{' '}
                         <strong>🤝 B2B Contracts</strong>.
                       </>
                     ) : (
                       <>
                         W rozgrywce sieciowej wszystkie towary krążą wyłącznie między graczami. Wydobywaj własne
-                        surowce (włączając tryb „Magazynuj” na kopalni/hucie) lub kupuj je od rywali w panelu{' '}
+                        surowce (włączając tryb <strong>📦 Magazynuj zapasy</strong> na kopalni/hucie) lub kupuj je od rywali w panelu{' '}
                         <strong>🤝 Kontrakty B2B</strong>.
                       </>
                     )}

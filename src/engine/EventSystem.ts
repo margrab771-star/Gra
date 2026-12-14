@@ -902,8 +902,8 @@ export function processLiveAuctionTick(state: GameState): void {
   if (
     state.settings.scenarioId === 'fallen_giant' &&
     !state.liveAuction &&
-    state.time.tick >= 12 &&
-    state.time.tick % 26 === 12
+    state.time.tick >= 22 &&
+    (state.time.tick - 22) % 26 === 0
   ) {
     const giantCandidates = state.plots.filter(
       (p) => p.ownerId === null && p.building?.ownerId === 'fallen_giant_pool'
@@ -936,9 +936,9 @@ export function processLiveAuctionTick(state: GameState): void {
           highestBidderId: null,
           highestBidderName: null,
           minIncrement: minInc,
-          secondsRemaining: 30,
+          secondsRemaining: 25,
           startedAtMs: now,
-          expiresAtMs: now + 30_000,
+          expiresAtMs: now + 25_000,
           bidsCount: 0,
           sellerPlayerId: null,
           status: 'active',
@@ -950,8 +950,9 @@ export function processLiveAuctionTick(state: GameState): void {
   const auc = state.liveAuction;
   if (!auc || auc.status !== 'active') return;
 
+  // Odliczanie WYŁĄCZNIE w realnych sekundach zegarowych (niezależnie od 10x tempa symulacji!)
   const wallRemaining = Math.ceil((auc.expiresAtMs - Date.now()) / 1000);
-  auc.secondsRemaining = Math.max(0, Math.min(auc.secondsRemaining - 3, wallRemaining));
+  auc.secondsRemaining = Math.max(0, wallRemaining);
 
   // Konkurencyjne przebijanie przez AI w trakcie aukcji
   if (auc.secondsRemaining > 4 && Math.random() < 0.42) {

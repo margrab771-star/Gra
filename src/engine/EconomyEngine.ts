@@ -1,4 +1,4 @@
-import { DIFFICULTY_PRESETS, GAME_CONFIG, GOVERNMENT_CONFIGS } from '../config/gameConfig';
+import { DIFFICULTY_PRESETS, GAME_CONFIG, GOVERNMENT_CONFIGS, isClosedEconomyMode } from '../config/gameConfig';
 import { getArchetypeDefinition } from '../data/archetypes';
 import { BUILDING_DEFINITIONS } from '../data/buildings';
 import { RESOURCE_DEFINITIONS } from '../data/resources';
@@ -182,20 +182,22 @@ export function getPlayerEntrepreneurModifiers(state: GameState, player: Player)
     if (m.safetyDiscount) safetyDiscount += m.safetyDiscount;
   }
 
+  // v1.5 hard caps prevent runaway +80% / -68% CEO skill tree stacking
   return {
-    profitBonus,
-    taxReduction,
-    loanInterestReduction,
-    sellPriceBonus,
-    buyPriceDiscount,
-    buyoutDiscount,
-    transportDiscount,
-    warehouseDiscount,
-    researchDiscount,
-    researchSpeedBonus,
-    influencePowerBonus,
-    plotNegotiationBonus,
-    safetyDiscount,
+    profitBonus: Math.min(0.3, profitBonus),
+    taxReduction: Math.min(0.08, taxReduction),
+    loanInterestReduction: Math.min(0.03, loanInterestReduction),
+    sellPriceBonus: Math.min(0.3, sellPriceBonus),
+    buyPriceDiscount: Math.min(0.25, buyPriceDiscount),
+    buyoutDiscount: Math.min(0.25, buyoutDiscount),
+    transportDiscount: Math.min(0.35, transportDiscount),
+    warehouseDiscount: Math.min(0.35, warehouseDiscount),
+    researchDiscount: Math.min(0.3, researchDiscount),
+    researchSpeedBonus: Math.min(0.45, researchSpeedBonus),
+    influencePowerBonus: Math.min(0.45, influencePowerBonus),
+    plotNegotiationBonus: Math.min(0.35, plotNegotiationBonus),
+    safetyDiscount: Math.min(0.35, safetyDiscount),
+    hasLegalFortress: player.entrepreneurSkills['ent_neg_fortress'] === 'done',
   };
 }
 
@@ -210,6 +212,7 @@ export function getPlayerGlobalTechModifiers(state: GameState, player: Player) {
   let researchSpeed = 0;
   let taxReduction = 0;
   let safetyBonus = 0;
+  let militaryPower = 0;
 
   for (const def of state.globalTechDefs) {
     if (player.globalTech[def.id]?.status !== 'done') continue;
@@ -224,6 +227,7 @@ export function getPlayerGlobalTechModifiers(state: GameState, player: Player) {
     if (m.researchSpeed) researchSpeed += m.researchSpeed;
     if (m.taxReduction) taxReduction += m.taxReduction;
     if (m.safetyBonus) safetyBonus += m.safetyBonus;
+    if (m.militaryPower) militaryPower += m.militaryPower;
   }
 
   return {
@@ -233,10 +237,16 @@ export function getPlayerGlobalTechModifiers(state: GameState, player: Player) {
     logisticsReduction,
     sabotageDefense,
     sabotageAttack,
-    droughtShield,
+    droughtShield: Math.min(0.85, droughtShield),
     researchSpeed,
     taxReduction,
     safetyBonus,
+    militaryPower,
+    hasCleanHeavy: player.globalTech['ind_clean_heavy']?.status === 'done',
+    hasCrisisShield: player.globalTech['saf_crisis_shield']?.status === 'done',
+    hasSmartGrid: player.globalTech['mod_grid']?.status === 'done',
+    hasHydroShield: player.globalTech['mod_hydro_shield']?.status === 'done',
+    hasBoardingDoctrine: player.globalTech['mil_boarding']?.status === 'done',
   };
 }
 
@@ -765,7 +775,7 @@ export function estimateBuildingTickEconomics(
   const entMods = getPlayerEntrepreneurModifiers(state, player);
   const archMods = getArchetypeDefinition(player.archetype).modifiers;
   const preset = DIFFICULTY_PRESETS[state.settings.difficultyPreset ?? 'standard'] ?? DIFFICULTY_PRESETS.standard;
-  const isClosedMp = opts.isClosedMp ?? (state.settings.mode === 'mp_fast' || state.settings.mode === 'mp_long');
+  const isClosedMp = opts.isClosedMp ?? isClosedEconomyMode(state.settings.mode);
 
   let buildMult = 1.0;
   if (def.category === 'mining' || def.category === 'processing') buildMult *= archMods.heavyBuildCostMult;

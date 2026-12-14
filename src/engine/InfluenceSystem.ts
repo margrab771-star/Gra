@@ -747,7 +747,9 @@ export function computeForcedBuyoutBreakdown(
   const feeDiscount = Math.min(0.45, entMods.buyoutDiscount + majorityHostileDiscount);
 
   const rawBaseFee = Math.round(16_000_000 * coldWarMult);
-  const baseFee = Math.round(rawBaseFee * (1 - feeDiscount));
+  const targetHasFortress = targetPlayer?.entrepreneurSkills?.['ent_neg_fortress'] === 'done';
+  const fortressMult = targetHasFortress ? 1.35 : 1.0;
+  const baseFee = Math.round(rawBaseFee * (1 - feeDiscount) * fortressMult);
 
   let assetMarketValue = 0;
   if (plot) {
@@ -772,8 +774,8 @@ export function computeForcedBuyoutBreakdown(
     assetMarketValue = Math.round(plot.price * 1.4 + buildingValue);
   }
 
-  const compensationCost = Math.round(assetMarketValue * 2.35);
-  const grossTotal = rawBaseFee + compensationCost;
+  const compensationCost = Math.round(assetMarketValue * 2.35 * fortressMult);
+  const grossTotal = Math.round(rawBaseFee * fortressMult) + compensationCost;
   const effectiveTotal = baseFee + compensationCost;
   const statutorySellerPayout = Math.round(assetMarketValue * 1.35);
 
@@ -1214,11 +1216,15 @@ export function executeInfluenceAction(
       const attackerMil = Math.max(0, player.militaryPower) + player.influence.military * 0.25;
       const targetMil = Math.max(15, targetPlayer.militaryPower + targetPlayer.influence.military * 0.25);
       const milRatio = attackerMil / targetMil;
-      // Szansa zależy wyłącznie od realnej przewagi militarnej (koniec z płaskim 75% przy 0 armii!)
-      const raidChance =
-        attackerMil < 35 || milRatio < 0.75
+      const hasBoardingDoctrine = techMods.hasBoardingDoctrine;
+      // Szansa zależy od przewagi militarnej + doktryna abordażowa (mil_boarding) daje +28% skuteczności i szersze okno uderzenia
+      const baseRaidChance =
+        attackerMil < (hasBoardingDoctrine ? 20 : 35) || milRatio < (hasBoardingDoctrine ? 0.55 : 0.75)
           ? 0.08
           : Math.min(0.75, 0.25 + (milRatio - 0.75) * 0.45);
+      const raidChance = hasBoardingDoctrine
+        ? Math.min(0.88, Math.max(0.28, baseRaidChance + 0.28))
+        : baseRaidChance;
       const raidBName = en
         ? BUILDINGS_EN[targetPlot.building.type]?.name ?? targetPlot.building.name
         : targetPlot.building.name;

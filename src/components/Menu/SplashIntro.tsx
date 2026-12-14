@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { APP_VERSION_LABEL } from '../../config/gameConfig';
 import { useI18n } from '../../i18n/useI18n';
 
 interface SplashIntroProps {
@@ -99,7 +100,7 @@ export const SplashIntro: React.FC<SplashIntroProps> = ({ onFinish }) => {
 
         <div className="space-y-1.5">
           <div className="text-[11px] font-mono tracking-[0.28em] text-amber-300 uppercase">
-            v1.0 RELEASE EDITION
+            {APP_VERSION_LABEL.toUpperCase()}
           </div>
           <h1 className="text-4xl md:text-6xl font-black tracking-tight text-white">
             MARKET <span className="text-amber-400">DOMINION</span>

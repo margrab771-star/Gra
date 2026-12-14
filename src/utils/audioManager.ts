@@ -136,7 +136,8 @@ class DualTrackAudioManager {
     try {
       const el = new Audio(resolveTrackAudioUrl(track));
       el.loop = true;
-      el.preload = 'auto';
+      // Nie pobieraj 4.35 MB pliku gameplay.mp3 na starcie menu (cold load optimization!)
+      el.preload = track === 'gameplay' ? 'none' : 'metadata';
       el.volume = 0;
 
       el.addEventListener('error', () => {

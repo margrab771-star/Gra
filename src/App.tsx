@@ -1,276 +1,185 @@
-import { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { GameCanvas } from './components/GameCanvas';
 import { MultiplayerChatWidget } from './components/HUD/MultiplayerChatWidget';
+import { NotificationToasts } from './components/HUD/NotificationToasts';
 import { PriceChartModal } from './components/HUD/PriceChartModal';
 import { TopTicker } from './components/HUD/TopTicker';
-import { AuthModal } from './components/Menu/AuthModal';
-import { BattlePassModal } from './components/Menu/BattlePassModal';
 import { DisconnectModal } from './components/Menu/DisconnectModal';
 import { GameSetup } from './components/Menu/GameSetup';
 import { MainMenu } from './components/Menu/MainMenu';
-import { MultiplayerLobby } from './components/Menu/MultiplayerLobby';
 import { PauseSaveModal } from './components/Menu/PauseSaveModal';
-import { ProfileModal } from './components/Menu/ProfileModal';
+import { QuickJoinModal } from './components/Menu/QuickJoinModal';
 import { QuickStart } from './components/Menu/QuickStart';
-import { ShopModal } from './components/Menu/ShopModal';
 import { SplashIntro } from './components/Menu/SplashIntro';
-import { shouldShowSplashIntro } from './utils/splashStorage';
-import { TutorialModal } from './components/Menu/TutorialModal';
-import { VictoryModal } from './components/Menu/VictoryModal';
-import { WeeklyChallengeModal } from './components/Menu/WeeklyChallengeModal';
 import { BottomSheet } from './components/Mobile/BottomSheet';
 import { BuildSelector } from './components/Panels/BuildSelector';
 import { BuildingPanel } from './components/Panels/BuildingPanel';
-import { ContractsMarketPanel } from './components/Panels/ContractsMarketPanel';
-import { EntrepreneurPanel } from './components/Panels/EntrepreneurPanel';
-import { FinancePanel } from './components/Panels/FinancePanel';
-import { InfluencePanel } from './components/Panels/InfluencePanel';
-import { LeaderboardPanel } from './components/Panels/LeaderboardPanel';
-import { NewspaperPanel } from './components/Panels/NewspaperPanel';
 import { PlotPanel } from './components/Panels/PlotPanel';
-import { TechTreePanel } from './components/Panels/TechTreePanel';
-import { GAME_CONFIG } from './config/gameConfig';
+import { GAME_CONFIG, isRanked1hMode } from './config/gameConfig';
 import { useGameLoop } from './hooks/useGameLoop';
 import { useResponsive } from './hooks/useResponsive';
 import { BUILDINGS_EN } from './i18n/buildingsEn';
 import { useI18n } from './i18n/useI18n';
-import { getLocalPlayer, useGameStore } from './store/gameStore';
 import { initAuthSessionListener } from './network/authManager';
+import { getLocalPlayer, useGameStore } from './store/gameStore';
 import { audioManager, type AudioTrackKey } from './utils/audioManager';
-import { normalizeInitialHashIfEmpty, parseHashRoute } from './utils/hashRouter';
+import {
+  extractQuickJoinInviteCode,
+  normalizeInitialHashIfEmpty,
+  parseHashRoute,
+} from './utils/hashRouter';
+import { shouldShowSplashIntro } from './utils/splashStorage';
+import { initTelemetryIfConfigured, trackEvent } from './utils/telemetry';
 
-export function App() {
-  const phase = useGameStore((s) => s.phase);
-  const gameState = useGameStore((s) => s.gameState);
-  const selectedPlotId = useGameStore((s) => s.selectedPlotId);
-  const showBuildSelector = useGameStore((s) => s.showBuildSelector);
-  const activeModal = useGameStore((s) => s.activeModal);
-  const inspectedResource = useGameStore((s) => s.inspectedResource);
-  const showTutorial = useGameStore((s) => s.showTutorial);
-  const tutorialStep = useGameStore((s) => s.tutorialStep);
-  const showVictoryModal = useGameStore((s) => s.showVictoryModal);
-  const isMultiplayer = useGameStore((s) => s.isMultiplayer);
-  const isHost = useGameStore((s) => s.isHost);
-  const localPlayerId = useGameStore((s) => s.localPlayerId);
-  const lobbyState = useGameStore((s) => s.lobbyState);
-  const initialRoomCode = useGameStore((s) => s.initialRoomCode);
-  const mpLobbyTab = useGameStore((s) => s.mpLobbyTab);
-  const toast = useGameStore((s) => s.toast);
+// Lazy-loaded heavy modals & Lobby for dramatic initial bundle reduction
+const AuthModal = lazy(() =>
+  import('./components/Menu/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const BattlePassModal = lazy(() =>
+  import('./components/Menu/BattlePassModal').then((m) => ({ default: m.BattlePassModal }))
+);
+const MultiplayerLobby = lazy(() =>
+  import('./components/Menu/MultiplayerLobby').then((m) => ({ default: m.MultiplayerLobby }))
+);
+const ProfileModal = lazy(() =>
+  import('./components/Menu/ProfileModal').then((m) => ({ default: m.ProfileModal }))
+);
+const ShopModal = lazy(() =>
+  import('./components/Menu/ShopModal').then((m) => ({ default: m.ShopModal }))
+);
+const TutorialModal = lazy(() =>
+  import('./components/Menu/TutorialModal').then((m) => ({ default: m.TutorialModal }))
+);
+const VictoryModal = lazy(() =>
+  import('./components/Menu/VictoryModal').then((m) => ({ default: m.VictoryModal }))
+);
+const WeeklyChallengeModal = lazy(() =>
+  import('./components/Menu/WeeklyChallengeModal').then((m) => ({ default: m.WeeklyChallengeModal }))
+);
+const ContractsMarketPanel = lazy(() =>
+  import('./components/Panels/ContractsMarketPanel').then((m) => ({ default: m.ContractsMarketPanel }))
+);
+const EntrepreneurPanel = lazy(() =>
+  import('./components/Panels/EntrepreneurPanel').then((m) => ({ default: m.EntrepreneurPanel }))
+);
+const FinancePanel = lazy(() =>
+  import('./components/Panels/FinancePanel').then((m) => ({ default: m.FinancePanel }))
+);
+const InfluencePanel = lazy(() =>
+  import('./components/Panels/InfluencePanel').then((m) => ({ default: m.InfluencePanel }))
+);
+const LeaderboardPanel = lazy(() =>
+  import('./components/Panels/LeaderboardPanel').then((m) => ({ default: m.LeaderboardPanel }))
+);
+const NewspaperPanel = lazy(() =>
+  import('./components/Panels/NewspaperPanel').then((m) => ({ default: m.NewspaperPanel }))
+);
+const TechTreePanel = lazy(() =>
+  import('./components/Panels/TechTreePanel').then((m) => ({ default: m.TechTreePanel }))
+);
+
+const ModalFallback: React.FC = () => (
+  <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center">
+    <div className="w-8 h-8 rounded-full border-2 border-amber-400 border-t-transparent animate-spin" />
+  </div>
+);
+
+const MainMenuScreen: React.FC<{
+  showSplash: boolean;
+  onFinishSplash: () => void;
+  inviteRoomCode: string | null;
+  onDismissInvite: () => void;
+  onSetQuickJoinRoomCode: (code: string | null) => void;
+}> = ({ showSplash, onFinishSplash, inviteRoomCode, onDismissInvite, onSetQuickJoinRoomCode }) => {
+  const activeProfile = useGameStore((s) => s.activeProfile);
   const savedAvailable = useGameStore((s) => s.savedAvailable);
   const saveSlotsMeta = useGameStore((s) => s.saveSlotsMeta);
   const latestSaveMeta = useGameStore((s) => s.latestSaveMeta);
+  const rankedIronmanMeta = useGameStore((s) => s.rankedIronmanMeta);
+  const mpHostAutosaveMeta = useGameStore((s) => s.mpHostAutosaveMeta);
+  const kickedNotice = useGameStore((s) => s.kickedNotice);
   const lastMpSession = useGameStore((s) => s.lastMpSession);
-  const showTransportRoutes = useGameStore((s) => s.showTransportRoutes);
-  const showUtilityPopover = useGameStore((s) => s.showUtilityPopover);
-  const heatmapMode = useGameStore((s) => s.heatmapMode);
-  const targetMode = useGameStore((s) => s.targetMode);
-  const cloneBuildingType = useGameStore((s) => s.cloneBuildingType);
-  const focusRequest = useGameStore((s) => s.focusRequest);
+  const activeModal = useGameStore((s) => s.activeModal);
   const showTutorialModal = useGameStore((s) => s.showTutorialModal);
-  const pinnedResources = useGameStore((s) => s.pinnedResources);
-
-  const activeProfile = useGameStore((s) => s.activeProfile);
   const showAuthModal = useGameStore((s) => s.showAuthModal);
   const authModalMode = useGameStore((s) => s.authModalMode);
   const showProfileModal = useGameStore((s) => s.showProfileModal);
-  const showWeeklyModal = useGameStore((s) => s.showWeeklyModal);
   const showShopModal = useGameStore((s) => s.showShopModal);
   const showBattlePassModal = useGameStore((s) => s.showBattlePassModal);
-  const lastMatchRewardSummary = useGameStore((s) => s.lastMatchRewardSummary);
-  const mapToolMode = useGameStore((s) => s.mapToolMode);
-  const areaSelectedPlotIds = useGameStore((s) => s.areaSelectedPlotIds);
-  const hoveredBuildType = useGameStore((s) => s.hoveredBuildType);
-  const cloneBlueprintSource = useGameStore((s) => s.cloneBlueprintSource);
-  const performanceMode = useGameStore((s) => s.performanceMode);
-  const mpSyncHealth = useGameStore((s) => s.mpSyncHealth);
-
-  const [financeInitialTab, setFinanceInitialTab] = useState<
-    'pnl' | 'balance' | 'stocks' | 'grey'
-  >('pnl');
-  const [quickJoinRoomCode, setQuickJoinRoomCode] = useState<string | null>(null);
-  const [chatOpen, setChatOpen] = useState(false);
-  const [seenChatCount, setSeenChatCount] = useState(0);
-  const [showSplash, setShowSplash] = useState(() => shouldShowSplashIntro());
+  const showWeeklyModal = useGameStore((s) => s.showWeeklyModal);
 
   const actions = useGameStore.getState();
-  const { isMobile } = useResponsive();
-  const { t, lang } = useI18n();
 
-  useEffect(() => {
-    document.title = GAME_CONFIG.title;
-    normalizeInitialHashIfEmpty();
-    useGameStore.getState().initNetworkListeners();
+  return (
+    <>
+      {showSplash && <SplashIntro onFinish={onFinishSplash} />}
+      <MainMenu
+        activeProfile={activeProfile}
+        hasSavedGame={savedAvailable}
+        latestSaveMeta={latestSaveMeta}
+        rankedIronmanMeta={rankedIronmanMeta}
+        mpHostAutosaveMeta={mpHostAutosaveMeta}
+        kickedNotice={kickedNotice}
+        saveSlots={saveSlotsMeta}
+        lastMpSession={lastMpSession}
+        onNewSinglePlayer={actions.goToSetup}
+        onStartRanked1hLeague={() => {
+          trackEvent('ranked_1h_start');
+          actions.startRanked1hLeagueGame();
+        }}
+        onResumeRanked1hLeague={actions.resumeRanked1hGame}
+        onAbandonRanked1hLeague={actions.abandonRanked1hGame}
+        onResumeMpHostAutosave={actions.resumeMpHostAutosave}
+        onDismissKickedNotice={actions.dismissKickedNotice}
+        onOpenMultiplayer={() => {
+          trackEvent('mp_lobby_open');
+          onSetQuickJoinRoomCode(null);
+          actions.goToMultiplayer('choose');
+        }}
+        onOpenWeeklyChallenge={() => actions.openPreGameModal('weekly')}
+        onOpenProfile={() => actions.openPreGameModal('profile')}
+        onOpenShop={() => actions.openPreGameModal('shop')}
+        onOpenBattlePass={() => actions.openPreGameModal('battlepass')}
+        onOpenAuth={() => actions.openAuthModal()}
+        onOpenRegister={() => actions.openAuthModal('register')}
+        onContinueGame={actions.continueSavedGame}
+        onLoadSlot={actions.loadFromSlot}
+        onQuickRejoinMp={(code) => {
+          onSetQuickJoinRoomCode(code);
+          actions.goToMultiplayer('join', code);
+        }}
+        onOpenLeaderboard={() => actions.openPreGameModal('leaderboard')}
+        onStartTutorial={() => actions.openPreGameModal('guide')}
+      />
 
-    const syncFromHash = () => {
-      const route = parseHashRoute(window.location.hash, window.location.search);
-      useGameStore.getState().applyHashRoute(route);
-    };
-
-    window.addEventListener('hashchange', syncFromHash);
-    window.addEventListener('popstate', syncFromHash);
-
-    const unsubscribeAuth = initAuthSessionListener({
-      onProfileSynced: (prof) => {
-        useGameStore.getState().applyUpdatedProfile(prof);
-      },
-      onPasswordRecovery: () => {
-        useGameStore.getState().openAuthModal('set_new_password');
-      },
-      onSignedOut: (guest) => {
-        useGameStore.getState().applyUpdatedProfile(guest);
-      },
-    });
-
-    return () => {
-      window.removeEventListener('hashchange', syncFromHash);
-      window.removeEventListener('popstate', syncFromHash);
-      unsubscribeAuth();
-      audioManager.stopAll(0);
-    };
-  }, []);
-
-  const isPreGameScreen =
-    phase === 'MainMenu' ||
-    phase === 'Setup' ||
-    (phase === 'Lobby' && !lobbyState?.gameStarted);
-  const desiredTrack: AudioTrackKey = isPreGameScreen ? 'lobby' : 'gameplay';
-
-  useEffect(() => {
-    audioManager.setTrack(desiredTrack);
-  }, [desiredTrack]);
-
-  // Niezawodny autozapis co 15 s + beforeunload / visibilitychange (Single Player)
-  useEffect(() => {
-    if (phase !== 'Playing' || isMultiplayer) return;
-
-    const timer = window.setInterval(() => {
-      useGameStore.getState().autosaveNow();
-    }, 15_000);
-
-    const handleBeforeUnload = () => {
-      useGameStore.getState().autosaveNow();
-    };
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        useGameStore.getState().autosaveNow();
-      }
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [phase, isMultiplayer]);
-
-  // Skróty klawiszowe (Spacja = pauza, 1-4 = prędkość, B = buduj, R = droga, C = klonuj, Esc = anuluj/zamknij)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const st = useGameStore.getState();
-      if (st.phase !== 'Playing' || !st.gameState) return;
-      if (['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
-
-      if (e.code === 'Space') {
-        e.preventDefault();
-        st.setSpeed(st.gameState.speed === 0 ? 1 : 0);
-      } else if (e.key === '1') {
-        st.setSpeed(0.5);
-      } else if (e.key === '2') {
-        st.setSpeed(1);
-      } else if (e.key === '3') {
-        st.setSpeed(2);
-      } else if (e.key === '4') {
-        st.setSpeed(5);
-      } else if (e.code === 'KeyB') {
-        const sp = st.selectedPlotId
-          ? st.gameState.plots.find((p) => p.id === st.selectedPlotId)
-          : null;
-        if (sp && sp.ownerId === st.localPlayerId && !sp.building && !sp.hasRoad) {
-          st.setShowBuildSelector(true);
-        }
-      } else if (e.code === 'KeyR') {
-        st.setMapToolMode(st.mapToolMode === 'road_local' ? 'normal' : 'road_local');
-      } else if (e.code === 'KeyC') {
-        const sp = st.selectedPlotId
-          ? st.gameState.plots.find((p) => p.id === st.selectedPlotId)
-          : null;
-        if (sp?.building && sp.ownerId === st.localPlayerId && !sp.building.destroyedRuins) {
-          st.setCloneBlueprintSource({
-            buildingId: sp.building.id,
-            buildingType: sp.building.type,
-            includeUpgrades: true,
-          });
-        }
-      } else if (e.key === 'Escape') {
-        if (st.targetMode) st.setTargetMode(null);
-        else if (st.cloneBlueprintSource) st.setCloneBlueprintSource(null);
-        else if (st.cloneBuildingType) st.setCloneBuildingType(null);
-        else if (st.mapToolMode !== 'normal') st.setMapToolMode('normal');
-        else if (st.areaSelectedPlotIds.length > 0) st.setAreaSelectedPlotIds([]);
-        else if (st.showProfileModal) st.setShowProfileModal(false);
-        else if (st.showAuthModal) st.setShowAuthModal(false);
-        else if (st.showTutorialModal) st.setShowTutorialModal(false);
-        else if (st.showUtilityPopover) st.setShowUtilityPopover(false);
-        else if (st.inspectedResource) st.setInspectedResource(null);
-        else if (st.activeModal !== 'none') st.setActiveModal('none');
-        else if (st.showBuildSelector) {
-          st.setHoveredBuildType(null);
-          st.setShowBuildSelector(false);
-        } else st.selectPlot(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
-  useGameLoop(
-    phase,
-    gameState?.speed ?? 0,
-    !isMultiplayer || isHost,
-    actions.tickSimulation,
-    actions.tickSecond
-  );
-
-  // ─── Ekrany przed grą ──────────────────────────────────────────────────────
-  if (phase === 'MainMenu') {
-    return (
-      <>
-        {showSplash && <SplashIntro onFinish={() => setShowSplash(false)} />}
-        <MainMenu
+      {inviteRoomCode && (
+        <QuickJoinModal
+          roomCode={inviteRoomCode}
           activeProfile={activeProfile}
-          hasSavedGame={savedAvailable}
-          latestSaveMeta={latestSaveMeta}
-          saveSlots={saveSlotsMeta}
-          lastMpSession={lastMpSession}
-          onNewSinglePlayer={actions.goToSetup}
-          onOpenMultiplayer={() => {
-            setQuickJoinRoomCode(null);
-            actions.goToMultiplayer('choose');
+          onJoin={({ roomCode, playerName, companyName, password }) => {
+            onDismissInvite();
+            onSetQuickJoinRoomCode(roomCode);
+            actions.goToMultiplayer('join', roomCode);
+            void actions.joinMultiplayerRoom(roomCode, playerName, companyName, '#38bdf8', {
+              password,
+            });
           }}
-          onOpenWeeklyChallenge={() => actions.openPreGameModal('weekly')}
-          onOpenProfile={() => actions.openPreGameModal('profile')}
-          onOpenShop={() => actions.openPreGameModal('shop')}
-          onOpenBattlePass={() => actions.openPreGameModal('battlepass')}
-          onOpenAuth={() => actions.openAuthModal()}
-          onOpenRegister={() => actions.openAuthModal('register')}
-          onContinueGame={actions.continueSavedGame}
-          onLoadSlot={actions.loadFromSlot}
-          onQuickRejoinMp={(code) => {
-            setQuickJoinRoomCode(code);
+          onOpenFullLobby={(code) => {
+            onDismissInvite();
+            onSetQuickJoinRoomCode(code);
             actions.goToMultiplayer('join', code);
           }}
-          onOpenLeaderboard={() => actions.openPreGameModal('leaderboard')}
-          onStartTutorial={() => actions.openPreGameModal('guide')}
+          onClose={onDismissInvite}
         />
+      )}
+
+      <Suspense fallback={<ModalFallback />}>
         {activeModal === 'leaderboard' && (
           <LeaderboardPanel
             gameState={null}
             activeProfile={activeProfile}
             onOpenAuth={() => actions.openAuthModal()}
-          onOpenRegister={() => actions.openAuthModal('register')}
+            onOpenRegister={() => actions.openAuthModal('register')}
             onClose={actions.closePreGameModal}
           />
         )}
@@ -278,6 +187,7 @@ export function App() {
           <TutorialModal
             onClose={actions.closePreGameModal}
             onStartTrainingMap={() => {
+              trackEvent('training_map_start');
               actions.setShowTutorialModal(false);
               actions.startQuickTutorialGame();
             }}
@@ -325,24 +235,45 @@ export function App() {
         {showWeeklyModal && (
           <WeeklyChallengeModal
             profile={activeProfile}
-            onStartChallenge={() => actions.startWeeklyChallengeGame()}
+            onStartChallenge={() => {
+              trackEvent('weekly_challenge_start');
+              actions.startWeeklyChallengeGame();
+            }}
             onClose={actions.closePreGameModal}
           />
         )}
-      </>
-    );
-  }
+      </Suspense>
+    </>
+  );
+};
 
-  if (phase === 'Setup') {
-    return (
-      <>
-        <GameSetup
-          activeProfile={activeProfile}
-          defaultPlayerName={!activeProfile.isGuest ? activeProfile.nick : undefined}
-          onOpenShop={() => actions.openPreGameModal('shop')}
-          onStart={actions.startSinglePlayer}
-          onBack={actions.goToMenu}
-        />
+const SetupScreen: React.FC = () => {
+  const activeProfile = useGameStore((s) => s.activeProfile);
+  const showShopModal = useGameStore((s) => s.showShopModal);
+  const actions = useGameStore.getState();
+
+  return (
+    <>
+      <GameSetup
+        activeProfile={activeProfile}
+        defaultPlayerName={!activeProfile.isGuest ? activeProfile.nick : undefined}
+        onOpenShop={() => actions.openPreGameModal('shop')}
+        onStart={(...args) => {
+          if (args[0]?.mode === 'ranked_1h_autarky') {
+            trackEvent('ranked_1h_start');
+            void actions.startRanked1hLeagueGame({
+              playerName: args[1],
+              companyName: args[2],
+              color: args[3],
+            });
+            return;
+          }
+          trackEvent('sp_match_start', { mode: args[0]?.mode, scenario: args[0]?.scenarioId });
+          actions.startSinglePlayer(...args);
+        }}
+        onBack={actions.goToMenu}
+      />
+      <Suspense fallback={<ModalFallback />}>
         {showShopModal && (
           <ShopModal
             profile={activeProfile}
@@ -350,46 +281,310 @@ export function App() {
             onClose={actions.closePreGameModal}
           />
         )}
-      </>
-    );
-  }
+      </Suspense>
+    </>
+  );
+};
 
-  if (phase === 'Lobby' && !lobbyState?.gameStarted) {
-    const resolvedRoom = quickJoinRoomCode ?? initialRoomCode;
-    return (
-      <>
-        <MultiplayerLobby
-          key={resolvedRoom ?? 'lobby'}
-          activeProfile={activeProfile}
-          initialRoomCode={resolvedRoom}
-          activeTab={mpLobbyTab}
-          onChangeTab={actions.setMpLobbyTab}
-          lastMpSession={lastMpSession}
-          lobbyState={lobbyState}
-          isHost={isHost}
-          localPlayerId={localPlayerId}
-          onCreateRoom={actions.createMultiplayerRoom}
-          onJoinRoom={actions.joinMultiplayerRoom}
-          onStartMatch={actions.startMultiplayerMatch}
-          onOpenTutorial={() => actions.openPreGameModal('guide')}
-          onOpenShop={() => actions.openPreGameModal('shop')}
-          onLeave={actions.leaveMultiplayer}
+const LobbyScreen: React.FC<{ quickJoinRoomCode: string | null }> = ({ quickJoinRoomCode }) => {
+  const activeProfile = useGameStore((s) => s.activeProfile);
+  const initialRoomCode = useGameStore((s) => s.initialRoomCode);
+  const mpLobbyTab = useGameStore((s) => s.mpLobbyTab);
+  const lastMpSession = useGameStore((s) => s.lastMpSession);
+  const lobbyState = useGameStore((s) => s.lobbyState);
+  const isHost = useGameStore((s) => s.isHost);
+  const localPlayerId = useGameStore((s) => s.localPlayerId);
+  const showTutorialModal = useGameStore((s) => s.showTutorialModal);
+  const showShopModal = useGameStore((s) => s.showShopModal);
+  const actions = useGameStore.getState();
+
+  const resolvedRoom = quickJoinRoomCode ?? initialRoomCode;
+
+  return (
+    <Suspense fallback={<ModalFallback />}>
+      <MultiplayerLobby
+        key={resolvedRoom ?? 'lobby'}
+        activeProfile={activeProfile}
+        initialRoomCode={resolvedRoom}
+        activeTab={mpLobbyTab}
+        onChangeTab={actions.setMpLobbyTab}
+        lastMpSession={lastMpSession}
+        lobbyState={lobbyState}
+        isHost={isHost}
+        localPlayerId={localPlayerId}
+        onCreateRoom={actions.createMultiplayerRoom}
+        onJoinRoom={actions.joinMultiplayerRoom}
+        onStartMatch={() => {
+          trackEvent('mp_match_start', { scenario: lobbyState?.scenarioId });
+          actions.startMultiplayerMatch();
+        }}
+        onOpenTutorial={() => actions.openPreGameModal('guide')}
+        onOpenShop={() => actions.openPreGameModal('shop')}
+        onLeave={actions.leaveMultiplayer}
+      />
+      {showTutorialModal && <TutorialModal inLobby onClose={actions.closePreGameModal} />}
+      {showShopModal && (
+        <ShopModal
+          profile={activeProfile}
+          onUpdateProfile={actions.applyUpdatedProfile}
+          onClose={actions.closePreGameModal}
         />
-        {showTutorialModal && (
-          <TutorialModal inLobby onClose={actions.closePreGameModal} />
-        )}
-        {showShopModal && (
-          <ShopModal
-            profile={activeProfile}
-            onUpdateProfile={actions.applyUpdatedProfile}
-            onClose={actions.closePreGameModal}
-          />
-        )}
-      </>
-    );
-  }
+      )}
+    </Suspense>
+  );
+};
 
-  if (!gameState) {
+const PlayingScreen: React.FC = () => {
+  const gameState = useGameStore((s) => s.gameState);
+  const selectedPlotId = useGameStore((s) => s.selectedPlotId);
+  const showBuildSelector = useGameStore((s) => s.showBuildSelector);
+  const activeModal = useGameStore((s) => s.activeModal);
+  const inspectedResource = useGameStore((s) => s.inspectedResource);
+  const showTutorial = useGameStore((s) => s.showTutorial);
+  const tutorialStep = useGameStore((s) => s.tutorialStep);
+  const showVictoryModal = useGameStore((s) => s.showVictoryModal);
+  const isMultiplayer = useGameStore((s) => s.isMultiplayer);
+  const isHost = useGameStore((s) => s.isHost);
+  const localPlayerId = useGameStore((s) => s.localPlayerId);
+  const lobbyState = useGameStore((s) => s.lobbyState);
+  const toast = useGameStore((s) => s.toast);
+  const saveSlotsMeta = useGameStore((s) => s.saveSlotsMeta);
+  const showTransportRoutes = useGameStore((s) => s.showTransportRoutes);
+  const showUtilityPopover = useGameStore((s) => s.showUtilityPopover);
+  const heatmapMode = useGameStore((s) => s.heatmapMode);
+  const targetMode = useGameStore((s) => s.targetMode);
+  const cloneBuildingType = useGameStore((s) => s.cloneBuildingType);
+  const focusRequest = useGameStore((s) => s.focusRequest);
+  const showTutorialModal = useGameStore((s) => s.showTutorialModal);
+  const pinnedResources = useGameStore((s) => s.pinnedResources);
+  const activeProfile = useGameStore((s) => s.activeProfile);
+  const showAuthModal = useGameStore((s) => s.showAuthModal);
+  const authModalMode = useGameStore((s) => s.authModalMode);
+  const showProfileModal = useGameStore((s) => s.showProfileModal);
+  const showShopModal = useGameStore((s) => s.showShopModal);
+  const showBattlePassModal = useGameStore((s) => s.showBattlePassModal);
+  const lastMatchRewardSummary = useGameStore((s) => s.lastMatchRewardSummary);
+  const mapToolMode = useGameStore((s) => s.mapToolMode);
+  const areaSelectedPlotIds = useGameStore((s) => s.areaSelectedPlotIds);
+  const hoveredBuildType = useGameStore((s) => s.hoveredBuildType);
+  const cloneBlueprintSource = useGameStore((s) => s.cloneBlueprintSource);
+  const performanceMode = useGameStore((s) => s.performanceMode);
+  const mpSyncHealth = useGameStore((s) => s.mpSyncHealth);
+
+  const [financeInitialTab, setFinanceInitialTab] = useState<
+    'pnl' | 'balance' | 'stocks' | 'grey'
+  >('pnl');
+  const [chatOpen, setChatOpen] = useState(false);
+  const [seenChatCount, setSeenChatCount] = useState(0);
+
+  const actions = useGameStore.getState();
+  const { isMobile } = useResponsive();
+  const { t, lang } = useI18n();
+
+  // Niezawodny autozapis co 15 s (SP + MP Host) + ostrzeżenie beforeunload dla aktywnego Hosta MP
+  useEffect(() => {
+    const canAutosave = !isMultiplayer || isHost;
+    const timer = canAutosave
+      ? window.setInterval(() => {
+          useGameStore.getState().autosaveNow();
+        }, 15_000)
+      : null;
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (canAutosave) {
+        useGameStore.getState().autosaveNow();
+      }
+      if (isMultiplayer && isHost && useGameStore.getState().gameState) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && canAutosave) {
+        useGameStore.getState().autosaveNow();
+      }
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      if (timer !== null) clearInterval(timer);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isMultiplayer, isHost]);
+
+  useEffect(() => {
+    if (showVictoryModal && gameState) {
+      const won = gameState.winnerId === localPlayerId;
+      trackEvent(won ? 'match_victory' : 'match_defeat', {
+        mode: gameState.settings.mode,
+        scenario: gameState.settings.scenarioId,
+        mp: isMultiplayer,
+      });
+    }
+  }, [showVictoryModal, gameState, localPlayerId, isMultiplayer]);
+
+  // Stabilne callbacki dla React.memo dzieci (TopTicker, GameCanvas, BuildingPanel)
+  const handleToggleUtilityPopover = useCallback(() => {
+    const st = useGameStore.getState();
+    st.setShowUtilityPopover(!st.showUtilityPopover);
+  }, []);
+
+  const handleOpenFullBalance = useCallback(() => {
+    setFinanceInitialTab('balance');
+    useGameStore.getState().setActiveModal('finance');
+  }, []);
+
+  const handleOpenOffersModal = useCallback(() => {
+    useGameStore.getState().setActiveModal('contracts');
+  }, []);
+
+  const handleOpenInfluenceModal = useCallback(() => {
+    useGameStore.getState().setActiveModal('influence');
+  }, []);
+
+  const handleOpenTutorial = useCallback(() => {
+    useGameStore.getState().setShowTutorialModal(true);
+  }, []);
+
+  const handleSaveOrMenu = useCallback(() => {
+    const st = useGameStore.getState();
+    st.refreshSavesMeta();
+    st.setActiveModal('save');
+  }, []);
+
+  const handleCancelSpecialMode = useCallback(() => {
+    const st = useGameStore.getState();
+    st.setTargetMode(null);
+    st.setCloneBlueprintSource(null);
+    st.setCloneBuildingType(null);
+    st.setMapToolMode('normal');
+    st.setAreaSelectedPlotIds([]);
+  }, []);
+
+  const handleToggleCloneUpgrades = useCallback((inc: boolean) => {
+    const st = useGameStore.getState();
+    if (st.cloneBlueprintSource) {
+      st.setCloneBlueprintSource({
+        ...st.cloneBlueprintSource,
+        includeUpgrades: inc,
+      });
+    }
+  }, []);
+
+  const handleCanvasSelectPlot = useCallback((plotId: string | null) => {
+    const st = useGameStore.getState();
+    if (st.cloneBlueprintSource && plotId) {
+      st.cloneBuilding(
+        plotId,
+        st.cloneBlueprintSource.buildingId,
+        st.cloneBlueprintSource.includeUpgrades
+      );
+      return;
+    }
+    if (st.cloneBuildingType && plotId && st.gameState) {
+      const target = st.gameState.plots.find((p) => p.id === plotId);
+      if (target && target.ownerId === st.localPlayerId && !target.building) {
+        st.buildOnPlot(plotId, st.cloneBuildingType);
+        st.setCloneBuildingType(null);
+        st.selectPlot(plotId);
+        return;
+      }
+      st.setCloneBuildingType(null);
+    }
+    st.selectPlot(plotId);
+  }, []);
+
+  const handleCanvasTargetPlot = useCallback((plotId: string) => {
+    const st = useGameStore.getState();
+    if (st.targetMode === 'missile') st.launchTacticalMissile(plotId);
+    else if (st.targetMode === 'nuke') st.launchNuclearStrike(plotId);
+    else if (
+      st.targetMode === 'silo_tactical' &&
+      st.gameState?.settings.scenarioId === 'missile_warfare'
+    ) {
+      st.launchSiloMissile('tactical_emp', plotId);
+    } else if (
+      st.targetMode === 'silo_strategic' &&
+      st.gameState?.settings.scenarioId === 'missile_warfare'
+    ) {
+      st.launchSiloMissile('strategic_ballistic', plotId);
+    }
+  }, []);
+
+  const handleInspectResource = useCallback(
+    (rp: NonNullable<typeof inspectedResource>) => {
+      useGameStore.getState().setInspectedResource(rp);
+    },
+    []
+  );
+
+  const handleProposeContractInline = useCallback(
+    (
+      partnerId: string,
+      resource: Parameters<typeof actions.proposeContract>[1],
+      qty: number,
+      price: number,
+      duration: number,
+      isSelling: boolean,
+      kind?: 'recurring' | 'standing'
+    ) => {
+      useGameStore.getState().proposeContract(partnerId, resource, qty, price, duration, isSelling, {
+        kind: kind ?? (duration >= 900_000 ? 'standing' : 'recurring'),
+      });
+    },
+    []
+  );
+
+  const handleCloseSidePanel = useCallback(() => {
+    useGameStore.getState().selectPlot(null);
+  }, []);
+
+  const handleOpenB2BMarket = useCallback(() => {
+    useGameStore.getState().setActiveModal('contracts');
+  }, []);
+
+  const handleCloneBuildingClick = useCallback(
+    (bType: Parameters<typeof actions.setCloneBuildingType>[0]) => {
+      const st = useGameStore.getState();
+      st.setCloneBuildingType(bType);
+      st.showToast(true, t('app.cloneToast'));
+    },
+    [t]
+  );
+
+  const handleStartCloneBlueprint = useCallback(
+    (
+      buildingId: string,
+      buildingType: NonNullable<typeof cloneBlueprintSource>['buildingType']
+    ) => {
+      const st = useGameStore.getState();
+      st.setCloneBlueprintSource({ buildingId, buildingType, includeUpgrades: true });
+      st.showToast(true, t('app.cloneBlueprintToast'));
+    },
+    [t]
+  );
+
+  const handleStartSiloTarget = useCallback(
+    (missileKind: 'tactical_emp' | 'strategic_ballistic', sourcePlotId: string) => {
+      useGameStore
+        .getState()
+        .setTargetMode(
+          missileKind === 'strategic_ballistic' ? 'silo_strategic' : 'silo_tactical',
+          sourcePlotId
+        );
+    },
+    []
+  );
+
+  const currentPlayer = useMemo(
+    () => (gameState ? getLocalPlayer(gameState, localPlayerId) : null),
+    [gameState, localPlayerId]
+  );
+
+  if (!gameState || !currentPlayer) {
     if (isMultiplayer) {
       return (
         <div className="min-h-screen w-full bg-[#080c14] text-slate-100 flex items-center justify-center p-6">
@@ -424,7 +619,6 @@ export function App() {
     return null;
   }
 
-  const currentPlayer = getLocalPlayer(gameState, localPlayerId);
   const selectedPlot = selectedPlotId
     ? gameState.plots.find((p) => p.id === selectedPlotId) ?? null
     : null;
@@ -435,7 +629,8 @@ export function App() {
       (c.status === 'pending' || c.status === 'proposed') &&
       (c.responderId
         ? c.responderId === currentPlayer.id
-        : c.proposerId !== currentPlayer.id && (c.sellerId === currentPlayer.id || c.buyerId === currentPlayer.id))
+        : c.proposerId !== currentPlayer.id &&
+          (c.sellerId === currentPlayer.id || c.buyerId === currentPlayer.id))
   ).length;
   const pendingPlotOffersCount = gameState.plotOffers.filter(
     (o) =>
@@ -444,38 +639,6 @@ export function App() {
   ).length;
   const chatTotalCount = gameState.chatMessages?.length ?? 0;
   const unreadChatCount = chatOpen ? 0 : Math.max(0, chatTotalCount - seenChatCount);
-
-  const handleCanvasSelectPlot = (plotId: string | null) => {
-    if (cloneBlueprintSource && plotId) {
-      actions.cloneBuilding(
-        plotId,
-        cloneBlueprintSource.buildingId,
-        cloneBlueprintSource.includeUpgrades
-      );
-      return;
-    }
-    if (cloneBuildingType && plotId) {
-      const target = gameState.plots.find((p) => p.id === plotId);
-      if (target && target.ownerId === currentPlayer.id && !target.building) {
-        actions.buildOnPlot(plotId, cloneBuildingType);
-        actions.setCloneBuildingType(null);
-        actions.selectPlot(plotId);
-        return;
-      }
-      actions.setCloneBuildingType(null);
-    }
-    actions.selectPlot(plotId);
-  };
-
-  const handleCanvasTargetPlot = (plotId: string) => {
-    if (targetMode === 'missile') actions.launchTacticalMissile(plotId);
-    else if (targetMode === 'nuke') actions.launchNuclearStrike(plotId);
-    else if (targetMode === 'silo_tactical' && gameState.settings.scenarioId === 'missile_warfare') {
-      actions.launchSiloMissile('tactical_emp', plotId);
-    } else if (targetMode === 'silo_strategic' && gameState.settings.scenarioId === 'missile_warfare') {
-      actions.launchSiloMissile('strategic_ballistic', plotId);
-    }
-  };
 
   const sidePanelContent = selectedPlot ? (
     selectedPlot.building ? (
@@ -502,30 +665,18 @@ export function App() {
         onBuyServiceVehicle={actions.buyServiceVehicle}
         onDemolish={actions.demolishBuilding}
         onRebuildRuins={actions.rebuildRuins}
-        onCloneBuilding={(bType) => {
-          actions.setCloneBuildingType(bType);
-          actions.showToast(true, t('app.cloneToast'));
-        }}
-        onStartCloneBlueprint={(buildingId, buildingType) => {
-          actions.setCloneBlueprintSource({ buildingId, buildingType, includeUpgrades: true });
-          actions.showToast(true, t('app.cloneBlueprintToast'));
-        }}
+        onCloneBuilding={handleCloneBuildingClick}
+        onStartCloneBlueprint={handleStartCloneBlueprint}
         onToggleInsurance={actions.toggleInsurance}
         onToggleEmergencyFuelImport={actions.toggleEmergencyFuelImport}
         onRevealFogPlot={actions.revealFogPlot}
-        onOpenB2BMarket={() => actions.setActiveModal('contracts')}
+        onOpenB2BMarket={handleOpenB2BMarket}
         onProposePlotOffer={actions.proposePlotOffer}
-        onProposeContract={actions.proposeContract}
+        onProposeContract={handleProposeContractInline}
         onStartSiloMissileTarget={
-          gameState.settings.scenarioId === 'missile_warfare'
-            ? (missileKind, sourcePlotId) =>
-                actions.setTargetMode(
-                  missileKind === 'strategic_ballistic' ? 'silo_strategic' : 'silo_tactical',
-                  sourcePlotId
-                )
-            : undefined
+          gameState.settings.scenarioId === 'missile_warfare' ? handleStartSiloTarget : undefined
         }
-        onClose={() => actions.selectPlot(null)}
+        onClose={handleCloseSidePanel}
       />
     ) : showBuildSelector ? (
       <BuildSelector
@@ -555,7 +706,7 @@ export function App() {
         onRevealFogPlot={actions.revealFogPlot}
         onProposePlotOffer={actions.proposePlotOffer}
         onOpenBuildSelector={() => actions.setShowBuildSelector(true)}
-        onClose={() => actions.selectPlot(null)}
+        onClose={handleCloseSidePanel}
       />
     )
   ) : null;
@@ -581,6 +732,7 @@ export function App() {
   ];
 
   const rightPanelOpen = !isMobile && Boolean(sidePanelContent);
+  const isRanked1h = isRanked1hMode(gameState.settings.mode);
 
   return (
     <div className="relative w-screen h-dvh bg-[#080c14] text-slate-100 overflow-hidden select-none">
@@ -597,32 +749,23 @@ export function App() {
         showTransportRoutes={showTransportRoutes}
         pinnedResources={pinnedResources}
         onTogglePinResource={actions.togglePinResource}
-        onToggleUtilityPopover={() => actions.setShowUtilityPopover(!showUtilityPopover)}
+        onToggleUtilityPopover={handleToggleUtilityPopover}
         onToggleTransportRoutes={actions.toggleTransportRoutes}
-        onOpenFullBalance={() => {
-          setFinanceInitialTab('balance');
-          actions.setActiveModal('finance');
-        }}
-        onOpenOffersModal={() => actions.setActiveModal('contracts')}
-        onOpenInfluenceModal={() => actions.setActiveModal('influence')}
+        onOpenFullBalance={handleOpenFullBalance}
+        onOpenOffersModal={handleOpenOffersModal}
+        onOpenInfluenceModal={handleOpenInfluenceModal}
         onPlaceAuctionBid={actions.placeAuctionBid}
         onFocusPlot={actions.focusPlot}
-        onOpenTutorial={() => actions.setShowTutorialModal(true)}
+        onOpenTutorial={handleOpenTutorial}
         onSetSpeed={actions.setSpeed}
         onRequestSpeed={actions.requestSpeedChange}
         onAcceptSpeedRequest={actions.setSpeed}
         onDismissSpeedRequest={actions.dismissSpeedRequest}
         onStartSpeedVote={actions.startSpeedVote}
         onCastSpeedVote={actions.castSpeedVote}
-        onInspectResource={(rp) => actions.setInspectedResource(rp)}
-        onSaveGame={() => {
-          actions.refreshSavesMeta();
-          actions.setActiveModal('save');
-        }}
-        onOpenMenu={() => {
-          actions.refreshSavesMeta();
-          actions.setActiveModal('save');
-        }}
+        onInspectResource={handleInspectResource}
+        onSaveGame={handleSaveOrMenu}
+        onOpenMenu={handleSaveOrMenu}
       />
 
       {/* Stały obszar roboczy MapCanvas — całkowicie odseparowany od jakichkolwiek zmian nagłówka */}
@@ -642,13 +785,7 @@ export function App() {
             focusRequest={focusRequest}
             rightPanelOpen={rightPanelOpen}
             performanceMode={performanceMode}
-            onCancelSpecialMode={() => {
-              actions.setTargetMode(null);
-              actions.setCloneBlueprintSource(null);
-              actions.setCloneBuildingType(null);
-              actions.setMapToolMode('normal');
-              actions.setAreaSelectedPlotIds([]);
-            }}
+            onCancelSpecialMode={handleCancelSpecialMode}
             onTargetPlot={handleCanvasTargetPlot}
             onChangeHeatmapMode={actions.setHeatmapMode}
             onChangeMapToolMode={actions.setMapToolMode}
@@ -656,14 +793,7 @@ export function App() {
             onBatchBuyPlots={actions.batchBuyPlots}
             onBatchSurveyPlots={actions.batchSurveyPlots}
             onBatchBuildRoad={actions.batchBuildRoad}
-            onToggleCloneUpgrades={(inc) => {
-              if (cloneBlueprintSource) {
-                actions.setCloneBlueprintSource({
-                  ...cloneBlueprintSource,
-                  includeUpgrades: inc,
-                });
-              }
-            }}
+            onToggleCloneUpgrades={handleToggleCloneUpgrades}
             onSelectPlot={handleCanvasSelectPlot}
           />
 
@@ -714,7 +844,7 @@ export function App() {
             </button>
           )}
 
-          {/* Powiadomienia (Toast) */}
+          {/* Powiadomienia akcji (Toast) */}
           {toast && (
             <div
               className={`absolute top-14 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-lg border shadow-xl text-xs font-medium backdrop-blur-md animate-fadeIn ${
@@ -799,6 +929,9 @@ export function App() {
         </div>
       </div>
 
+      {/* Kolejka powiadomień silnika (state.notifications -> auto-znikanie 4.8s) */}
+      <NotificationToasts notifications={gameState.notifications} />
+
       {/* Wysuwana dolna szuflada na Telefonach */}
       {isMobile && sidePanelContent && (
         <BottomSheet
@@ -814,13 +947,13 @@ export function App() {
                   y: selectedPlot?.gridY ?? 0,
                 })
           }
-          onClose={() => actions.selectPlot(null)}
+          onClose={handleCloseSidePanel}
         >
           {sidePanelContent}
         </BottomSheet>
       )}
 
-      {/* Okna modalne makro-systemów */}
+      {/* Okna modalne makro-systemów (Lazy-loaded) */}
       {inspectedResource && (
         <PriceChartModal
           resource={
@@ -831,100 +964,188 @@ export function App() {
         />
       )}
 
-      {activeModal === 'newspaper' && (
-        <NewspaperPanel
-          gameState={gameState}
-          onMarkRead={actions.markNewsRead}
-          onFocusPlot={actions.focusPlot}
-          onClose={() => actions.setActiveModal('none')}
-        />
-      )}
+      <Suspense fallback={<ModalFallback />}>
+        {activeModal === 'newspaper' && (
+          <NewspaperPanel
+            gameState={gameState}
+            onMarkRead={actions.markNewsRead}
+            onFocusPlot={actions.focusPlot}
+            onClose={() => actions.setActiveModal('none')}
+          />
+        )}
 
-      {activeModal === 'tech' && (
-        <TechTreePanel
-          gameState={gameState}
-          currentPlayer={currentPlayer}
-          onResearchTech={actions.researchGlobalTech}
-          onClose={() => actions.setActiveModal('none')}
-        />
-      )}
+        {activeModal === 'tech' && (
+          <TechTreePanel
+            gameState={gameState}
+            currentPlayer={currentPlayer}
+            onResearchTech={actions.researchGlobalTech}
+            onClose={() => actions.setActiveModal('none')}
+          />
+        )}
 
-      {activeModal === 'entrepreneur' && (
-        <EntrepreneurPanel
-          gameState={gameState}
-          currentPlayer={currentPlayer}
-          onUnlockSkill={actions.unlockSkill}
-          onClose={() => actions.setActiveModal('none')}
-        />
-      )}
+        {activeModal === 'entrepreneur' && (
+          <EntrepreneurPanel
+            gameState={gameState}
+            currentPlayer={currentPlayer}
+            onUnlockSkill={actions.unlockSkill}
+            onClose={() => actions.setActiveModal('none')}
+          />
+        )}
 
-      {activeModal === 'influence' && (
-        <InfluencePanel
-          gameState={gameState}
-          currentPlayer={currentPlayer}
-          onExecuteAction={actions.executeInfluence}
-          onLobbyElection={actions.lobbyElection}
-          onStartMissileTarget={() => actions.setTargetMode('missile')}
-          onStartNuclearProject={actions.startNuclearProject}
-          onStartNuclearStrikeTarget={() => actions.setTargetMode('nuke')}
-          onStartSiloMissileTarget={
-            gameState.settings.scenarioId === 'missile_warfare'
-              ? (missileKind) => {
-                  actions.setActiveModal('none');
-                  actions.setTargetMode(
-                    missileKind === 'strategic_ballistic' ? 'silo_strategic' : 'silo_tactical'
-                  );
-                }
-              : undefined
-          }
-          onCreateCoalition={actions.createCoalition}
-          onInviteCoalition={actions.inviteCoalition}
-          onRespondCoalitionInvite={actions.respondCoalitionInvite}
-          onLeaveCoalition={actions.leaveCoalition}
-          onToggleCoalitionGeology={actions.toggleCoalitionGeology}
-          onProposeNAP={actions.proposeNAP}
-          onAcceptNAP={actions.acceptNAP}
-          onImposeEmbargo={actions.imposeEmbargo}
-          onClose={() => actions.setActiveModal('none')}
-        />
-      )}
+        {activeModal === 'influence' && (
+          <InfluencePanel
+            gameState={gameState}
+            currentPlayer={currentPlayer}
+            onExecuteAction={actions.executeInfluence}
+            onLobbyElection={actions.lobbyElection}
+            onStartMissileTarget={() => actions.setTargetMode('missile')}
+            onStartNuclearProject={actions.startNuclearProject}
+            onStartNuclearStrikeTarget={() => actions.setTargetMode('nuke')}
+            onStartSiloMissileTarget={
+              gameState.settings.scenarioId === 'missile_warfare'
+                ? (missileKind) => {
+                    actions.setActiveModal('none');
+                    actions.setTargetMode(
+                      missileKind === 'strategic_ballistic' ? 'silo_strategic' : 'silo_tactical'
+                    );
+                  }
+                : undefined
+            }
+            onCreateCoalition={actions.createCoalition}
+            onInviteCoalition={actions.inviteCoalition}
+            onRespondCoalitionInvite={actions.respondCoalitionInvite}
+            onLeaveCoalition={actions.leaveCoalition}
+            onToggleCoalitionGeology={actions.toggleCoalitionGeology}
+            onProposeNAP={actions.proposeNAP}
+            onAcceptNAP={actions.acceptNAP}
+            onImposeEmbargo={actions.imposeEmbargo}
+            onClose={() => actions.setActiveModal('none')}
+          />
+        )}
 
-      {activeModal === 'finance' && (
-        <FinancePanel
-          gameState={gameState}
-          currentPlayer={currentPlayer}
-          initialTab={financeInitialTab}
-          showTransportRoutes={showTransportRoutes}
-          onToggleTransportRoutes={actions.toggleTransportRoutes}
-          onTakeLoan={actions.takeLoan}
-          onRepayLoan={actions.repayLoan}
-          onSellStock={actions.sellWarehouseStock}
-          onBuyStock={actions.buyWarehouseStock}
-          onTradeCorporateStock={actions.tradeStock}
-          onIssueBond={actions.issueBond}
-          onBuyTreasuryBond={actions.buyTreasuryBond}
-          onRedeemTreasuryBond={actions.redeemTreasuryBond}
-          onGreyMarketAction={actions.greyMarketAction}
-          onApplyAutoRepairTemplate={actions.applyAutoRepairTemplate}
-          onTrainAllCrewsMax={actions.trainAllCrewsMax}
-          onClose={() => actions.setActiveModal('none')}
-        />
-      )}
+        {activeModal === 'finance' && (
+          <FinancePanel
+            gameState={gameState}
+            currentPlayer={currentPlayer}
+            initialTab={financeInitialTab}
+            showTransportRoutes={showTransportRoutes}
+            onToggleTransportRoutes={actions.toggleTransportRoutes}
+            onTakeLoan={actions.takeLoan}
+            onRepayLoan={actions.repayLoan}
+            onSellStock={actions.sellWarehouseStock}
+            onBuyStock={actions.buyWarehouseStock}
+            onTradeCorporateStock={actions.tradeStock}
+            onIssueBond={actions.issueBond}
+            onBuyTreasuryBond={actions.buyTreasuryBond}
+            onRedeemTreasuryBond={actions.redeemTreasuryBond}
+            onGreyMarketAction={actions.greyMarketAction}
+            onApplyAutoRepairTemplate={actions.applyAutoRepairTemplate}
+            onTrainAllCrewsMax={actions.trainAllCrewsMax}
+            onClose={() => actions.setActiveModal('none')}
+          />
+        )}
 
-      {activeModal === 'contracts' && (
-        <ContractsMarketPanel
-          gameState={gameState}
-          currentPlayer={currentPlayer}
-          onPropose={actions.proposeContract}
-          onAccept={actions.acceptContract}
-          onReject={actions.rejectContract}
-          onCancel={actions.cancelContract}
-          onTransferCash={actions.transferCashB2B}
-          onSubmitTender={actions.submitTenderDelivery}
-          onRespondPlotOffer={actions.respondPlotOffer}
-          onClose={() => actions.setActiveModal('none')}
-        />
-      )}
+        {activeModal === 'contracts' && (
+          <ContractsMarketPanel
+            gameState={gameState}
+            currentPlayer={currentPlayer}
+            onPropose={actions.proposeContract}
+            onAccept={actions.acceptContract}
+            onReject={actions.rejectContract}
+            onCancel={actions.cancelContract}
+            onTransferCash={actions.transferCashB2B}
+            onSubmitTender={actions.submitTenderDelivery}
+            onRespondPlotOffer={actions.respondPlotOffer}
+            onClose={() => actions.setActiveModal('none')}
+          />
+        )}
+
+        {showTutorialModal && (
+          <TutorialModal
+            inLobby={isMultiplayer}
+            onClose={() => actions.setShowTutorialModal(false)}
+            onStartTrainingMap={
+              !isMultiplayer
+                ? () => {
+                    actions.setShowTutorialModal(false);
+                    actions.startQuickTutorialGame();
+                  }
+                : undefined
+            }
+          />
+        )}
+
+        {activeModal === 'leaderboard' && (
+          <LeaderboardPanel
+            gameState={gameState}
+            activeProfile={activeProfile}
+            onOpenAuth={() => actions.openAuthModal()}
+            onOpenRegister={() => actions.openAuthModal('register')}
+            onClose={() => actions.setActiveModal('none')}
+          />
+        )}
+
+        {showVictoryModal && activeModal !== 'leaderboard' && (
+          <VictoryModal
+            gameState={gameState}
+            currentPlayer={currentPlayer}
+            isMultiplayer={isMultiplayer}
+            isHost={isHost}
+            isGuestProfile={activeProfile.isGuest}
+            rewardSummary={lastMatchRewardSummary}
+            onContinueEndless={actions.continueEndlessAfterVictory}
+            onRematchMultiplayer={isMultiplayer && isHost ? actions.rematchMultiplayer : undefined}
+            onOpenLeaderboard={() => {
+              actions.setActiveModal('leaderboard');
+            }}
+            onOpenProfile={() => actions.setShowProfileModal(true)}
+            onExitToMenu={actions.goToMenu}
+          />
+        )}
+
+        {showAuthModal && (
+          <AuthModal
+            key={`play_${authModalMode}`}
+            currentProfile={activeProfile}
+            initialMode={authModalMode}
+            onAuthenticated={(prof) => {
+              actions.applyUpdatedProfile(prof);
+              actions.setShowAuthModal(false);
+            }}
+            onClose={() => actions.setShowAuthModal(false)}
+          />
+        )}
+
+        {showProfileModal && (
+          <ProfileModal
+            profile={activeProfile}
+            onUpdateProfile={actions.applyUpdatedProfile}
+            onOpenShop={() => actions.setShowShopModal(true)}
+            onOpenBattlePass={() => actions.setShowBattlePassModal(true)}
+            onOpenAuth={() => {
+              actions.setShowProfileModal(false);
+              actions.setShowAuthModal(true);
+            }}
+            onClose={() => actions.setShowProfileModal(false)}
+          />
+        )}
+
+        {showShopModal && (
+          <ShopModal
+            profile={activeProfile}
+            onUpdateProfile={actions.applyUpdatedProfile}
+            onClose={() => actions.setShowShopModal(false)}
+          />
+        )}
+
+        {showBattlePassModal && (
+          <BattlePassModal
+            profile={activeProfile}
+            onUpdateProfile={actions.applyUpdatedProfile}
+            onClose={() => actions.setShowBattlePassModal(false)}
+          />
+        )}
+      </Suspense>
 
       {isMultiplayer && (
         <MultiplayerChatWidget
@@ -941,25 +1162,12 @@ export function App() {
         />
       )}
 
-      {showTutorialModal && (
-        <TutorialModal
-          inLobby={isMultiplayer}
-          onClose={() => actions.setShowTutorialModal(false)}
-          onStartTrainingMap={
-            !isMultiplayer
-              ? () => {
-                  actions.setShowTutorialModal(false);
-                  actions.startQuickTutorialGame();
-                }
-              : undefined
-          }
-        />
-      )}
-
       {activeModal === 'save' && (
         <PauseSaveModal
           saveSlots={saveSlotsMeta}
           isMultiplayer={isMultiplayer}
+          isRankedIronman={isRanked1h}
+          rankedWeekKey={gameState.rankedWeekKey ?? gameState.settings.rankedWeekKey}
           performanceMode={performanceMode}
           onTogglePerformanceMode={actions.togglePerformanceMode}
           onSaveToSlot={actions.saveToSlot}
@@ -972,21 +1180,14 @@ export function App() {
         />
       )}
 
-      {activeModal === 'leaderboard' && (
-        <LeaderboardPanel
-          gameState={gameState}
-          activeProfile={activeProfile}
-          onOpenAuth={() => actions.openAuthModal()}
-          onOpenRegister={() => actions.openAuthModal('register')}
-          onClose={() => actions.setActiveModal('none')}
-        />
-      )}
-
       {showTutorial && (
         <QuickStart
           step={tutorialStep}
           onNext={actions.nextTutorialStep}
-          onSkip={actions.closeTutorial}
+          onSkip={() => {
+            trackEvent('tutorial_closed', { step: tutorialStep });
+            actions.closeTutorial();
+          }}
         />
       )}
 
@@ -994,72 +1195,179 @@ export function App() {
         <DisconnectModal
           alert={gameState.disconnectAlert}
           isHost={!isMultiplayer || isHost}
+          isMissileWarfare={gameState.settings.scenarioId === 'missile_warfare'}
           onPause={actions.pauseOnDisconnect}
           onTakeoverByAI={actions.takeoverDisconnectedPlayer}
           onDismiss={actions.dismissDisconnectAlert}
         />
       )}
-
-      {showVictoryModal && activeModal !== 'leaderboard' && (
-        <VictoryModal
-          gameState={gameState}
-          currentPlayer={currentPlayer}
-          isMultiplayer={isMultiplayer}
-          isHost={isHost}
-          rewardSummary={lastMatchRewardSummary}
-          onContinueEndless={actions.continueEndlessAfterVictory}
-          onOpenLeaderboard={() => {
-            actions.setActiveModal('leaderboard');
-          }}
-          onOpenProfile={() => actions.setShowProfileModal(true)}
-          onExitToMenu={actions.goToMenu}
-        />
-      )}
-
-      {showAuthModal && (
-        <AuthModal
-          key={`play_${authModalMode}`}
-          currentProfile={activeProfile}
-          initialMode={authModalMode}
-          onAuthenticated={(prof) => {
-            actions.applyUpdatedProfile(prof);
-            actions.setShowAuthModal(false);
-          }}
-          onClose={() => actions.setShowAuthModal(false)}
-        />
-      )}
-
-      {showProfileModal && (
-        <ProfileModal
-          profile={activeProfile}
-          onUpdateProfile={actions.applyUpdatedProfile}
-          onOpenShop={() => actions.setShowShopModal(true)}
-          onOpenBattlePass={() => actions.setShowBattlePassModal(true)}
-          onOpenAuth={() => {
-            actions.setShowProfileModal(false);
-            actions.setShowAuthModal(true);
-          }}
-          onClose={() => actions.setShowProfileModal(false)}
-        />
-      )}
-
-      {showShopModal && (
-        <ShopModal
-          profile={activeProfile}
-          onUpdateProfile={actions.applyUpdatedProfile}
-          onClose={() => actions.setShowShopModal(false)}
-        />
-      )}
-
-      {showBattlePassModal && (
-        <BattlePassModal
-          profile={activeProfile}
-          onUpdateProfile={actions.applyUpdatedProfile}
-          onClose={() => actions.setShowBattlePassModal(false)}
-        />
-      )}
     </div>
   );
+};
+
+export function App() {
+  const phase = useGameStore((s) => s.phase);
+  const gameSpeed = useGameStore((s) => s.gameState?.speed ?? 0);
+  const isMultiplayer = useGameStore((s) => s.isMultiplayer);
+  const isHost = useGameStore((s) => s.isHost);
+  const lobbyGameStarted = useGameStore((s) => Boolean(s.lobbyState?.gameStarted));
+
+  const [quickJoinRoomCode, setQuickJoinRoomCode] = useState<string | null>(null);
+  const [inviteRoomCode, setInviteRoomCode] = useState<string | null>(() =>
+    extractQuickJoinInviteCode()
+  );
+  const [showSplash, setShowSplash] = useState(() =>
+    extractQuickJoinInviteCode() ? false : shouldShowSplashIntro()
+  );
+
+  const actions = useGameStore.getState();
+
+  useEffect(() => {
+    document.title = GAME_CONFIG.title;
+    initTelemetryIfConfigured();
+
+    // Jeśli wejście nastąpiło przez ?join=MD-XXXX, oczyść pasek adresu (stan inviteRoomCode zainicjalizowany w useState)
+    const quickInvite = extractQuickJoinInviteCode(window.location.search);
+    if (quickInvite) {
+      try {
+        const cleanUrl = `${window.location.pathname}${window.location.hash || '#/menu'}`;
+        window.history.replaceState(null, '', cleanUrl);
+      } catch {
+        // Ignore history restrictions
+      }
+    } else {
+      normalizeInitialHashIfEmpty();
+    }
+
+    useGameStore.getState().initNetworkListeners();
+
+    const syncFromHash = () => {
+      const route = parseHashRoute(window.location.hash, window.location.search);
+      useGameStore.getState().applyHashRoute(route);
+    };
+
+    window.addEventListener('hashchange', syncFromHash);
+    window.addEventListener('popstate', syncFromHash);
+
+    const unsubscribeAuth = initAuthSessionListener({
+      onProfileSynced: (prof) => {
+        useGameStore.getState().applyUpdatedProfile(prof);
+      },
+      onPasswordRecovery: () => {
+        useGameStore.getState().openAuthModal('set_new_password');
+      },
+      onSignedOut: (guest) => {
+        useGameStore.getState().applyUpdatedProfile(guest);
+      },
+    });
+
+    return () => {
+      window.removeEventListener('hashchange', syncFromHash);
+      window.removeEventListener('popstate', syncFromHash);
+      unsubscribeAuth();
+      audioManager.stopAll(0);
+    };
+  }, []);
+
+  const isPreGameScreen =
+    phase === 'MainMenu' ||
+    phase === 'Setup' ||
+    (phase === 'Lobby' && !lobbyGameStarted);
+  const desiredTrack: AudioTrackKey = isPreGameScreen ? 'lobby' : 'gameplay';
+
+  useEffect(() => {
+    audioManager.setTrack(desiredTrack);
+  }, [desiredTrack]);
+
+  // Skróty klawiszowe (Spacja = pauza, 1-4 = prędkość, B = buduj, R = droga, C = klonuj, Esc = anuluj/zamknij)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const st = useGameStore.getState();
+      if (st.phase !== 'Playing' || !st.gameState) return;
+      if (['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        st.setSpeed(st.gameState.speed === 0 ? 1 : 0);
+      } else if (e.key === '1') {
+        st.setSpeed(0.5);
+      } else if (e.key === '2') {
+        st.setSpeed(1);
+      } else if (e.key === '3') {
+        st.setSpeed(2);
+      } else if (e.key === '4') {
+        st.setSpeed(5);
+      } else if (e.code === 'KeyB') {
+        const sp = st.selectedPlotId
+          ? st.gameState.plots.find((p) => p.id === st.selectedPlotId)
+          : null;
+        if (sp && sp.ownerId === st.localPlayerId && !sp.building && !sp.hasRoad) {
+          st.setShowBuildSelector(true);
+        }
+      } else if (e.code === 'KeyR') {
+        st.setMapToolMode(st.mapToolMode === 'road_local' ? 'normal' : 'road_local');
+      } else if (e.code === 'KeyC') {
+        const sp = st.selectedPlotId
+          ? st.gameState.plots.find((p) => p.id === st.selectedPlotId)
+          : null;
+        if (sp?.building && sp.ownerId === st.localPlayerId && !sp.building.destroyedRuins) {
+          st.setCloneBlueprintSource({
+            buildingId: sp.building.id,
+            buildingType: sp.building.type,
+            includeUpgrades: true,
+          });
+        }
+      } else if (e.key === 'Escape') {
+        if (st.targetMode) st.setTargetMode(null);
+        else if (st.cloneBlueprintSource) st.setCloneBlueprintSource(null);
+        else if (st.cloneBuildingType) st.setCloneBuildingType(null);
+        else if (st.mapToolMode !== 'normal') st.setMapToolMode('normal');
+        else if (st.areaSelectedPlotIds.length > 0) st.setAreaSelectedPlotIds([]);
+        else if (st.showProfileModal) st.setShowProfileModal(false);
+        else if (st.showAuthModal) st.setShowAuthModal(false);
+        else if (st.showTutorialModal) st.setShowTutorialModal(false);
+        else if (st.showUtilityPopover) st.setShowUtilityPopover(false);
+        else if (st.inspectedResource) st.setInspectedResource(null);
+        else if (st.activeModal !== 'none') st.setActiveModal('none');
+        else if (st.showBuildSelector) {
+          st.setHoveredBuildType(null);
+          st.setShowBuildSelector(false);
+        } else st.selectPlot(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useGameLoop(
+    phase,
+    gameSpeed,
+    !isMultiplayer || isHost,
+    actions.tickSimulation,
+    actions.tickSecond
+  );
+
+  if (phase === 'MainMenu') {
+    return (
+      <MainMenuScreen
+        showSplash={showSplash}
+        onFinishSplash={() => setShowSplash(false)}
+        inviteRoomCode={inviteRoomCode}
+        onDismissInvite={() => setInviteRoomCode(null)}
+        onSetQuickJoinRoomCode={setQuickJoinRoomCode}
+      />
+    );
+  }
+
+  if (phase === 'Setup') {
+    return <SetupScreen />;
+  }
+
+  if (phase === 'Lobby' && !lobbyGameStarted) {
+    return <LobbyScreen quickJoinRoomCode={quickJoinRoomCode} />;
+  }
+
+  return <PlayingScreen />;
 }
 
 export default App;

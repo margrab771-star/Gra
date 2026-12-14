@@ -17,6 +17,8 @@ import type {
   ServiceDispatch,
 } from './types';
 
+export const POLICE_SAFE_ETA_TICKS = 3;
+
 export const POLICE_PROTECTED_BUILDING_TYPES: ReadonlySet<BuildingType> = new Set([
   'jewelryWorkshop',
   'jewelryLuxury',
@@ -299,7 +301,8 @@ export function getSafetyCoverageForPlot(
   const polRes = findBestForKind('police');
   policePlotId = polRes.plotId;
   const policeEta = polRes.eta;
-  const hasPoliceWithinReach = Boolean(policePlotId) && (policeEta ?? 99) <= 8;
+  // Napad niszczy niechroniony obiekt w 4. turze — Policja daje bezpieczną ochronę WYŁĄCZNIE gdy dotrze w <= 3 tury!
+  const hasPoliceWithinReach = Boolean(policePlotId) && (policeEta ?? 99) <= POLICE_SAFE_ETA_TICKS;
 
   return {
     hasFireStation: Boolean(fireStationPlotId),
@@ -632,7 +635,8 @@ export function processHazardsTick(state: GameState): void {
     const heistProne = isPoliceProtectedBuildingType(b.type);
 
     const techMods = getPlayerGlobalTechModifiers(state, owner);
-    const safetyReduction = Math.max(0.2, 1 - techMods.safetyBonus * 0.5);
+    const safetyReduction =
+      Math.max(0.2, 1 - techMods.safetyBonus * 0.5) * (techMods.hasCrisisShield ? 0.65 : 1);
     const damageRisk = b.damagePercent > 45 ? 1.8 : 1.0;
 
     if (hazmatProne && Math.random() < 0.0022 * safetyReduction * damageRisk) {
@@ -660,7 +664,8 @@ export function processHazardsTick(state: GameState): void {
       const patrolShield = coverage.hasPolice
         ? Math.max(0.18, 1 - (policePatrolRatioByOwner.get(owner.id) ?? 0) * 0.58)
         : 1.35;
-      if (Math.random() < 0.009 * crimeFactor * patrolShield) {
+      const crisisShieldRobberyMult = techMods.hasCrisisShield ? 0.72 : 1;
+      if (Math.random() < 0.009 * crimeFactor * patrolShield * crisisShieldRobberyMult) {
         triggerHazardForBuilding(b, 'robbery', coverage, state, plot);
         if (owner.id === state.currentPlayerId) {
           pushHazardNews(state, plot, owner, 'robbery', coverage.hasPolice);

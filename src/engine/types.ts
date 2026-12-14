@@ -4,7 +4,7 @@ export type GamePhase = 'MainMenu' | 'Setup' | 'Lobby' | 'Playing' | 'GameOver';
 
 export type GameSpeed = 0 | 0.5 | 1 | 2 | 5 | 10;
 
-export type GameMode = 'challenge1h' | 'endless' | 'mp_fast' | 'mp_long';
+export type GameMode = 'challenge1h' | 'endless' | 'mp_fast' | 'mp_long' | 'ranked_1h_autarky';
 
 export type CorporationLevel = 1 | 2 | 3 | 4 | 5;
 
@@ -1139,11 +1139,12 @@ export interface LeaderboardEntry {
   score: number;
   mode: GameMode;
   date: string;
+  weekKey?: string;
   isCurrentPlayer?: boolean;
   source?: 'local' | 'supabase';
 }
 
-export type SaveSlotId = 'autosave' | 'slot1' | 'slot2' | 'slot3';
+export type SaveSlotId = 'autosave' | 'slot1' | 'slot2' | 'slot3' | 'ranked_ironman' | 'mp_host_autosave';
 
 export interface SaveSlotMeta {
   slotId: SaveSlotId;
@@ -1151,9 +1152,13 @@ export interface SaveSlotMeta {
   companyName: string;
   mode: GameMode;
   gameDateLabel: string;
+  gameTime?: GameTime;
   challengeTimeRemaining: number;
   netWorth: number;
   savedAt: number;
+  isRankedIronman?: boolean;
+  rankedWeekKey?: string;
+  saveSchemaVersion?: number;
 }
 
 export interface LastMpSession {
@@ -1499,6 +1504,7 @@ export interface GameSettings {
   weeklyTargetNetWorth?: number;
   weeklyMaxYear?: number;
   weeklyBannedBuildings?: BuildingType[];
+  rankedWeekKey?: string;
 }
 
 export interface DisconnectAlert {
@@ -1529,6 +1535,9 @@ export interface SpeedVote {
 }
 
 export interface GameState {
+  saveSchemaVersion?: number;
+  rankedWeekKey?: string;
+  rankedRunId?: string | null;
   phase: GamePhase;
   speed: GameSpeed;
   time: GameTime;

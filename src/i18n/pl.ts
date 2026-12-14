@@ -39,7 +39,7 @@ export const pl = {
   'menu.openLobby': 'Otwórz Lobby →',
   'menu.newSp': 'Nowa Gra (Single Player / AI)',
   'menu.newSpSub': 'Wyzwanie 1h / Endless',
-  'menu.multiplayer': 'Multiplayer Online (WebRTC / P2P)',
+  'menu.multiplayer': 'Multiplayer Online (PvP & Kooperacja)',
   'menu.multiplayerSub': '1–8 Graczy + Koalicje',
   'menu.weeklyChallenge': 'Wyzwanie Tygodnia (Stały Seed Mapy)',
   'menu.weeklySub': 'Ranking · +{xp} XP',

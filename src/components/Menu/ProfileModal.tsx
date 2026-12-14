@@ -27,6 +27,7 @@ import {
   localizeAchievement,
   localizeAchievementCategory,
   localizeCosmetic,
+  localizeDisplayName,
   localizePvPDivisionLabel,
   localizeScenario,
   localizeTitle,
@@ -120,6 +121,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 md:p-4 animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -134,7 +137,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base md:text-lg font-bold text-white truncate">
                   {profile.prestigeLevel > 0 ? '★'.repeat(Math.min(3, profile.prestigeLevel)) + ' ' : ''}
-                  {profile.nick}
+                  {localizeDisplayName(profile.nick, lang)}
                 </h2>
                 <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 font-mono text-[11px] text-amber-300">
                   {t('common.level')} {profile.level} · {profile.xp} XP
@@ -238,7 +241,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     </span>
                     <div>
                       <div className="text-sm font-bold text-white flex items-center gap-2">
-                        <span>{profile.nick}</span>
+                        <span>{localizeDisplayName(profile.nick, lang)}</span>
                         <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[10px]">
                           LVL {profile.level}
                         </span>
@@ -297,7 +300,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 <div className="p-3 rounded-xl bg-[#0b0f17] border border-amber-500/40 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-bold text-amber-300">
-                      ★ {t('prof.prestigeTitle')} ({t('common.level')} {profile.level} / {PRESTIGE_REQUIRED_ACCOUNT_LEVEL})
+                      {t('prof.prestigeTitle')} ({t('common.level')} {profile.level} / {PRESTIGE_REQUIRED_ACCOUNT_LEVEL})
                     </div>
                     <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-200 font-mono text-[10px]">
                       {lang === 'en' ? `Prestige #${profile.prestigeLevel}` : `Prestiż #${profile.prestigeLevel}`}

@@ -72,7 +72,7 @@ export const NewspaperPanel: React.FC<NewspaperPanelProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 md:p-4">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 md:p-4">
       <div className="w-full max-w-4xl max-h-[90dvh] flex flex-col rounded-xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden">
         <div className="shrink-0 px-4 py-3 border-b border-[#243044] bg-[#0b0f17] flex items-center justify-between gap-3">
           <div className="min-w-0">

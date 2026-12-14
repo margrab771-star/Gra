@@ -216,6 +216,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
       performanceMode,
     ]);
 
+    const initialFocusHandledRef = useRef(false);
+
+    useEffect(() => {
+      if (initialFocusHandledRef.current) return;
+      if (focusRequest?.plotId) {
+        initialFocusHandledRef.current = true;
+        return;
+      }
+      const el = containerRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const mapSize = gameState.settings.mapSize;
+      centerOn(rect.width * 0.48, rect.height * 0.45 - mapSize * 14, mapSize > 24 ? 0.85 : 1.05);
+    }, [gameState.settings.mapSize, focusRequest?.plotId, centerOn]);
+
     useEffect(() => {
       if (!focusRequest?.plotId) return;
       const plot = stateRef.current.plots.find((p) => p.id === focusRequest.plotId);
@@ -228,15 +243,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
       const ox = rect.width * 0.5 - (plot.gridX - plot.gridY) * (tw / 2);
       const oy = rect.height * 0.5 - (plot.gridX + plot.gridY) * (th / 2);
       centerOn(ox, oy, targetZoom);
+      initialFocusHandledRef.current = true;
     }, [focusRequest, centerOn, cameraRef]);
-
-    useEffect(() => {
-      const el = containerRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const mapSize = gameState.settings.mapSize;
-      centerOn(rect.width * 0.48, rect.height * 0.45 - mapSize * 14, mapSize > 24 ? 0.85 : 1.05);
-    }, [gameState.settings.mapSize, centerOn]);
 
     useEffect(() => {
       const canvas = canvasRef.current;

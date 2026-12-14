@@ -16,7 +16,6 @@ interface ShopModalProps {
 
 const SHOP_TABS: { key: ShopCategory | 'all'; labelPl: string; labelEn: string }[] = [
   { key: 'all', labelPl: 'Wszystkie', labelEn: 'All' },
-  { key: 'scenario', labelPl: '🎬 Scenariusze', labelEn: '🎬 Scenarios' },
   { key: 'archetype', labelPl: '🧬 Archetypy', labelEn: '🧬 Archetypes' },
   { key: 'theme', labelPl: '🎨 Motywy UI', labelEn: '🎨 UI Themes' },
   { key: 'hq', labelPl: '🏛️ Skórki HQ', labelEn: '🏛️ HQ Skins' },
@@ -96,6 +95,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 md:p-4 overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -134,11 +135,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             <span>
               {lang === 'en' ? (
                 <>
-                  ⚖️ <strong>Fair 0% P2W Balance:</strong> cosmetics and 2.5D monuments confer zero numerical advantage (monuments match City Park 1:1). Host scenarios share to everyone in the room!
+                  ⚖️ <strong>Fair 0% P2W Balance:</strong> All 6 game scenarios & Ranked 1h League are 100% free from minute 1. Shop cosmetics and 2.5D monuments confer zero numerical advantage (monuments match City Park 1:1).
                 </>
               ) : (
                 <>
-                  ⚖️ <strong>Uczciwy balans 0% P2W:</strong> kosmetyki i pomniki 2.5D nie dają żadnej przewagi liczbowej (pomniki działają 1:1 jak Park Miejski). Scenariusze Hosta działają dla wszystkich gości w pokoju!
+                  ⚖️ <strong>Uczciwy balans 0% P2W:</strong> Wszystkie 6 scenariuszy oraz Liga 1h są w 100% darmowe od 1. minuty. Kosmetyki i pomniki 2.5D nie dają żadnej przewagi liczbowej (pomniki działają 1:1 jak Park Miejski).
                 </>
               )}
             </span>

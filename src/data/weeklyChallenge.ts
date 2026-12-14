@@ -186,3 +186,56 @@ export function buildWeeklyChallengeGameSettings(spec = getWeeklyChallengeSpec()
     weeklyBannedBuildings: [...spec.bannedBuildings],
   };
 }
+
+export interface Ranked1hLeagueSpec {
+  weekKey: string;
+  isoWeek: number;
+  year: number;
+  seed: number;
+  mapSize: number;
+  durationSeconds: number;
+  difficultyPreset: DifficultyPreset;
+}
+
+export function getRanked1hLeagueSpec(date = new Date()): Ranked1hLeagueSpec {
+  const { year, week } = getIsoWeekAndYear(date);
+  const weekKey = `LIGA-${year}-W${String(week).padStart(2, '0')}`;
+  const seed = year * 1301 + week * 97 + 7777;
+  return {
+    weekKey,
+    isoWeek: week,
+    year,
+    seed,
+    mapSize: 24,
+    durationSeconds: 3600,
+    difficultyPreset: 'kryzysowy',
+  };
+}
+
+export function buildRanked1hLeagueGameSettings(
+  spec = getRanked1hLeagueSpec()
+): GameSettings {
+  return {
+    mode: 'ranked_1h_autarky',
+    playerCount: 1,
+    aiDifficulty: 2,
+    mapSize: spec.mapSize,
+    challengeDurationSeconds: spec.durationSeconds,
+    economyMultiplier: 1.0,
+    disastersEnabled: false,
+    victoryMode: 'solo',
+    dominationThreshold: 75,
+    difficultyPreset: spec.difficultyPreset,
+    scenarioId: 'sandbox',
+    mutators: {
+      fogOfWar: false,
+      noLoans: false,
+      volatileMarket: false,
+      freeLocalRoads: false,
+      extremeClimate: false,
+      globalBreakthroughs: false,
+    },
+    mapSeed: spec.seed,
+    rankedWeekKey: spec.weekKey,
+  };
+}

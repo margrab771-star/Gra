@@ -1,7 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BUILDING_DEFINITIONS } from '../../data/buildings';
 import type { EntrepreneurBranch, GameState, Player, SkillNode } from '../../engine/types';
-import { localizeSkillNode } from '../../i18n/dataTranslations';
+import { localizeDisplayName, localizeSkillNode } from '../../i18n/dataTranslations';
 import { useI18n } from '../../i18n/useI18n';
 import { formatMoney } from '../../utils/formatters';
 
@@ -48,6 +48,13 @@ export const EntrepreneurPanel: React.FC<EntrepreneurPanelProps> = ({
   onClose,
 }) => {
   const { lang } = useI18n();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const branchNames = lang === 'en' ? BRANCH_NAMES_EN : BRANCH_NAMES_PL;
   const skills = gameState.entrepreneurSkillDefs.map((s) => localizeSkillNode(s, lang));
   const [selectedId, setSelectedId] = useState<string>(skills[0]?.id ?? '');
@@ -193,8 +200,8 @@ export const EntrepreneurPanel: React.FC<EntrepreneurPanelProps> = ({
           <div>
             <h2 className="text-base md:text-lg font-bold text-slate-100">
               {lang === 'en'
-                ? `👤 CEO Skill Tree (${currentPlayer.name} · ${skills.length} Nodes)`
-                : `👤 Drzewko Przedsiębiorcy (${currentPlayer.name} · ${skills.length} Węzłów)`}
+                ? `👤 CEO Skill Tree (${localizeDisplayName(currentPlayer.name, lang)} · ${skills.length} Nodes)`
+                : `👤 Drzewko Przedsiębiorcy (${localizeDisplayName(currentPlayer.name, lang)} · ${skills.length} Węzłów)`}
             </h2>
             <p className="text-[11px] text-slate-400">
               {lang === 'en'

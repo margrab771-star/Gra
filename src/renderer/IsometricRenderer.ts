@@ -1,6 +1,7 @@
 import { isPlotBuildingVisibleToViewer } from '../engine/PlotSystem';
 import { previewBuildingSynergyAtPlot } from '../engine/SynergySystem';
 import type { BuildingType, Camera, GameState, MapHeatmapMode, Plot, Vehicle } from '../engine/types';
+import { getCurrentLanguage } from '../i18n';
 import { BuildingRenderer } from './BuildingRenderer';
 import { TerrainRenderer } from './TerrainRenderer';
 import { VehicleRenderer } from './VehicleRenderer';
@@ -86,7 +87,8 @@ export class IsometricRenderer {
     }
 
     const prestigeSig = state.players.map((pl) => pl.playerCard?.prestigeLevel ?? 0).join(',');
-    const quickKey = `${mapSize}_${state.plots.length}_${curPid}_${heatmapMode}_${state.time.tick}_${state.networkRevision ?? 0}_${state.coalitions?.length ?? 0}_${prestigeSig}`;
+    const responseBucket = heatmapMode === 'response_time' ? Math.floor(state.time.tick / 6) : 0;
+    const quickKey = `${mapSize}_${state.plots.length}_${curPid}_${heatmapMode}_${responseBucket}_${state.networkRevision ?? 0}_${state.coalitions?.length ?? 0}_${prestigeSig}`;
     if (quickKey === this.cachedQuickKey && this.cachedMapSize === mapSize) {
       return;
     }
@@ -466,6 +468,7 @@ export class IsometricRenderer {
     tw: number,
     th: number
   ): void {
+    const pad = 64 * camera.zoom;
     ctx.save();
     for (const line of state.transportLines) {
       const from = this.plotById.get(line.fromPlotId);
@@ -473,6 +476,15 @@ export class IsometricRenderer {
       if (!from || !to) continue;
       const p1 = worldToScreen(from.gridX, from.gridY, tw, th, camera.x, camera.y);
       const p2 = worldToScreen(to.gridX, to.gridY, tw, th, camera.x, camera.y);
+
+      // Viewport culling: pomiń linie logistyczne w całości poza kadrem kamery
+      const minX = Math.min(p1.screenX, p2.screenX);
+      const maxX = Math.max(p1.screenX, p2.screenX);
+      const minY = Math.min(p1.screenY, p2.screenY);
+      const maxY = Math.max(p1.screenY, p2.screenY);
+      if (maxX < -pad || minX > this.width + pad || maxY < -pad || minY > this.height + pad) {
+        continue;
+      }
 
       ctx.beginPath();
       if (line.mode === 'air') {
@@ -616,7 +628,8 @@ export class IsometricRenderer {
 
     // Narysuj etykietę sumaryczną nad wybraną działką
     const center = worldToScreen(targetPlot.gridX, targetPlot.gridY, tw, th, camera.x, camera.y);
-    const totalLabel = `Synergia: ${preview.netPercent >= 0 ? '+' : ''}${preview.netPercent}%`;
+    const synPrefix = getCurrentLanguage() === 'en' ? 'Synergy' : 'Synergia';
+    const totalLabel = `${synPrefix}: ${preview.netPercent >= 0 ? '+' : ''}${preview.netPercent}%`;
     ctx.fillStyle = 'rgba(11, 15, 23, 0.9)';
     const w = ctx.measureText(totalLabel).width + 12;
     ctx.fillRect(center.screenX - w / 2, center.screenY - 30 * camera.zoom, w, 16);

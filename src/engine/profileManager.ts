@@ -73,7 +73,8 @@ export const MAX_ACCOUNT_LEVEL = 100;
 export function xpNeededForLevel(level: number): number {
   if (level >= MAX_ACCOUNT_LEVEL) return 0;
   const clamped = Math.max(1, Math.floor(level));
-  return Math.round(180 + (clamped - 1) * 55 + Math.pow(clamped - 1, 1.45) * 3.5);
+  // v1.5 rebalanced XP curve (~107k XP to Lvl 100 — synced 1:1 with SQL compute_account_level)
+  return Math.round(120 + (clamped - 1) * 16 + Math.pow(clamped - 1, 1.2) * 1.6);
 }
 
 export function getLevelProgressFromXp(xp: number): {
@@ -109,19 +110,10 @@ export function computeLevelFromXp(xp: number): number {
   return getLevelProgressFromXp(xp).level;
 }
 
-function simplePinHash(pin: string): string {
-  let h = 2166136261;
-  for (let i = 0; i < pin.length; i++) {
-    h ^= pin.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return (h >>> 0).toString(16);
-}
-
 function createGuestProfile(): UserAccountProfile {
   return {
     id: 'guest_local',
-    nick: 'Prezes Gość',
+    nick: getCurrentLanguage() === 'en' ? 'Guest CEO' : 'Prezes Gość',
     pinHash: '',
     isGuest: true,
     createdAt: Date.now(),
@@ -279,71 +271,6 @@ export function updateProfileInDb(profile: UserAccountProfile): UserAccountProfi
   saveAccountsDatabase(list);
   setActiveProfileId(normalized.id);
   return normalized;
-}
-
-export function registerAccount(
-  nick: string,
-  pin: string,
-  avatar = '👔'
-): { ok: boolean; profile?: UserAccountProfile; error?: string } {
-  const en = getCurrentLanguage() === 'en';
-  const cleanNick = nick.trim();
-  if (cleanNick.length < 2 || cleanNick.length > 24) {
-    return {
-      ok: false,
-      error: en ? 'Nickname must be 2–24 characters long.' : 'Pseudonim musi mieć od 2 do 24 znaków.',
-    };
-  }
-  if (pin.trim().length < 3) {
-    return {
-      ok: false,
-      error: en
-        ? 'Password or PIN must be at least 3 characters.'
-        : 'Hasło lub kod PIN musi mieć co najmniej 3 znaki.',
-    };
-  }
-  const db = loadAccountsDatabase();
-  if (db.some((a) => !a.isGuest && a.nick.toLowerCase() === cleanNick.toLowerCase())) {
-    return {
-      ok: false,
-      error: en
-        ? 'An account with that nickname already exists in this browser.'
-        : 'Konto o takim pseudonimie już istnieje w tej przeglądarce.',
-    };
-  }
-
-  const acc: UserAccountProfile = {
-    ...createGuestProfile(),
-    id: `acc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-    nick: cleanNick,
-    pinHash: simplePinHash(pin.trim()),
-    isGuest: false,
-    avatar,
-    createdAt: Date.now(),
-  };
-  const saved = updateProfileInDb(acc);
-  return { ok: true, profile: saved };
-}
-
-export function loginAccount(
-  nick: string,
-  pin: string
-): { ok: boolean; profile?: UserAccountProfile; error?: string } {
-  const en = getCurrentLanguage() === 'en';
-  const cleanNick = nick.trim().toLowerCase();
-  const db = loadAccountsDatabase();
-  const found = db.find((a) => !a.isGuest && a.nick.toLowerCase() === cleanNick);
-  if (!found) {
-    return {
-      ok: false,
-      error: en ? 'No account found with that nickname.' : 'Nie znaleziono konta o podanym pseudonimie.',
-    };
-  }
-  if (found.pinHash !== simplePinHash(pin.trim())) {
-    return { ok: false, error: en ? 'Invalid password or PIN.' : 'Nieprawidłowe hasło lub PIN.' };
-  }
-  setActiveProfileId(found.id);
-  return { ok: true, profile: found };
 }
 
 export function switchToGuestAccount(): UserAccountProfile {
@@ -704,16 +631,22 @@ export async function fetchRegisteredMCoinLeaderboard(
   }
 }
 
+type CloudCosmeticSyncHandler = (profile: UserAccountProfile) => Promise<boolean>;
+let registeredCloudCosmeticSync: CloudCosmeticSyncHandler | null = null;
+
+export function registerCloudCosmeticSyncHandler(handler: CloudCosmeticSyncHandler): void {
+  registeredCloudCosmeticSync = handler;
+}
+
 /**
- * Czysta warstwa abstrakcji gotowa na przyszłą synchronizację kont z Supabase.
+ * Czysta warstwa abstrakcji synchronizacji kosmetyków z Supabase (bez dynamic import).
  */
 export async function syncProfileToCloudIfConfigured(profile: UserAccountProfile): Promise<boolean> {
-  if (profile.isGuest || !profile.isCloudVerified) {
+  if (profile.isGuest || !profile.isCloudVerified || !registeredCloudCosmeticSync) {
     return false;
   }
   try {
-    const { syncCosmeticPreferencesToCloud } = await import('../network/authManager');
-    return await syncCosmeticPreferencesToCloud(profile);
+    return await registeredCloudCosmeticSync(profile);
   } catch {
     return false;
   }

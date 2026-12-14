@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CORPORATION_LEVELS,
@@ -7,6 +7,7 @@ import {
   SPEED_OPTIONS,
   formatBillionaireTargetLabel,
   formatCapitalRaceShort,
+  isRanked1hMode,
 } from '../../config/gameConfig';
 import { computePlayerUtilityAndResourceBalance } from '../../engine/BalanceSystem';
 import {
@@ -117,6 +118,10 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
     const [showMarketModal, setShowMarketModal] = useState(false);
     const [showGoalsPopover, setShowGoalsPopover] = useState(false);
     const [showAuctionPopover, setShowAuctionPopover] = useState(false);
+    const tickerScrollRef = useRef<HTMLDivElement | null>(null);
+    const scrollTickerBy = (delta: number) => {
+      tickerScrollRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+    };
 
     useEffect(() => {
       if (!showMarketModal && !showGoalsPopover && !showAuctionPopover) return;
@@ -142,8 +147,12 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
     const govCfg = { ...rawGovCfg, ...localizeGovernment(rawGovCfg, lang) };
     const liveAuction = gameState.liveAuction?.status === 'active' ? gameState.liveAuction : null;
 
+    const isRanked1h = isRanked1hMode(gameState.settings.mode);
+    const rankedWeekKey = gameState.rankedWeekKey ?? gameState.settings.rankedWeekKey;
     const showCountdown =
-      (gameState.settings.mode === 'challenge1h' || gameState.settings.mode === 'mp_fast') &&
+      (gameState.settings.mode === 'challenge1h' ||
+        gameState.settings.mode === 'mp_fast' ||
+        isRanked1h) &&
       !gameState.challengeCompleted;
 
     const canControlSpeed = !isMultiplayer || isHost;
@@ -209,13 +218,15 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
     }, [gameState.resourcePrices, pinnedResources]);
 
     const renderUtilityCapsule = (compact = false) => {
-      const slotMinW = compact ? 'min-w-[34px]' : 'min-w-[40px]';
+      const slotMinW = compact ? '' : 'min-w-[26px] xl:min-w-[34px]';
       return (
         <button
           type="button"
           onClick={onToggleUtilityPopover}
           className={`inline-flex items-center flex-nowrap whitespace-nowrap tabular-nums ${
-            compact ? 'gap-0.5 px-1.5 py-0.5 text-[10px]' : 'gap-0.5 px-1.5 py-0.5 text-[11px]'
+            compact
+              ? 'gap-0.5 px-1 py-0.5 text-[9.5px]'
+              : 'gap-0.5 px-1 xl:px-1.5 py-0.5 text-[10px] xl:text-[11px]'
           } rounded border font-mono shrink-0 transition-colors ${
             anyUtilityDeficit
               ? 'bg-rose-950/40 border-rose-500/45 text-rose-200 hover:border-rose-400'
@@ -262,93 +273,113 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
       );
     };
 
-    const renderSpeedControls = (compact = false) => (
-      <div
-        className="inline-flex items-center flex-nowrap bg-[#111827] border border-[#243044] rounded-md p-0.5 shrink-0 whitespace-nowrap"
-        title={
-          canControlSpeed
-            ? lang === 'en'
-              ? 'Simulation speed'
-              : 'Prędkość symulacji'
-            : lang === 'en'
-              ? 'Clock controlled by Host — click to request a speed change'
-              : 'Zegar kontrolowany przez Hosta — kliknięcie wysyła prośbę o zmianę tempa'
-        }
-      >
-        {SPEED_OPTIONS.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            onClick={() =>
-              canControlSpeed ? onSetSpeed(opt.value) : onRequestSpeed(opt.value)
-            }
-            className={`${
-              compact ? 'px-1 py-0.5 text-[10px]' : 'px-1.5 2xl:px-2 py-0.5 text-[11px]'
-            } rounded font-mono tabular-nums whitespace-nowrap transition-colors ${
-              gameState.speed === opt.value
-                ? opt.value === 0
-                  ? 'bg-rose-500/25 text-rose-300'
-                  : 'bg-emerald-500/25 text-emerald-300 font-semibold'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {opt.value === 0 ? '⏸' : opt.label}
-          </button>
-        ))}
-        {isMultiplayer && eligibleHumanVotersCount > 2 && onStartSpeedVote && !gameState.speedVote && (
-          <button
-            type="button"
-            onClick={() => onStartSpeedVote(gameState.speed === 0 ? 1 : 0)}
-            className={`${
-              compact ? 'px-1 py-0.5 text-[10px]' : 'px-1.5 py-0.5 text-[11px]'
-            } rounded font-semibold bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/35 whitespace-nowrap transition-colors`}
-            title={
-              lang === 'en'
-                ? 'Call a 15s majority vote (pause / 1× resume)'
-                : 'Rozpisz 15-sekundowe głosowanie większościowe (pauza / wznowienie 1×)'
-            }
-          >
-            🗳️
-          </button>
-        )}
-      </div>
-    );
-
-    const renderActionIconButtons = (compact = false) => (
-      <div className="inline-flex items-center flex-nowrap gap-1 shrink-0 whitespace-nowrap">
-        <button
-          type="button"
-          onClick={onToggleTransportRoutes}
-          className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-xs'} rounded border transition-colors ${
-            showTransportRoutes
-              ? 'bg-sky-500/20 border-sky-400/60 text-sky-300'
-              : 'bg-[#111827] border-[#243044] text-slate-400 hover:text-slate-200'
-          }`}
+    const renderSpeedControls = (compact = false) => {
+      const speedLockedTooltip =
+        lang === 'en'
+          ? 'Speed is locked to 1× in Ranked 1h League (Read-Only Pause allowed)'
+          : 'W Lidze 1h prędkość jest zablokowana na 1× (Pauza tylko do podglądu)';
+      return (
+        <div
+          className="inline-flex items-center flex-nowrap bg-[#111827] border border-[#243044] rounded-md p-0.5 shrink-0 whitespace-nowrap"
           title={
-            lang === 'en'
-              ? 'Toggle sea, air, and road supply routes on the map'
-              : 'Pokaż / ukryj trasy morskie, lotnicze i drogowe na mapie'
+            isRanked1h
+              ? speedLockedTooltip
+              : canControlSpeed
+                ? lang === 'en'
+                  ? 'Simulation speed'
+                  : 'Prędkość symulacji'
+                : lang === 'en'
+                  ? 'Clock controlled by Host — click to request a speed change'
+                  : 'Zegar kontrolowany przez Hosta — kliknięcie wysyła prośbę o zmianę tempa'
           }
         >
-          🛣️
-        </button>
+          {SPEED_OPTIONS.map((opt) => {
+            const lockedOut = isRanked1h && opt.value !== 0 && opt.value !== 1;
+            if (compact && lockedOut) return null;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                disabled={lockedOut}
+                title={lockedOut ? speedLockedTooltip : undefined}
+                onClick={() => {
+                  if (lockedOut) return;
+                  if (canControlSpeed) onSetSpeed(opt.value);
+                  else onRequestSpeed(opt.value);
+                }}
+                className={`${
+                  compact ? 'px-1 py-0.5 text-[10px]' : 'px-1 xl:px-1.5 2xl:px-2 py-0.5 text-[10px] xl:text-[11px]'
+                } ${!compact && lockedOut ? 'hidden xl:inline-flex' : ''} rounded font-mono tabular-nums whitespace-nowrap transition-colors ${
+                  lockedOut
+                    ? 'text-slate-600 opacity-35 cursor-not-allowed'
+                    : gameState.speed === opt.value
+                      ? opt.value === 0
+                        ? 'bg-rose-500/25 text-rose-300'
+                        : 'bg-emerald-500/25 text-emerald-300 font-semibold'
+                      : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {opt.value === 0 ? '⏸' : opt.label}
+              </button>
+            );
+          })}
+          {isMultiplayer && eligibleHumanVotersCount > 2 && onStartSpeedVote && !gameState.speedVote && (
+            <button
+              type="button"
+              onClick={() => onStartSpeedVote(gameState.speed === 0 ? 1 : 0)}
+              className={`${
+                compact ? 'px-1 py-0.5 text-[10px]' : 'px-1.5 py-0.5 text-[11px]'
+              } rounded font-semibold bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/35 whitespace-nowrap transition-colors`}
+              title={
+                lang === 'en'
+                  ? 'Call a 15s majority vote (pause / 1× resume)'
+                  : 'Rozpisz 15-sekundowe głosowanie większościowe (pauza / wznowienie 1×)'
+              }
+            >
+              🗳️
+            </button>
+          )}
+        </div>
+      );
+    };
 
-        {onOpenTutorial && (
+    const renderActionIconButtons = (compact = false, mobileRow1Only = false) => (
+      <div className="inline-flex items-center flex-nowrap gap-0.5 xl:gap-1 shrink-0 whitespace-nowrap">
+        {!mobileRow1Only && (
+          <button
+            type="button"
+            onClick={onToggleTransportRoutes}
+            className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-1 xl:px-1.5 py-0.5 xl:py-1 text-[11px] xl:text-xs'} rounded border transition-colors ${
+              showTransportRoutes
+                ? 'bg-sky-500/20 border-sky-400/60 text-sky-300'
+                : 'bg-[#111827] border-[#243044] text-slate-400 hover:text-slate-200'
+            }`}
+            title={
+              lang === 'en'
+                ? 'Toggle sea, air, and road supply routes on the map'
+                : 'Pokaż / ukryj trasy morskie, lotnicze i drogowe na mapie'
+            }
+          >
+            🛣️
+          </button>
+        )}
+
+        {!mobileRow1Only && onOpenTutorial && (
           <button
             type="button"
             onClick={onOpenTutorial}
-            className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-xs'} rounded bg-[#111827] border border-[#243044] hover:border-amber-400 text-amber-300`}
+            className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-1 xl:px-1.5 py-0.5 xl:py-1 text-[11px] xl:text-xs'} rounded bg-[#111827] border border-[#243044] hover:border-amber-400 text-amber-300`}
             title={lang === 'en' ? 'Strategy Guide & Handbook' : 'Kompendium Zasad i Samouczek'}
           >
             🎓
           </button>
         )}
 
-        {onTogglePerformanceMode && (
+        {!mobileRow1Only && onTogglePerformanceMode && (
           <button
             type="button"
             onClick={onTogglePerformanceMode}
-            className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-xs'} rounded border transition-colors ${
+            className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-1 xl:px-1.5 py-0.5 xl:py-1 text-[11px] xl:text-xs'} rounded border transition-colors ${
               performanceMode
                 ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
                 : 'bg-[#111827] border-[#243044] text-slate-400 hover:border-amber-400/60 hover:text-amber-200'
@@ -364,8 +395,16 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
         <button
           type="button"
           onClick={onSaveGame}
-          className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-xs'} rounded bg-[#111827] border border-[#243044] hover:border-sky-400 text-slate-300`}
-          title={lang === 'en' ? 'Save / Load match (Save slots)' : 'Zapisz / Wczytaj grę (Sloty zapisu)'}
+          className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-1 xl:px-1.5 py-0.5 xl:py-1 text-[11px] xl:text-xs'} rounded bg-[#111827] border border-[#243044] hover:border-sky-400 text-slate-300`}
+          title={
+            isRanked1h
+              ? lang === 'en'
+                ? 'Ironman Autosave Status'
+                : 'Status autozapisu Ironman'
+              : lang === 'en'
+                ? 'Save / Load match (Save slots)'
+                : 'Zapisz / Wczytaj grę (Sloty zapisu)'
+          }
         >
           💾
         </button>
@@ -373,7 +412,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
         <button
           type="button"
           onClick={onOpenMenu}
-          className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-xs'} rounded bg-[#111827] border border-[#243044] hover:border-slate-400 text-slate-300`}
+          className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-1 xl:px-1.5 py-0.5 xl:py-1 text-[11px] xl:text-xs'} rounded bg-[#111827] border border-[#243044] hover:border-slate-400 text-slate-300`}
           title={lang === 'en' ? 'Main menu' : 'Menu główne'}
         >
           ☰
@@ -441,7 +480,18 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 : 'Tajne Cele Osobiste (ukryte przed konkurencją)'
             }
           >
-            {compact ? `🎯${doneGoalsCount}/${secretGoals.length}` : `${lang === 'en' ? '🎯 Goals' : '🎯 Cele'} ${doneGoalsCount}/${secretGoals.length}`}
+            {compact ? (
+              `🎯${doneGoalsCount}/${secretGoals.length}`
+            ) : (
+              <>
+                <span className="hidden xl:inline">
+                  {lang === 'en' ? '🎯 Goals' : '🎯 Cele'} {doneGoalsCount}/{secretGoals.length}
+                </span>
+                <span className="xl:hidden">
+                  🎯{doneGoalsCount}/{secretGoals.length}
+                </span>
+              </>
+            )}
           </button>
         )}
 
@@ -578,11 +628,11 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
 
             <div className="flex items-center flex-nowrap gap-1 shrink-0">
               {showCountdown && (
-                <span className="px-1.5 py-0.5 rounded bg-[#111827] border border-[#243044] font-mono tabular-nums whitespace-nowrap min-w-[52px] text-center text-[10px] text-amber-300">
+                <span className="px-1 py-0.5 rounded bg-[#111827] border border-[#243044] font-mono tabular-nums whitespace-nowrap min-w-[46px] text-center text-[10px] text-amber-300">
                   ⏱{formatTimeRemaining(gameState.challengeTimeRemaining)}
                 </span>
               )}
-              {renderActionIconButtons(true)}
+              {renderActionIconButtons(true, true)}
             </div>
           </div>
 
@@ -590,9 +640,33 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             <div className="flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar flex-1 min-w-0">
               {renderUtilityCapsule(true)}
               {renderAlertCapsules(true)}
+              {onOpenTutorial && (
+                <button
+                  type="button"
+                  onClick={onOpenTutorial}
+                  className="px-1.5 py-0.5 text-[10px] rounded bg-[#111827] border border-[#243044] text-amber-300 shrink-0"
+                  title={lang === 'en' ? 'Guide' : 'Przewodnik'}
+                >
+                  🎓
+                </button>
+              )}
+              {onTogglePerformanceMode && (
+                <button
+                  type="button"
+                  onClick={onTogglePerformanceMode}
+                  className={`px-1.5 py-0.5 text-[10px] rounded border shrink-0 ${
+                    performanceMode
+                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                      : 'bg-[#111827] border-[#243044] text-slate-400'
+                  }`}
+                  title={t('perf.toggleTitle')}
+                >
+                  ⚡
+                </button>
+              )}
             </div>
             <div className="flex items-center flex-nowrap gap-1 shrink-0">
-              <span className="font-mono tabular-nums whitespace-nowrap min-w-[70px] text-center text-[10px] text-slate-300 px-1.5 py-0.5 rounded bg-[#111827] border border-[#243044]">
+              <span className="font-mono tabular-nums whitespace-nowrap min-w-[66px] text-center text-[10px] text-slate-300 px-1 py-0.5 rounded bg-[#111827] border border-[#243044]">
                 {formatGameDate(gameState.time)}
               </span>
               {renderSpeedControls(true)}
@@ -601,7 +675,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
         </div>
 
         {/* Wersja desktopowa i laptopowa (>= 768px): Sztywna wysokość 44px, zero zawijania i zero drgań */}
-        <div className="hidden md:flex h-11 flex-nowrap items-center justify-between gap-1.5 lg:gap-2 px-2 lg:px-3 border-b border-[#1b2434] min-w-0 overflow-hidden shrink-0">
+        <div className="hidden md:flex h-11 flex-nowrap items-center justify-between gap-1 lg:gap-1.5 px-2 lg:px-2.5 border-b border-[#1b2434] min-w-0 overflow-hidden shrink-0">
           {/* Grupa lewa + środkowa: Logo, finanse, cel i media w przewijanym pasie w razie wąskiego okna */}
           <div className="flex items-center flex-nowrap gap-1.5 xl:gap-2 flex-1 min-w-0 overflow-x-auto no-scrollbar">
             <div className="flex items-center flex-nowrap gap-1.5 shrink-0 whitespace-nowrap">
@@ -622,7 +696,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
 
             <div className="flex items-center flex-nowrap gap-1.5 xl:gap-2 text-[11px] 2xl:text-xs shrink-0">
               <div
-                className="flex flex-col leading-[1.1] shrink-0 min-w-[58px]"
+                className="flex flex-col leading-[1.1] shrink-0 min-w-[50px] xl:min-w-[56px]"
                 title={lang === 'en' ? 'Available liquid cash' : 'Dostępna gotówka'}
               >
                 <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase whitespace-nowrap">
@@ -638,10 +712,13 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               </div>
 
               <div
-                className="flex flex-col leading-[1.1] shrink-0 min-w-[66px]"
+                className="flex flex-col leading-[1.1] shrink-0 min-w-[54px] xl:min-w-[64px]"
                 title={lang === 'en' ? 'Net cash flow per minute' : 'Przepływ pieniężny netto na minutę'}
               >
-                <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase whitespace-nowrap">Cash Flow/m</span>
+                <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase whitespace-nowrap">
+                  <span className="hidden xl:inline">Cash Flow/m</span>
+                  <span className="xl:hidden">CF/m</span>
+                </span>
                 <span
                   className={`font-mono tabular-nums whitespace-nowrap font-semibold ${
                     currentPlayer.cashFlowPerMin >= 0 ? 'text-emerald-400' : 'text-rose-400'
@@ -653,11 +730,12 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               </div>
 
               <div
-                className="flex flex-col leading-[1.1] shrink-0 min-w-[62px]"
+                className="flex flex-col leading-[1.1] shrink-0 min-w-[52px] xl:min-w-[60px]"
                 title={lang === 'en' ? 'Corporate net worth valuation' : 'Wycena netto imperium'}
               >
                 <span className="text-[9px] 2xl:text-[10px] text-slate-400 uppercase whitespace-nowrap">
-                  {lang === 'en' ? 'Net Worth' : 'Wycena Netto'}
+                  <span className="hidden xl:inline">{lang === 'en' ? 'Net Worth' : 'Wycena Netto'}</span>
+                  <span className="xl:hidden">{lang === 'en' ? 'Worth' : 'Wycena'}</span>
                 </span>
                 <span className="font-mono tabular-nums whitespace-nowrap font-semibold text-amber-300">
                   {formatCompactMoney(currentPlayer.netWorth)}
@@ -704,9 +782,28 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                     </div>
                   </div>
                 )
+              ) : isRanked1h ? (
+                <div
+                  className="flex flex-col leading-[1.1] shrink-0"
+                  title={
+                    lang === 'en'
+                      ? `Ranked 1h Hardcore League (${rankedWeekKey ?? ''}) — Hard, 1× locked, 100% Autarky, Ironman`
+                      : `Liga 1h Hardcore (${rankedWeekKey ?? ''}) — Trudny, 1× blokada, 100% Autarkia, Ironman`
+                  }
+                >
+                  <span className="text-[9px] 2xl:text-[10px] text-amber-300/90 uppercase font-semibold whitespace-nowrap">
+                    {lang === 'en' ? 'Ranked 1h' : 'Liga 1h'}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/55 text-amber-200 font-mono text-[10px] font-bold whitespace-nowrap">
+                    <span className="hidden xl:inline">🏆 {rankedWeekKey ?? 'LIGA 1H'}</span>
+                    <span className="xl:hidden">
+                      🏆 {rankedWeekKey?.split('-').pop() ?? '1H'}
+                    </span>
+                  </span>
+                </div>
               ) : !dominationActive ? (
                 <div
-                  className="flex flex-col leading-[1.1] shrink-0 min-w-[62px]"
+                  className="flex flex-col leading-[1.1] shrink-0 min-w-[56px]"
                   title={
                     lang === 'en'
                       ? 'Solo mode (0 rivals): Domination win disabled — Billionaire Race / Challenge 1h / Endless active'
@@ -842,7 +939,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
 
             {showCountdown && (
               <div
-                className={`px-1.5 py-0.5 rounded font-mono tabular-nums whitespace-nowrap min-w-[64px] text-center text-[11px] border shrink-0 ${
+                className={`px-1 xl:px-1.5 py-0.5 rounded font-mono tabular-nums whitespace-nowrap min-w-[54px] xl:min-w-[64px] text-center text-[10px] xl:text-[11px] border shrink-0 ${
                   gameState.challengeTimeRemaining < 300
                     ? 'bg-rose-500/15 border-rose-500/40 text-rose-300 animate-pulse'
                     : 'bg-[#111827] border-[#243044] text-amber-300'
@@ -853,7 +950,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               </div>
             )}
 
-            <div className="font-mono tabular-nums whitespace-nowrap min-w-[78px] 2xl:min-w-[84px] text-center text-[11px] 2xl:text-xs text-slate-300 px-1.5 2xl:px-2 py-0.5 rounded bg-[#111827] border border-[#243044] shrink-0">
+            <div className="font-mono tabular-nums whitespace-nowrap min-w-[68px] xl:min-w-[78px] 2xl:min-w-[84px] text-center text-[10px] xl:text-[11px] 2xl:text-xs text-slate-300 px-1 xl:px-1.5 2xl:px-2 py-0.5 rounded bg-[#111827] border border-[#243044] shrink-0">
               {formatGameDate(gameState.time)}
             </div>
 
@@ -884,7 +981,19 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             <span className="sm:hidden">{lang === 'en' ? '📈 Market' : '📈 Rynek'}</span>
           </button>
 
-          <div className="flex items-center flex-nowrap gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0">
+          <button
+            type="button"
+            onClick={() => scrollTickerBy(-220)}
+            aria-label={lang === 'en' ? 'Scroll ticker left' : 'Przewiń giełdę w lewo'}
+            className="hidden sm:flex h-6 w-5 items-center justify-center rounded bg-[#131b2b] hover:bg-[#1e293b] border border-[#243044] text-slate-300 text-[10px] shrink-0"
+          >
+            ‹
+          </button>
+
+          <div
+            ref={tickerScrollRef}
+            className="flex items-center flex-nowrap gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0"
+          >
             {tickerItems.map((rp) => {
               const isUp = rp.changePercent >= 0;
               const rName = localizeResourceName(rp.type, rp.name, lang);
@@ -893,7 +1002,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                   key={rp.type}
                   type="button"
                   onClick={() => onInspectResource(rp)}
-                  className="h-7 flex items-center flex-nowrap gap-1.5 px-2 rounded bg-[#131b2b] hover:bg-[#1a2438] border border-[#212d42] transition-colors shrink-0 whitespace-nowrap text-left"
+                  className="h-7 flex items-center flex-nowrap gap-1 xl:gap-1.5 px-1.5 xl:px-2 rounded bg-[#131b2b] hover:bg-[#1a2438] border border-[#212d42] transition-colors shrink-0 whitespace-nowrap text-left"
                   title={
                     lang === 'en'
                       ? `Click to open candlestick chart: ${rName}`
@@ -902,27 +1011,60 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 >
                   <span className="text-xs shrink-0">{rp.emoji}</span>
                   <span className="text-[11px] font-medium text-slate-300 whitespace-nowrap">{rName}</span>
-                  <span className="font-mono tabular-nums whitespace-nowrap min-w-[54px] text-right text-[11px] font-semibold text-slate-100">
+                  <span className="font-mono tabular-nums whitespace-nowrap min-w-[48px] xl:min-w-[54px] text-right text-[11px] font-semibold text-slate-100">
                     {formatMoney(rp.price)}
                   </span>
                   <span
-                    className={`font-mono tabular-nums whitespace-nowrap min-w-[46px] text-right text-[10px] ${
+                    className={`font-mono tabular-nums whitespace-nowrap min-w-[42px] xl:min-w-[46px] text-right text-[10px] ${
                       isUp ? 'text-emerald-400' : 'text-rose-400'
                     }`}
                   >
                     {formatPercent(rp.changePercent)}
                   </span>
-                  <div className="hidden lg:block shrink-0">
+                  <div className="hidden 2xl:block shrink-0">
                     <MiniChart data={rp.history.slice(-12)} width={36} height={14} positive={isUp} />
                   </div>
                 </button>
               );
             })}
           </div>
+
+          <button
+            type="button"
+            onClick={() => scrollTickerBy(220)}
+            aria-label={lang === 'en' ? 'Scroll ticker right' : 'Przewiń giełdę w prawo'}
+            className="hidden sm:flex h-6 w-5 items-center justify-center rounded bg-[#131b2b] hover:bg-[#1e293b] border border-[#243044] text-slate-300 text-[10px] shrink-0"
+          >
+            ›
+          </button>
         </div>
 
         {/* Pływająca warstwa banerów i kart pod nagłówkiem — NIGDY nie rozpycha układu ani Canvasa */}
         <div className="absolute top-full left-0 right-0 z-40 pointer-events-none flex flex-col items-center gap-1.5 pt-1.5 px-2 sm:px-3">
+
+        {/* Pasek Pauzy Tylko-Do-Odczytu w Lidze 1h */}
+        {isRanked1h && gameState.speed === 0 && !gameState.challengeCompleted && (
+          <div className="pointer-events-auto max-w-[660px] rounded-xl px-3.5 py-1.5 bg-amber-950/95 border border-amber-400/65 text-amber-100 text-xs shadow-2xl backdrop-blur-md flex flex-wrap items-center justify-center gap-2">
+            <span>
+              {lang === 'en' ? (
+                <>
+                  ⏸ <strong>READ-ONLY PAUSE (Ranked 1h):</strong> Clock stopped for map inspection — resume <strong>1×</strong> to build, buy, or trade.
+                </>
+              ) : (
+                <>
+                  ⏸ <strong>PAUZA — TYLKO DO ODCZYTU (Liga 1h):</strong> Zegar wstrzymany do podglądu mapy — wznów <strong>1×</strong>, aby budować lub handlować.
+                </>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => onSetSpeed(1)}
+              className="px-2.5 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px]"
+            >
+              ▶ {lang === 'en' ? 'Resume 1×' : 'Wznów 1×'}
+            </button>
+          </div>
+        )}
 
         {/* Ostrzeżenie komornicze */}
         {(currentPlayer.insolvencyGraceTicks ?? 0) > 0 && (
@@ -1287,7 +1429,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
 
         {/* Pasek prośby klienta o zmianę tempa / pauzę widoczny u Hosta */}
         {isMultiplayer && isHost && gameState.speedRequest && (
-          <div className="pointer-events-auto w-full max-w-[820px] rounded-xl px-3.5 py-1.5 bg-amber-950/92 border border-amber-500/50 shadow-2xl backdrop-blur-md flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="pointer-events-auto max-w-[640px] rounded-xl px-3.5 py-1.5 bg-amber-950/92 border border-amber-500/50 shadow-2xl backdrop-blur-md flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-amber-200">
               {lang === 'en' ? (
                 <>
@@ -1403,6 +1545,8 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
           typeof document !== 'undefined' &&
           createPortal(
             <div
+              role="dialog"
+              aria-modal="true"
               className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
               onClick={() => setShowMarketModal(false)}
             >

@@ -13,8 +13,11 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({ title, onClose, childr
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-40 flex flex-col bg-[#111827]/98 border-t border-[#2d3b52] rounded-t-2xl shadow-[0_-12px_40px_rgba(0,0,0,0.7)] backdrop-blur-md transition-all duration-200 max-w-full overflow-hidden"
-      style={{ maxHeight: expanded ? '86dvh' : '55dvh' }}
+      role="dialog"
+      aria-modal="false"
+      aria-expanded={expanded}
+      className="fixed inset-x-0 bottom-0 z-40 flex flex-col bg-[#111827]/98 border-t border-[#2d3b52] rounded-t-2xl shadow-[0_-12px_40px_rgba(0,0,0,0.7)] backdrop-blur-md transition-[height,max-height] duration-200 max-w-full overflow-hidden"
+      style={{ height: expanded ? '86dvh' : '52dvh', maxHeight: '88dvh' }}
     >
       <div
         className="px-3.5 py-2.5 flex items-center justify-between border-b border-[#243044] cursor-pointer select-none shrink-0 gap-2"

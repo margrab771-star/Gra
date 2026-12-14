@@ -286,7 +286,8 @@ export const InfluencePanel: React.FC<InfluencePanelProps> = ({
                     <div>
                       {lang === 'en' ? 'Election in:' : 'Wybory za:'}{' '}
                       <span className="text-sky-300 font-bold">
-                        {Math.max(0, (gameState.government?.nextElectionTick ?? 90) - gameState.time.tick)}T
+                        {Math.max(0, (gameState.government?.nextElectionTick ?? 90) - gameState.time.tick)}{' '}
+                        {lang === 'en' ? 'ticks' : 'tur'}
                       </span>
                     </div>
                   </div>

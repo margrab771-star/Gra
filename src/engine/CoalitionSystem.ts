@@ -351,6 +351,26 @@ export function proposeNAPForPlayer(
     };
   }
 
+  const napFee = 150_000;
+  const totalDipInfluence = (player.influence.social ?? 0) + (player.influence.financial ?? 0);
+  if (player.cash < napFee) {
+    return {
+      ok: false,
+      error: en
+        ? `Signing a Non-Aggression Pact requires a ${formatMoney(napFee)} diplomatic bond.`
+        : `Zawarcie Paktu o Nieagresji wymaga opłaty dyplomatycznej ${formatMoney(napFee)}.`,
+    };
+  }
+  if (totalDipInfluence < 10) {
+    return {
+      ok: false,
+      error: en
+        ? 'Signing a Non-Aggression Pact requires at least 10 combined Social + Financial Influence.'
+        : 'Zawarcie Paktu o Nieagresji wymaga co najmniej 10 pkt łącznych Wpływów Społecznych i Finansowych.',
+    };
+  }
+
+  player.cash -= napFee;
   const nap: NonAggressionPact = {
     id: uid('nap'),
     playerAId: player.id,

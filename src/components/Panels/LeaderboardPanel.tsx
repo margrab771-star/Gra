@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { formatBillionaireTargetLabel } from '../../config/gameConfig';
 import { getPvPDivisionById } from '../../data/battlePass';
+import { getRanked1hLeagueSpec } from '../../data/weeklyChallenge';
 import { getCapitalRaceProgress, getCapitalRaceTarget } from '../../engine/EconomyEngine';
 import {
   MIN_TICKS_FOR_MATCH_COINS,
@@ -14,9 +15,13 @@ import {
   fetchGlobalLeaderboard,
   isCloudLeaderboardConfigured,
 } from '../../network/leaderboardService';
-import { localizeAiStrategy, localizePvPDivisionLabel } from '../../i18n/dataTranslations';
+import {
+  localizeAiStrategy,
+  localizeDisplayName,
+  localizePvPDivisionLabel,
+} from '../../i18n/dataTranslations';
 import { useI18n } from '../../i18n/useI18n';
-import { formatMoney } from '../../utils/formatters';
+import { formatMoney, localizeDateLabel } from '../../utils/formatters';
 import { MCoinIcon } from '../HUD/MCoinIcon';
 
 interface LeaderboardPanelProps {
@@ -41,7 +46,31 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
     getRegisteredAccountsMCoinRanking(prof.id)
   );
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'global' | 'match' | 'mcoins'>(gameState ? 'match' : 'global');
+  const [tab, setTab] = useState<'global' | 'ranked1h' | 'match' | 'mcoins'>(
+    gameState?.settings.mode === 'ranked_1h_autarky' ? 'ranked1h' : gameState ? 'match' : 'global'
+  );
+  const [rankedFilter, setRankedFilter] = useState<'week' | 'all'>('week');
+  const currentLeagueWeek = useMemo(() => getRanked1hLeagueSpec().weekKey, []);
+
+  const rankedEntries = useMemo(() => {
+    const onlyLeague = entries.filter((e) => e.mode === 'ranked_1h_autarky');
+    const filtered =
+      rankedFilter === 'week'
+        ? onlyLeague.filter((e) => e.weekKey === currentLeagueWeek)
+        : onlyLeague;
+    return [...filtered]
+      .sort((a, b) => b.netWorth - a.netWorth)
+      .map((e, idx) => ({ ...e, rank: idx + 1 }));
+  }, [entries, rankedFilter, currentLeagueWeek]);
+
+  const generalGlobalEntries = useMemo(
+    () =>
+      entries
+        .filter((e) => e.mode !== 'ranked_1h_autarky')
+        .sort((a, b) => b.netWorth - a.netWorth)
+        .map((e, idx) => ({ ...e, rank: idx + 1 })),
+    [entries]
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -76,6 +105,8 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 md:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -112,6 +143,17 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
               {t('lb.tabMatch')}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setTab('ranked1h')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
+              tab === 'ranked1h'
+                ? 'bg-rose-500/20 border-rose-400 text-rose-200'
+                : 'bg-[#0b0f17] border-[#243044] text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            🏆 {lang === 'en' ? '1h League (1×)' : 'Liga 1h (1×)'}
+          </button>
           <button
             type="button"
             onClick={() => setTab('global')}
@@ -259,7 +301,8 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                         {p.companyName} {p.isAI ? '🤖' : '👤'}
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        {p.name} · {localizeAiStrategy(p.dominantStrategy, p.dominantStrategy, lang)}
+                        {localizeDisplayName(p.name, lang)} ·{' '}
+                        {localizeAiStrategy(p.dominantStrategy, p.dominantStrategy, lang)}
                       </div>
                     </div>
                   </div>
@@ -279,6 +322,96 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                 );
               })}
             </div>
+          ) : tab === 'ranked1h' ? (
+            <div className="space-y-3 text-xs">
+              <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-500/40 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-rose-200">
+                    🏆 {lang === 'en' ? 'Ranked 1h Hardcore League (Autarky 1×)' : 'Liga 1h Hardcore (Autarkia 1×)'}
+                  </div>
+                  <div className="text-[11px] text-slate-300">
+                    {lang === 'en'
+                      ? `Edition ${currentLeagueWeek} · Hard · 0 AI · Locked 1× · 100% Autarky · Server wall-clock verified`
+                      : `Edycja ${currentLeagueWeek} · Hard · 0 AI · Blokada 1× · 100% Autarkia · Weryfikacja czasu serwera`}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRankedFilter('week')}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
+                      rankedFilter === 'week'
+                        ? 'bg-rose-500/25 border-rose-400 text-rose-100'
+                        : 'bg-[#0b0f17] border-[#243044] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {lang === 'en' ? `This Week (${currentLeagueWeek})` : `Bieżący tydzień (${currentLeagueWeek})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRankedFilter('all')}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
+                      rankedFilter === 'all'
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                        : 'bg-[#0b0f17] border-[#243044] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {lang === 'en' ? 'All-Time Records' : 'Rekordy wszech czasów'}
+                  </button>
+                </div>
+              </div>
+
+              {loading ? (
+                <div className="py-10 text-center text-slate-400 text-sm">{t('lb.loading')}</div>
+              ) : rankedEntries.length === 0 ? (
+                <div className="py-10 text-center text-slate-400">
+                  {lang === 'en'
+                    ? 'No verified Ranked 1h scores yet for this filter — be the first on the board!'
+                    : 'Brak jeszcze zweryfikowanych wyników Ligi 1h w tym filtrze — bądź pierwszy na podium!'}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="text-slate-400 border-b border-[#243044] uppercase">
+                      <tr>
+                        <th className="py-2 pr-2">{t('lb.colRank')}</th>
+                        <th className="py-2 pr-2">{t('lb.colCompany')}</th>
+                        <th className="py-2 pr-2 hidden sm:table-cell">
+                          {lang === 'en' ? 'Edition' : 'Edycja'}
+                        </th>
+                        <th className="py-2 pr-2 text-right">{t('lb.colNetWorth')}</th>
+                        <th className="py-2 text-right">{t('lb.colDate')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1b2434]">
+                      {rankedEntries.map((e) => (
+                        <tr
+                          key={e.id}
+                          className={e.isCurrentPlayer ? 'bg-rose-500/10 text-rose-100' : 'text-slate-200'}
+                        >
+                          <td className="py-2.5 pr-2 font-mono font-bold text-amber-300">#{e.rank}</td>
+                          <td className="py-2.5 pr-2">
+                            <div className="font-semibold">{e.companyName}</div>
+                            <div className="text-[11px] text-slate-400">
+                              {localizeDisplayName(e.playerName, lang)}
+                            </div>
+                          </td>
+                          <td className="py-2.5 pr-2 hidden sm:table-cell font-mono text-[11px] text-rose-300">
+                            {e.weekKey || currentLeagueWeek}
+                          </td>
+                          <td className="py-2.5 pr-2 text-right font-mono font-bold text-emerald-400">
+                            {formatMoney(e.netWorth)}
+                          </td>
+                          <td className="py-2.5 text-right font-mono text-slate-400">
+                            {localizeDateLabel(e.date, lang)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           ) : loading ? (
             <div className="py-10 text-center text-slate-400 text-sm">{t('lb.loading')}</div>
           ) : (
@@ -294,7 +427,7 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#1b2434]">
-                  {entries.map((e) => (
+                  {generalGlobalEntries.map((e) => (
                     <tr
                       key={e.id}
                       className={e.isCurrentPlayer ? 'bg-emerald-500/10 text-emerald-100' : 'text-slate-200'}
@@ -302,7 +435,9 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                       <td className="py-2.5 pr-2 font-mono font-bold text-amber-300">{e.rank}</td>
                       <td className="py-2.5 pr-2">
                         <div className="font-semibold">{e.companyName}</div>
-                        <div className="text-[11px] text-slate-400">{e.playerName}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {localizeDisplayName(e.playerName, lang)}
+                        </div>
                       </td>
                       <td className="py-2.5 pr-2 hidden sm:table-cell text-slate-300">
                         {localizeAiStrategy(e.strategy, e.strategy, lang)}
@@ -310,7 +445,9 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                       <td className="py-2.5 pr-2 text-right font-mono font-bold text-emerald-400">
                         {formatMoney(e.netWorth)}
                       </td>
-                      <td className="py-2.5 text-right font-mono text-slate-400">{e.date}</td>
+                      <td className="py-2.5 text-right font-mono text-slate-400">
+                        {localizeDateLabel(e.date, lang)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

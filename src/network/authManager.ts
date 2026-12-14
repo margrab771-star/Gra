@@ -11,6 +11,7 @@ import {
   applyUiThemeToDocument,
   computeLevelFromXp,
   getActiveProfile,
+  registerCloudCosmeticSyncHandler,
   switchToGuestAccount,
   updateProfileInDb,
 } from '../engine/profileManager';
@@ -912,5 +913,81 @@ export async function submitPlayerOrBugReport(
     };
   }
 }
+
+export async function startRanked1hRunCloud(
+  weekKey: string
+): Promise<{ ok: boolean; runId?: string; error?: string }> {
+  const lang = getCurrentLanguage();
+  const en = lang === 'en';
+  const client = getSupabaseRealtimeClient();
+  const active = getActiveProfile();
+  if (!client || !active.isCloudVerified) {
+    return {
+      ok: false,
+      error: en ? 'Sign in to register an official Ranked 1h run.' : 'Zaloguj się, aby zarejestrować oficjalny bieg Ligi 1h.',
+    };
+  }
+  try {
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) {
+      return { ok: false, error: en ? 'Sign in required.' : 'Wymagane logowanie.' };
+    }
+    const { data, error } = await client.rpc('start_ranked_1h_run', { p_week_key: weekKey });
+    if (error || !data) {
+      return { ok: false, error: translateAuthError(error?.message, lang) };
+    }
+    return { ok: true, runId: String(data) };
+  } catch (err) {
+    return {
+      ok: false,
+      error: translateAuthError(err instanceof Error ? err.message : undefined, lang),
+    };
+  }
+}
+
+export async function submitRanked1hScoreCloud(payload: {
+  runId: string;
+  companyName: string;
+  netWorth: number;
+  score: number;
+  strategy: string;
+  dateLabel: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const lang = getCurrentLanguage();
+  const en = lang === 'en';
+  const client = getSupabaseRealtimeClient();
+  const active = getActiveProfile();
+  if (!client || !active.isCloudVerified) {
+    return {
+      ok: false,
+      error: en ? 'Cloud session required for official Ranked 1h score.' : 'Wymagana sesja w chmurze do oficjalnego zapisu Ligi 1h.',
+    };
+  }
+  try {
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) {
+      return { ok: false, error: en ? 'Sign in required.' : 'Wymagane logowanie.' };
+    }
+    const { error } = await client.rpc('submit_ranked_1h_score', {
+      p_run_id: payload.runId,
+      p_company_name: payload.companyName,
+      p_net_worth: Math.round(payload.netWorth),
+      p_score: Math.max(0, Math.round(payload.score)),
+      p_strategy: payload.strategy,
+      p_date_label: payload.dateLabel,
+    });
+    if (error) {
+      return { ok: false, error: translateAuthError(error.message, lang) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: translateAuthError(err instanceof Error ? err.message : undefined, lang),
+    };
+  }
+}
+
+registerCloudCosmeticSyncHandler(syncCosmeticPreferencesToCloud);
 
 export type { PlayerCardProfile };

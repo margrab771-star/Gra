@@ -41,7 +41,7 @@ export const en: Record<TranslationKey, string> = {
   'menu.openLobby': 'Open Lobby →',
   'menu.newSp': 'New Game (Single Player / AI)',
   'menu.newSpSub': '1h Challenge / Endless',
-  'menu.multiplayer': 'Multiplayer Online (WebRTC / P2P)',
+  'menu.multiplayer': 'Multiplayer Online (PvP & Co-op)',
   'menu.multiplayerSub': '1–8 Players + Coalitions',
   'menu.weeklyChallenge': 'Weekly Challenge (Fixed Map Seed)',
   'menu.weeklySub': 'Leaderboard · +{xp} XP',

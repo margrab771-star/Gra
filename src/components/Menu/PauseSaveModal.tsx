@@ -1,12 +1,19 @@
 import React, { useEffect } from 'react';
 import type { SaveSlotId, SaveSlotMeta } from '../../engine/types';
 import { useI18n } from '../../i18n/useI18n';
-import { formatCompactMoney, formatTimeRemaining } from '../../utils/formatters';
+import {
+  formatCompactMoney,
+  formatGameDate,
+  formatTimeRemaining,
+  localizeDateLabel,
+} from '../../utils/formatters';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 
 interface PauseSaveModalProps {
   saveSlots: SaveSlotMeta[];
   isMultiplayer: boolean;
+  isRankedIronman?: boolean;
+  rankedWeekKey?: string;
   performanceMode: boolean;
   onTogglePerformanceMode: () => void;
   onSaveToSlot: (slotId: SaveSlotId) => void;
@@ -18,6 +25,8 @@ interface PauseSaveModalProps {
 export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
   saveSlots,
   isMultiplayer,
+  isRankedIronman = false,
+  rankedWeekKey,
   performanceMode,
   onTogglePerformanceMode,
   onSaveToSlot,
@@ -25,7 +34,7 @@ export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
   onExitToMenu,
   onClose,
 }) => {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -47,6 +56,8 @@ export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -96,7 +107,18 @@ export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
             </button>
           </div>
 
-          {isMultiplayer ? (
+          {isRankedIronman ? (
+            <div className="p-3 rounded-lg bg-rose-950/35 border border-rose-500/45 text-rose-200 space-y-1">
+              <div className="font-bold">
+                🏆 {lang === 'en' ? `Ranked 1h Ironman (${rankedWeekKey ?? 'Weekly'})` : `Liga 1h Ironman (${rankedWeekKey ?? 'Tygodniowa'})`}
+              </div>
+              <div className="text-[11px] text-rose-200/90 leading-relaxed">
+                {lang === 'en'
+                  ? 'Continuous single-slot auto-save is active. Manual save/load slots are disabled to prevent save-scumming. You can safely exit and resume later from the Main Menu.'
+                  : 'Działa ciągły pojedynczy autozapis sesji. Ręczne zapisywanie i wczytywanie slotów jest zablokowane (ochrona przed save-scummingiem). Możesz wyjść do Menu i wznowić bieg później.'}
+              </div>
+            </div>
+          ) : isMultiplayer ? (
             <div className="p-3 rounded-lg bg-sky-950/35 border border-sky-500/40 text-sky-200">
               {t('pause.mpNotice')}
             </div>
@@ -110,7 +132,7 @@ export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
             </button>
           )}
 
-          {!isMultiplayer && (
+          {!isMultiplayer && !isRankedIronman && (
             <div className="space-y-2">
               {SLOTS.map((slot) => {
                 const meta = saveSlots.find((m) => m.slotId === slot.id);
@@ -123,7 +145,11 @@ export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
                       <div className="font-semibold text-slate-100">{slot.title}</div>
                       {meta ? (
                         <div className="text-[11px] text-slate-400">
-                          {meta.companyName} · {meta.gameDateLabel} ·{' '}
+                          {meta.companyName} ·{' '}
+                          {meta.gameTime
+                            ? formatGameDate(meta.gameTime, lang)
+                            : localizeDateLabel(meta.gameDateLabel, lang)}{' '}
+                          ·{' '}
                           <span className="text-amber-300 font-mono">
                             {formatCompactMoney(meta.netWorth)}
                           </span>

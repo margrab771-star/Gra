@@ -3,6 +3,7 @@ import type {
   CorporationLevel,
   DifficultyPreset,
   EmergencyServiceKind,
+  GameMode,
   GovernmentKind,
   MapHeatmapMode,
   MutatorFlags,
@@ -13,10 +14,21 @@ import type {
 
 // ─── Configurable Game Title (Single Source of Truth) ─────────────────────────
 
+export const CURRENT_SAVE_SCHEMA_VERSION = 2;
+export const APP_VERSION_LABEL = 'v1.5 Open Beta';
+
+export function isRanked1hMode(mode?: GameMode): boolean {
+  return mode === 'ranked_1h_autarky';
+}
+
+export function isClosedEconomyMode(mode?: GameMode): boolean {
+  return mode === 'mp_fast' || mode === 'mp_long' || mode === 'ranked_1h_autarky';
+}
+
 export const GAME_CONFIG = {
   title: 'Market Dominion',
   subtitle: 'Symulator Imperium Biznesowego & Giełdy Surowców',
-  version: '7.0.0',
+  version: '1.5.0-beta',
   startingCash: 5_000_000,
   challengeDurationSeconds: 3600,
   mpFastDurationSeconds: 3600,

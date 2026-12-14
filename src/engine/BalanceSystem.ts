@@ -7,6 +7,7 @@ import {
   getPowerPlantFuelSpec,
   type UtilityTickSnapshot,
 } from './BuildingSystem';
+import { getPlayerGlobalTechModifiers } from './EconomyEngine';
 import {
   computeNetworkClusters,
   getCargoTransportModeBetweenPlayers,
@@ -102,6 +103,9 @@ export function computePlayerUtilityAndResourceBalance(
   const clusters = precomputedClusters ?? computeNetworkClusters(state);
   const clusterAcc = new Map<number, ClusterAccum>();
   const playerOwnedPlots: Plot[] = [];
+  const techMods = getPlayerGlobalTechModifiers(state, player);
+  const gridPowerMult = techMods.hasSmartGrid ? 1.12 : 1;
+  const hydroUsageMult = techMods.hasHydroShield ? 0.8 : 1;
 
   for (const plot of state.plots) {
     if (plot.ownerId !== player.id) continue;
@@ -127,7 +131,10 @@ export function computePlayerUtilityAndResourceBalance(
     if (def.electricityUsage < 0 || b.type === 'copperCablePlant') {
       const prodMW =
         roadAccessOk && hasFuelForPower
-          ? Math.round(Math.max(elecOutput, Math.abs(def.electricityUsage) * 0.4 * Math.max(0.15, b.efficiency / 100)))
+          ? Math.round(
+              Math.max(elecOutput, Math.abs(def.electricityUsage) * 0.4 * Math.max(0.15, b.efficiency / 100)) *
+                gridPowerMult
+            )
           : 0;
       electricityProduced += prodMW;
       ca.electricityProduced += prodMW;
@@ -166,7 +173,7 @@ export function computePlayerUtilityAndResourceBalance(
         });
       }
     } else if (def.waterUsage > 0) {
-      const consW = Math.round(def.waterUsage * Math.max(0.2, 1 + mods.waterDelta));
+      const consW = Math.round(def.waterUsage * Math.max(0.2, 1 + mods.waterDelta) * hydroUsageMult);
       waterConsumed += consW;
       ca.waterConsumed += consW;
       waterConsumers.push({

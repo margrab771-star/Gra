@@ -1,4 +1,6 @@
 import { BUILDING_DEFINITIONS } from '../data/buildings';
+import { EVENT_TEMPLATES } from '../data/events';
+import { localizeDateLabel } from '../utils/formatters';
 import type {
   ActiveBreakthroughState,
   ArchetypeId,
@@ -6,6 +8,7 @@ import type {
   CorporationLevel,
   DifficultyPreset,
   GameEvent,
+  GameNotification,
   GlobalBreakthroughId,
   GovernmentKind,
   GovernmentTender,
@@ -484,7 +487,7 @@ const INFLUENCE_ACTIONS_EN: Record<
   voter_mobilization: {
     name: 'Grassroots Voter Mobilization',
     description: 'Rallies civic groups and unions to secure lower payroll overhead and pro-business rules.',
-    estimatedEffect: 'Softens government stance (-10% payroll ZUS) and +18 social influence',
+    estimatedEffect: 'Softens government stance (-10% payroll tax) and +18 social influence',
   },
   organize_boycott: {
     name: 'Rival Consumer Boycott',
@@ -612,11 +615,11 @@ const SCENARIOS_EN: Record<
     name: 'Fallen Giant',
     tagline: 'Race rivals in live Syndicate auctions for 4 unique Monopoly Mega-Structures',
     description:
-      'The old industrial titan has collapsed — 4 colossal unbuildable Mega-Structures stand connected in the map core. Grow your treasury fast and win the live Syndicate auctions starting Tick 12!',
+      'The old industrial titan has collapsed — 4 colossal unbuildable Mega-Structures stand connected in the map core. Grow your treasury fast and win the live Syndicate auctions starting Tick 22!',
     recommendedPlayers: '1–8 players',
     rulesPl: [
       '4 unique Mega-Structures in the map center',
-      'Won exclusively via live Syndicate auctions (Tick 12+)',
+      'Won exclusively via live Syndicate auctions (Tick 22+)',
       'Unsold assets re-list at -12% lower reserve next cycle',
     ],
   },
@@ -813,6 +816,7 @@ const AI_STRATEGY_EN: Record<string, string> = {
   'Architekt Łańcuchów B2B': 'B2B Supply-Chain Architect',
   'Strategia Zrównoważona': 'Balanced Strategy',
   'Konglomerat Dywersyfikowany': 'Diversified Conglomerate',
+  'Inwestor Gruntowy': 'Land Investor',
 };
 
 export function localizeAiStrategy(key: string | undefined, fallback: string, lang: Language): string {
@@ -1653,24 +1657,134 @@ export function localizeEvent<
     : ev;
 }
 
-export function localizeNewsArticle(art: NewsArticle, lang: Language): NewsArticle {
-  if (lang === 'pl') return art;
-
-  // Match known Event Templates & Forecasts by exact headline/forecastHeadline
-  for (const [, en] of Object.entries(EVENT_TEXTS_EN_BY_PL_NAME)) {
-    if (en.forecastHeadline && art.headline.includes(en.forecastHeadline.slice(0, 12))) {
-      // ignore if already EN
-    }
+export function localizeDisplayName(name: string, lang: Language): string {
+  if (!name) return name;
+  if (lang === 'en') {
+    if (name === 'Prezes Gość') return 'Guest CEO';
+    if (name === 'Prezes') return 'CEO';
+    if (name === 'Prezes (Host)') return 'CEO (Host)';
+    return name;
   }
-  // Check Polish event headlines or forecast tags stored on article
-  for (const [plName, en] of Object.entries(EVENT_TEXTS_EN_BY_PL_NAME)) {
+  if (name === 'Guest CEO') return 'Prezes Gość';
+  return name;
+}
+
+export function localizeNotification(n: GameNotification, lang: Language): GameNotification {
+  if (lang === 'pl') return n;
+  const title = n.title;
+  const message = n.message;
+
+  if (title.includes('Odblokowano Tajny Program Nuklearny')) {
+    return {
+      ...n,
+      title: '☢️ Secret Nuclear Program Unlocked!',
+      message:
+        'Combining Uranium Mining, Enrichment, University, R&D Lab, and PMC Base unlocked the nuclear warhead project in Influence / Tech.',
+    };
+  }
+  if (title.includes('ALARM WYWIADOWCZY: Program Nuklearny')) {
+    return {
+      ...n,
+      title: '🕵️ INTEL ALERT: Rival Nuclear Program!',
+      message: message
+        .replace('Twoje Centrum Wywiadu wykryło tajną budowę głowicy atomowej w korporacji', 'Your Intelligence Center detected secret nuclear warhead assembly at'),
+    };
+  }
+  if (title.includes('Głowica Nuklearna Gotowa')) {
+    return {
+      ...n,
+      title: '☢️ Nuclear Warhead Ready!',
+      message: message
+        .replace('Posiadasz', 'You have')
+        .replace('szt. broni jądrowej gotowej do użycia w panelu Wpływy.', 'nuclear warhead(s) ready to deploy in the Influence panel.'),
+    };
+  }
+  if (title.includes('Zablokowano próbę wrogiego przejęcia')) {
+    return {
+      ...n,
+      title: '⚖️ Hostile Buyout Blocked!',
+      message: message
+        .replace('próbowała wywłaszczyć Twoją działkę', 'tried to expropriate your plot')
+        .replace(', ale dział prawny i służby obroniły majątek.', ', but legal counsel defended your asset.'),
+    };
+  }
+  if (title === 'Badania ukończone') {
+    return {
+      ...n,
+      title: 'Research Complete',
+      message: message
+        .replace('Technologia', 'Technology')
+        .replace('została wdrożona!', 'has been deployed!'),
+    };
+  }
+  if (title.includes('Pauza w Lidze 1h')) {
+    return {
+      ...n,
+      title: '⏸ Ranked 1h Read-Only Pause',
+      message: 'Resume time (1×) to perform actions in Ranked 1h League.',
+    };
+  }
+  if (title.includes('Licytacja') || title.includes('Komornik')) {
+    return {
+      ...n,
+      title: title.replace('Licytacja', 'Auction').replace('Komornik', 'Bailiff'),
+      message: message
+        .replace('Twoja działka', 'Your plot')
+        .replace('została zlicytowana', 'was auctioned'),
+    };
+  }
+  return n;
+}
+
+export function localizeNewsArticle(art: NewsArticle, lang: Language): NewsArticle {
+  const localizedDate = localizeDateLabel(art.dateLabel, lang);
+  if (lang === 'pl') {
+    return localizedDate !== art.dateLabel ? { ...art, dateLabel: localizedDate } : art;
+  }
+
+  const baseArt: NewsArticle = { ...art, dateLabel: localizedDate };
+  const hl = art.headline;
+  const hlUpper = hl.toUpperCase();
+
+  // 1. Precyzyjne dopasowanie WSZYSTKICH 17 wydarzeń i prognoz po EVENT_TEMPLATES (case-insensitive!)
+  const isForecast = hlUpper.startsWith('[PROGNOZA]') || hlUpper.startsWith('[FORECAST]');
+  const cleanForecastHl = hl.replace(/^\[(?:PROGNOZA|FORECAST)\]\s*/i, '').trim().toUpperCase();
+
+  for (const tpl of EVENT_TEMPLATES) {
+    const en = EVENT_TEXTS_EN_BY_PL_NAME[tpl.name];
+    if (!en) continue;
+
+    if (isForecast) {
+      const tplFcUpper = (tpl.forecastHeadline ?? '').trim().toUpperCase();
+      const tplNameUpper = tpl.name.trim().toUpperCase();
+      if (
+        (tplFcUpper && (cleanForecastHl === tplFcUpper || cleanForecastHl.includes(tplFcUpper.slice(0, 20)))) ||
+        cleanForecastHl.includes(tplNameUpper) ||
+        (art.id && art.id.includes(tpl.id))
+      ) {
+        return {
+          ...baseArt,
+          headline: `[FORECAST] ${en.forecastHeadline ?? en.name}`,
+          brief: en.forecastBody ?? en.body,
+          fullText: en.forecastBody ?? en.body,
+          analysis: en.analysis,
+          hints: en.hints,
+        };
+      }
+      continue;
+    }
+
+    const tplHlUpper = tpl.headline.trim().toUpperCase();
+    const tplNameUpper = tpl.name.trim().toUpperCase();
     if (
-      art.headline === en.headline ||
-      art.headline.includes(plName) ||
-      (art.analysis && art.analysis.includes(plName.slice(0, 10)))
+      hlUpper === tplHlUpper ||
+      hlUpper.includes(tplHlUpper.slice(0, Math.min(22, tplHlUpper.length))) ||
+      hlUpper.includes(tplNameUpper) ||
+      hl === en.headline ||
+      (art.id && art.id.includes(tpl.id))
     ) {
       return {
-        ...art,
+        ...baseArt,
         headline: en.headline,
         brief: en.body,
         fullText: en.body,
@@ -1679,111 +1793,350 @@ export function localizeNewsArticle(art: NewsArticle, lang: Language): NewsArtic
       };
     }
   }
-  if (art.headline.startsWith('[PROGNOZA]')) {
-    const matched = Object.values(EVENT_TEXTS_EN_BY_PL_NAME).find(
-      (en) => en.forecastHeadline && art.analysis.length > 0 && art.headline.includes('[PROGNOZA]')
-    );
+
+  // Fallback po nazwach w EVENT_TEXTS_EN_BY_PL_NAME
+  for (const [plName, en] of Object.entries(EVENT_TEXTS_EN_BY_PL_NAME)) {
+    if (
+      hl === en.headline ||
+      hlUpper.includes(plName.toUpperCase()) ||
+      (art.analysis && art.analysis.toUpperCase().includes(plName.slice(0, 12).toUpperCase()))
+    ) {
+      return {
+        ...baseArt,
+        headline: isForecast ? `[FORECAST] ${en.forecastHeadline ?? en.name}` : en.headline,
+        brief: isForecast ? en.forecastBody ?? en.body : en.body,
+        fullText: isForecast ? en.forecastBody ?? en.body : en.body,
+        analysis: en.analysis,
+        hints: en.hints,
+      };
+    }
+  }
+
+  if (isForecast) {
     return {
-      ...art,
-      headline: `[FORECAST] Market & climate alert incoming`,
-      brief: matched?.forecastBody ?? 'Market analysts warn of an imminent macro/weather shift.',
-      fullText: matched?.forecastBody ?? art.fullText,
-      analysis: matched?.analysis ?? 'Prepare warehouse buffers, liquidity, and utility redundancy.',
-      hints: matched?.hints ?? ['Check Markets & Ticker gauges to hedge exposure early.'],
+      ...baseArt,
+      headline: '[FORECAST] Incoming Macroeconomic & Climate Shift',
+      brief: 'Market analysts warn of an imminent macro, policy, or weather shock.',
+      fullText: 'Prepare warehouse reserves, liquidity, and utility buffers before the shift hits.',
+      analysis: 'Early hedging protects operating margins when prices and utilities swing.',
+      hints: ['Inspect Full Market & Indexes and check utility balances before impact.'],
     };
   }
-  if (art.headline.startsWith('[PROGNOZA PRZEŁOMU]')) {
+
+  // 2. Globalne Przełomy (Breakthroughs)
+  if (hlUpper.startsWith('[PROGNOZA PRZEŁOMU]')) {
     return {
-      ...art,
+      ...baseArt,
       headline: '[BREAKTHROUGH FORECAST] Structural global market shift ahead!',
       brief: 'Global analysts project permanent structural repricing across key industrial sectors.',
-      fullText: art.fullText.startsWith('Global') ? art.fullText : 'Prepare investments and supply chains for permanent global repricing.',
+      fullText: 'Prepare investments and supply chains for permanent global repricing.',
       analysis: 'Permanent macro shifts alter asset profitability until the end of the match.',
       hints: ['Review strategic R&D and sector exposure before impact!'],
     };
   }
-  if (art.headline.startsWith('🌐 GLOBALNY PRZEŁOM')) {
+  if (hl.startsWith('🌐 GLOBALNY PRZEŁOM')) {
     const bt = BREAKTHROUGHS_EN.ai_boom;
-    return { ...art, headline: '🌐 GLOBAL BREAKTHROUGH: Artificial Intelligence Boom (Permanent!)', brief: bt.description, fullText: bt.description, hints: bt.effectsSummary };
+    return { ...baseArt, headline: '🌐 GLOBAL BREAKTHROUGH: Artificial Intelligence Boom (Permanent!)', brief: bt.description, fullText: bt.description, hints: bt.effectsSummary };
   }
-  if (art.headline.startsWith('⚡ GLOBALNY PRZEŁOM')) {
+  if (hl.startsWith('⚡ GLOBALNY PRZEŁOM')) {
     const bt = BREAKTHROUGHS_EN.energy_crisis;
-    return { ...art, headline: '⚡ GLOBAL BREAKTHROUGH: Great Energy Crunch (Permanent!)', brief: bt.description, fullText: bt.description, hints: bt.effectsSummary };
+    return { ...baseArt, headline: '⚡ GLOBAL BREAKTHROUGH: Great Energy Crunch (Permanent!)', brief: bt.description, fullText: bt.description, hints: bt.effectsSummary };
   }
-  if (art.headline.startsWith('🏖️ GLOBALNY PRZEŁOM')) {
+  if (hl.startsWith('🏖️ GLOBALNY PRZEŁOM')) {
     const bt = BREAKTHROUGHS_EN.tourism_golden_era;
-    return { ...art, headline: '🏖️ GLOBAL BREAKTHROUGH: Golden Era of Tourism (Permanent!)', brief: bt.description, fullText: bt.description, hints: bt.effectsSummary };
+    return { ...baseArt, headline: '🏖️ GLOBAL BREAKTHROUGH: Golden Era of Tourism (Permanent!)', brief: bt.description, fullText: bt.description, hints: bt.effectsSummary };
   }
-  if (art.headline.startsWith('🗳️ Wyniki Wyborów Parlamentarnych:')) {
-    const gov = art.headline.includes('Wolnorynkowy')
+
+  // 3. Cykle rynkowe: Bańki i Krachy sektorowe + wydanie startowe
+  const localizeSectorNames = (text: string): string =>
+    text
+      .replace(/Indeks Przemysłu Ciężkiego \(IND\)/gi, 'Heavy Industry Index (IND)')
+      .replace(/Indeks Energetyczny \(NRG\)/gi, 'Energy & Power Index (NRG)')
+      .replace(/Indeks High-Tech i Baterii \(TEC\)/gi, 'High-Tech & Batteries Index (TEC)')
+      .replace(/Indeks Złota i Luksusu \(GLD\)/gi, 'Gold & Luxury Index (GLD)')
+      .replace(/Indeks Żywności i Mediów \(ECO\)/gi, 'Clean Economy & Media Index (ECO)')
+      .replace(/Indeks Zielonej Gospodarki i Mediów \(ECO\)/gi, 'Clean Economy & Media Index (ECO)')
+      .replace(/Surowce Energetyczne/gi, 'Energy & Fuels')
+      .replace(/Metale i Przemysł/gi, 'Metals & Heavy Industry')
+      .replace(/High-Tech i Elektronika/gi, 'High-Tech & Chips')
+      .replace(/Luksus i Kruszce/gi, 'Precious & Luxury')
+      .replace(/Budownictwo i Agro/gi, 'Construction & Agri');
+
+  if (art.id === 'welcome_edition' || hlUpper.includes('RYNEK OTWARTY!')) {
+    return {
+      ...baseArt,
+      headline: 'Market Dominion: Market Open! Corporations Race for Supremacy',
+      brief:
+        'The Central Bank holds interest rates steady. Analysts anticipate fierce competition over strategic mineral deposits, energy grids, and prime urban land.',
+      fullText:
+        'Today’s Capital Herald opens a new chapter of economic competition. You begin as a Level 1 Start-up — grow your net worth and research backbone to unlock higher Corporation Levels, copper, gold, luxury jewelry, seaports, cargo airports, HAZMAT squads, and nuclear energy.',
+      analysis:
+        'Connect mines and factories to the main road network early and keep a close eye on Power, Water, Sewage, and Waste balances in the top bar.',
+      hints: [
+        'Click any plot on the map to acquire land with road access or pave your own private asphalt road.',
+        'Submit plot buyout offers to rivals blocking strategic mineral veins!',
+      ],
+    };
+  }
+
+  if (hlUpper.includes('BAŃKA SPEKULACYJNA') || hlUpper.includes('GORĄCZKA RYNKOWA')) {
+    return {
+      ...baseArt,
+      headline: localizeSectorNames(
+        hl
+          .replace(/BAŃKA SPEKULACYJNA!?/gi, 'SPECULATIVE BUBBLE!')
+          .replace(/w sektorze/gi, 'in sector')
+      ),
+      brief: 'Prices have surged far above historical equilibrium — enjoy peak margins, but brace for a sharp crash!',
+      fullText: 'Speculative inflows pushed sector indexes into Bubble territory. Liquidate excess stock at peak prices and hold cash for the coming correction.',
+      analysis: 'Speculative bubbles inevitably pop into sharp -45% to -55% sector crashes.',
+      hints: ['Sell high-margin inventory before the bubble bursts and avoid over-leveraging.'],
+    };
+  }
+  if (hlUpper.includes('KRACH RYNKOWY') || hlUpper.includes('KRACH SEKTOROWY') || hlUpper.includes('PĘKŁA BAŃKA')) {
+    return {
+      ...baseArt,
+      headline: localizeSectorNames(
+        hl
+          .replace(/KRACH RYNKOWY:?/gi, 'MARKET CRASH:')
+          .replace(/KRACH SEKTOROWY!?/gi, 'SECTOR CRASH!')
+          .replace(/Pękła bańka w sektorze/gi, 'Bubble burst in')
+      ),
+      brief: 'Speculative bubble collapsed! Sector commodity prices plunged sharply below baseline.',
+      fullText: 'Panic selling dragged sector valuations into Crash territory. Cash-rich corporations can stockpile cheap inputs and acquire distressed assets.',
+      analysis: 'Crashes punish leveraged exporters while creating bargain entry points for buyers.',
+      hints: ['Toggle Store Stock on impacted mines or accumulate cheap reserves for the rebound.'],
+    };
+  }
+
+  // 4. Scenariusze & Artykuły Startowe
+  if (art.id === 'scn_fg_intro' || hlUpper.includes('UPADEK GIGANTA')) {
+    return {
+      ...baseArt,
+      headline: '🏛️ FALLEN GIANT: Legacy Conglomerate Collapses — Syndicate Auctions Ahead!',
+      brief: 'Four unique, unbuildable Giant Mega-Structures stand in the map core. Syndicate live auctions begin on Tick 22!',
+      fullText: 'The former monopoly titan has fallen into receivership. Grow cash flow fast and outbid rivals for the 4 unique Mega-Structures as they hit the Syndicate auction block.',
+      analysis: 'Each Mega-Structure grants unmatched industrial, energy, logistics, or financial output.',
+      hints: ['Keep liquid reserves ready before Tick 22 and watch the 🔨 Auction timer in the top HUD.'],
+    };
+  }
+  if (art.id === 'scn_gt_intro' || hl.startsWith('🌿 SCENARIUSZ:')) {
+    return {
+      ...baseArt,
+      headline: '🌿 GREEN TRANSITION: Clean Energy Incentives & Upcoming CO₂ Carbon Tax!',
+      brief: 'Clean renewables, recycling, and green tech earn +28% output & -30% upkeep, while coal/oil/incinerators face stiff carbon taxes from Tick 40.',
+      fullText: 'Strict climate policy reshapes profitability across the map: replace legacy fossil plants and incinerators with Wind, Solar, Hydro, Geothermal, Recycling, and Fusion.',
+      analysis: 'Transitioning early prevents crushing carbon levies once Tick 40 arrives.',
+      hints: ['Invest in Wind/Solar/Hydro, Water Treatment, Recycling Plants, and EV Batteries.'],
+    };
+  }
+  if (art.id === 'scn_cw_intro' || hlUpper.includes('ZIMNA WOJNA KORPORACJI')) {
+    return {
+      ...baseArt,
+      headline: '⚔️ CORPORATE COLD WAR: NORD vs SUD Blocs Declared!',
+      brief: 'Rival corporate alliances impose mutual embargoes. Espionage & sabotage cost -35% (-40% cooldown), and strategic materials surge +28%!',
+      fullText: 'Two competing blocs divide the economy. Secure Uranium, Steel, Oil, Fuel, and Electronics, defend key assets with Counterintelligence, and outmaneuver aggressive AI.',
+      analysis: 'Strategic minerals and hostile operations drive rapid dominance swings.',
+      hints: ['Build Intelligence Centers & Law Firms to shield your flagship assets from rivals.'],
+    };
+  }
+  if (art.id === 'scn_gr_intro' || hlUpper.includes('GORĄCZKA ZŁOTA')) {
+    return {
+      ...baseArt,
+      headline: '💎 GOLD & DIAMOND RUSH: Rich Precious Veins Discovered!',
+      brief: 'Mountain & desert terrain teems with Gold, Diamonds & Lithium! Geological surveys & 3×3 GPR cost -45%, and precious output runs +22% faster.',
+      fullText: 'Surveyors uncovered dense precious-mineral veins across the continent. Race rivals to claim veins, expand Jewelry Workshops, and protect luxury retail with Police Stations!',
+      analysis: 'Early geological prospecting locks in the richest mines before rivals claim them.',
+      hints: ['Survey mountains & deserts immediately and build Police coverage near Jewelry stores.'],
+    };
+  }
+  if (art.id === 'scn_mw_intro' || hlUpper.includes('WOJNA RAKIETOWA')) {
+    return {
+      ...baseArt,
+      headline: '🚀 MISSILE WARFARE (ONLINE PvP): Silos & Anti-Missile Shields Active!',
+      brief: 'Pure human PvP! Missile Silos (EMP 3×3 & Strategic Ballistic 5×5) and Anti-Missile Shields (5.2-tile dome) are unlocked for deployment.',
+      fullText: 'Balance economic expansion with strategic defense: overlapping Anti-Missile Shields stack intercept chances, while launching 2+ Strategic strikes triggers International Sanctions (-$12K/tick).',
+      analysis: 'Never leave critical industrial hubs outside an Anti-Missile Shield dome.',
+      hints: ['Stockpile Steel, Electronics, Fuel & Uranium for Silo salvos and protect your core with Shields.'],
+    };
+  }
+
+  // 5. Wybory, Przetargi, Patenty, Tajne Cele, Licytacje
+  if (hl.startsWith('🗳️ Wyniki Wyborów Parlamentarnych:')) {
+    const gov = hl.includes('Wolnorynkowy')
       ? GOVERNMENTS_EN.free_market.name
-      : art.headline.includes('Ekologiczny')
+      : hl.includes('Ekologiczny')
         ? GOVERNMENTS_EN.ecological.name
         : GOVERNMENTS_EN.interventionist.name;
     return {
-      ...art,
+      ...baseArt,
       headline: `🗳️ Parliamentary Election Result: ${gov} takes power`,
       brief: 'New fiscal taxes, green subsidies, and labor policy parameters take effect immediately.',
+      fullText: 'Following national parliamentary elections, the incoming cabinet immediately updates CIT rates, payroll surcharges, green subsidies, and central bank rates.',
       analysis: 'Use the Influence panel to lobby upcoming elections ahead of schedule.',
       hints: ['Check Influence -> Government tab for exact active policy modifiers.'],
     };
   }
-  if (art.headline.startsWith('🌿 SCENARIUSZ:')) {
-    return {
-      ...art,
-      headline: '🌿 SCENARIO: Green Transition Carbon Package enacted!',
-      brief: 'Carbon taxes tripled on coal & heavy smog, while waste incinerators are banned!',
-      fullText: 'Green Transition mid-game shock: clean power, lithium, batteries & recycling take center stage.',
-      analysis: 'Replace coal/incinerators with clean alternatives promptly to preserve margins.',
-      hints: ['Pivot toward Renewables, Fusion, Recycling, and Batteries.'],
-    };
-  }
-  if (art.headline.startsWith('📜 Nowy Przetarg Rządowy:')) {
-    const plT = art.headline.replace('📜 Nowy Przetarg Rządowy:', '').trim();
+  if (hl.startsWith('📜 Nowy Przetarg Rządowy:')) {
+    const plT = hl.replace('📜 Nowy Przetarg Rządowy:', '').trim();
     const enT = TENDER_EN_BY_PL_TITLE[plT];
     return {
-      ...art,
+      ...baseArt,
       headline: `📜 New Government Tender: ${enT?.title ?? plT}`,
-      brief: enT?.description ?? 'Check Finance / B2B Tenders to submit bids for cash & influence rewards.',
+      brief: enT?.description ?? 'Check B2B / State Tenders to submit warehouse deliveries for cash & influence rewards.',
+      fullText: enT?.description ?? 'Deliver requested warehouse stock before the deadline to claim the state contract bonus.',
       analysis: 'Winning state contracts awards substantial treasury cash, influence & voter goodwill.',
-      hints: ['Open Finance / Contracts to inspect tender requirements.'],
+      hints: ['Open B2B / Contracts -> State Tenders to inspect requirements.'],
     };
   }
-  if (art.headline.startsWith('🏆') && art.headline.includes('wygrywa przetarg')) {
+  if (hl.startsWith('🏆') && hl.includes('wygrywa przetarg')) {
     return {
-      ...art,
-      headline: art.headline.replace('wygrywa przetarg', 'wins government tender'),
+      ...baseArt,
+      headline: hl.replace('wygrywa przetarg', 'wins government tender'),
       brief: 'Winning corporation collected state procurement cash, influence & public approval rewards.',
-      hints: ['Watch Finance / Tenders for the next state contract window.'],
+      fullText: 'The state procurement board awarded the contract bonus after full fulfillment.',
+      hints: ['Watch B2B / State Tenders for the next procurement contract.'],
     };
   }
-  if (art.headline.startsWith('🏅 Przyznano wyłączny')) {
+  if (hl.startsWith('🏅 Przyznano wyłączny')) {
     return {
-      ...art,
-      headline: art.headline.replace('Przyznano wyłączny', 'Exclusive Patent Granted:'),
+      ...baseArt,
+      headline: hl.replace('Przyznano wyłączny', 'Exclusive Patent Granted:'),
       brief: 'First-mover innovator earns recurring patent royalties for 140 ticks!',
+      fullText: 'First global completion of this breakthrough technology awards exclusive market royalties for 140 ticks.',
       analysis: 'Leading R&D investments secure long-term passive patent royalties.',
       hints: ['Check active patents in the Tech Tree and Finance tabs.'],
     };
   }
-  if (art.headline.startsWith('🎯 Tajny Cel Ujawniony!')) {
+  if (hl.startsWith('🎯 Tajny Cel Ujawniony!')) {
     return {
-      ...art,
-      headline: art.headline.replace('🎯 Tajny Cel Ujawniony!', '🎯 Secret Goal Achieved!').replace('ukończyła', 'completed'),
+      ...baseArt,
+      headline: hl.replace('🎯 Tajny Cel Ujawniony!', '🎯 Secret Goal Achieved!').replace('ukończyła', 'completed'),
       brief: 'Board disclosed a completed covert corporate strategy, claiming cash, influence & dominance bonus!',
+      fullText: 'Fulfilling a secret personal goal awards treasury cash, influence points, and bonus market dominance.',
       analysis: 'Completed secret goals accelerate path to market domination cleanly.',
-      hints: ['Track your active Secret Goals inside the CEO / HUD panel.'],
+      hints: ['Track your active Secret Goals inside the HUD Goals popover.'],
     };
   }
-  if (art.headline.startsWith('🔨 Licytacja Zakończona:')) {
+  if (hl.startsWith('🔨 Licytacja Zakończona:') || hl.startsWith('🔨 Nowa Licytacja') || hlUpper.includes('LICYTACJA SYNDYKATU')) {
     return {
-      ...art,
-      headline: art.headline.replace('🔨 Licytacja Zakończona:', '🔨 Auction Closed:').replace('przejmuje', 'acquires'),
-      brief: 'Asset ownership transferred cleanly at bailiff liquidation auction.',
-      hints: ['Monitor Finance -> Live Auctions for distressed bargains.'],
+      ...baseArt,
+      headline: hl
+        .replace('🔨 Licytacja Zakończona:', '🔨 Auction Closed:')
+        .replace('🔨 Nowa Licytacja:', '🔨 Live Auction:')
+        .replace('przejmuje', 'acquires')
+        .replace('bez ofert', 'unsold'),
+      brief: 'Live auction update — check the 🔨 Auction badge in the top bar or click to inspect the plot.',
+      fullText: 'Syndicate and bailiff auctions transfer unique mega-structures and distressed assets to the highest bidder.',
+      analysis: 'Winning undervalued auction assets accelerates empire expansion.',
+      hints: ['Watch the 🔨 Auction countdown in the top HUD bar.'],
     };
   }
-  return art;
+
+  // 6. Skandale, Komornik, Awarie, Pożary, Napady, Sabotaż, Rakiety i Wpływy
+  if (hlUpper.startsWith('SKANDAL PODATKOWY!')) {
+    return {
+      ...baseArt,
+      headline: hl.replace('SKANDAL PODATKOWY! Kontrola skarbowa uderza w', 'TAX SCANDAL! Regulatory audit hits'),
+      brief: 'Grey-market discrepancies exposed! Heavy regulatory fine levied and share price plunged -18%.',
+      fullText: 'Auditors uncovered off-the-books grey-market operations, imposing a severe penalty and shaking investor confidence.',
+      analysis: 'Keep Audit Risk low or invest in Police Counterintelligence, Lobby Offices, and Legal Fortress.',
+      hints: ['Avoid stacking >40% Audit Risk without legal/lobby protection.'],
+    };
+  }
+  if (hlUpper.includes('EGZEKUCJA KOMORNICZA') || hlUpper.includes('KOMORNIK') || hlUpper.includes('UPADŁOŚĆ')) {
+    return {
+      ...baseArt,
+      headline: hl
+        .replace(/EGZEKUCJA KOMORNICZA!?/gi, 'BAILIFF SEIZURE!')
+        .replace(/UPADŁOŚĆ!?/gi, 'BANKRUPTCY!')
+        .replace(/zlicytował/gi, 'liquidated')
+        .replace(/ogłasza bankructwo/gi, 'declares bankruptcy'),
+      brief: 'Prolonged negative cash balance triggered court bailiff asset liquidation or corporate insolvency.',
+      fullText: 'Failure to clear negative liquidity before the Final Notice timer expires results in forced asset auctions.',
+      analysis: 'Always retain an operating cash cushion to cover HR payroll and debt payments.',
+      hints: ['Trim idle staffing, sell non-core land, or liquidate stock before debt spirals.'],
+    };
+  }
+  if (
+    hl.startsWith('Pożar w zakładzie:') ||
+    hl.startsWith('Incydent radiacyjny:') ||
+    hl.startsWith('Napad na obiekt wysokiego ryzyka:') ||
+    hl.startsWith('Wypadek przy pracy:') ||
+    hl.startsWith('Wyciek chemiczny:')
+  ) {
+    return {
+      ...baseArt,
+      headline: hl
+        .replace('Pożar w zakładzie:', 'Facility Fire:')
+        .replace('Incydent radiacyjny:', 'Radiation Incident:')
+        .replace('Napad na obiekt wysokiego ryzyka:', 'High-Risk Robbery:')
+        .replace('Wypadek przy pracy:', 'Workplace Accident:')
+        .replace('Wyciek chemiczny:', 'Chemical Spill:'),
+      brief: art.brief.includes('Brak')
+        ? 'No emergency/police responder within safe reach! Incident inflicts full losses.'
+        : 'Nearest responder unit dispatched via the road network to contain the incident.',
+      fullText: art.brief.includes('Brak')
+        ? 'Lack of free emergency units or road links delayed response. Build Fire, Hospital, Police, or HAZMAT stations nearby.'
+        : 'Dispatch routed an available emergency unit to the plot. Highways and rescue helicopters cut response ETA.',
+      analysis: 'Emergency responders operate across the full road network based on ETA and fleet size.',
+      hints: ['Expand station vehicle fleets and link high-risk hubs with highways (Police ETA ≤ 3T stops robberies!).'],
+    };
+  }
+  if (hlUpper.includes('UDERZENIE RAKIETOWE') || hlUpper.includes('UDERZENIE EMP') || hlUpper.includes('BALISTYCZNE UDERZENIE') || hlUpper.includes('PRZECHWYCONO RAKIETĘ')) {
+    return {
+      ...baseArt,
+      headline: hl
+        .replace('🚀 UDERZENIE RAKIETOWE 3×3!', '🚀 TACTICAL MISSILE STRIKE (3×3)!')
+        .replace('⚡ UDERZENIE EMP (3×3)!', '⚡ EMP STRIKE (3×3)!')
+        .replace('🚀 BALISTYCZNE UDERZENIE STRATEGICZNE (5×5)!', '🚀 STRATEGIC BALLISTIC STRIKE (5×5)!')
+        .replace('🛡️ PRZECHWYCONO RAKIETĘ!', '🛡️ MISSILE INTERCEPTED!')
+        .replace('zaatakowała sektor', 'struck sector')
+        .replace('sparaliżowała sektor', 'paralyzed sector')
+        .replace('zbombardowała', 'bombarded')
+        .replace('Obrona przeciwlotnicza zestrzeliła salwę', 'Air defense shot down salvo from')
+        .replace('nad', 'over'),
+      brief: hlUpper.includes('PRZECHWYCONO')
+        ? 'Anti-Missile Shield intercepted the incoming warhead before impact!'
+        : 'Strategic salvo struck the target sector, inflicting structural damage, outages, or fallout.',
+      fullText: hlUpper.includes('PRZECHWYCONO')
+        ? 'Active Anti-Missile Defense neutralized the hostile projectile in mid-air.'
+        : 'Hostile missile strike hit the targeted industrial grid. Deploy Anti-Missile Shields (5.2-tile radius) to defend key clusters.',
+      analysis: 'Overlapping Anti-Missile Shields stack interception probability up to 98%.',
+      hints: ['Ensure Anti-Missile Shields stay powered and connected to protect critical districts.'],
+    };
+  }
+  if (
+    hlUpper.includes('PRZYMUSOWY WYKUP') ||
+    hlUpper.includes('KORPORACYJNY ABORDAŻ') ||
+    hlUpper.includes('ZAMACH STANU') ||
+    hl.startsWith('Awaria i podejrzenie sabotażu') ||
+    hl.startsWith('Bojkot konsumencki') ||
+    hl.startsWith('Ustawa deregulacyjna') ||
+    hl.startsWith('⚖️ Odparto Przymusowy Wykup')
+  ) {
+    return {
+      ...baseArt,
+      headline: hl
+        .replace('PRZYMUSOWY WYKUP!', 'FORCED BUYOUT!')
+        .replace('przejmuje aktywa', 'seizes assets of')
+        .replace('KORPORACYJNY ABORDAŻ!', 'CORPORATE RAID!')
+        .replace('siłowo przejmuje', 'forcibly seizes')
+        .replace('ZAMACH STANU!', 'CORPORATE COUP!')
+        .replace('przejmuje władzę w państwie!', 'seizes state control!')
+        .replace('🛡️ Udaremniono Próbę Zamachu Stanu!', '🛡️ Corporate Coup Foiled!')
+        .replace('Awaria i podejrzenie sabotażu w zakładzie', 'Suspected sabotage halts facility:')
+        .replace('Bojkot konsumencki uderza w', 'Consumer boycott hits')
+        .replace('Ustawa deregulacyjna uchwalona przez parlament', 'Parliament passes Corporate Deregulation Act')
+        .replace('⚖️ Odparto Przymusowy Wykup w', '⚖️ Hostile Buyout Blocked at'),
+      brief: 'High-stakes corporate influence operation shifted the balance of power across the economy.',
+      fullText: 'Rival corporations actively deploy lobbying, counterintelligence, boycotts, and buyout decrees through the Influence pillars.',
+      analysis: 'Monitor rival pillar scores and protect key assets with Law Firms, Police, and NAP pacts.',
+      hints: ['Inspect the Influence panel to track rival activity and defensive shields.'],
+    };
+  }
+
+  return baseArt;
 }
 
 const MAP_SIZE_LABELS_EN: Record<number, string> = {

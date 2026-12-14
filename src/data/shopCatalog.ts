@@ -1,3 +1,4 @@
+import { getCurrentLanguage } from '../i18n';
 import type {
   ArchetypeId,
   BuildingType,
@@ -9,7 +10,15 @@ import type {
   VictoryMode,
 } from '../engine/types';
 
-export const STARTER_UNLOCKED_SCENARIOS: ScenarioId[] = ['sandbox', 'gold_rush', 'missile_warfare'];
+// v1.5 Open Beta: all scenarios are unlocked from minute 1 for all players & guests (D1 retention!)
+export const STARTER_UNLOCKED_SCENARIOS: ScenarioId[] = [
+  'sandbox',
+  'fallen_giant',
+  'green_transition',
+  'cold_war',
+  'gold_rush',
+  'missile_warfare',
+];
 export const STARTER_UNLOCKED_ARCHETYPES: ArchetypeId[] = ['standard', 'industrial_giant'];
 
 export interface RewardMultiplierBreakdown {
@@ -27,13 +36,27 @@ const PRESET_MULTIPLIER: Record<DifficultyPreset, number> = {
   przetrwanie: 1.75,
 };
 
-const MUTATOR_BONUSES: { key: keyof MutatorFlags; label: string; bonus: number }[] = [
-  { key: 'noLoans', label: 'Bez Kredytów', bonus: 0.25 },
-  { key: 'fogOfWar', label: 'Mgła Wojny', bonus: 0.2 },
-  { key: 'volatileMarket', label: 'Szalona Giełda', bonus: 0.15 },
-  { key: 'extremeClimate', label: 'Ekstremalny Klimat', bonus: 0.2 },
-  { key: 'globalBreakthroughs', label: 'Globalne Przełomy Rynkowe', bonus: 0.15 },
+const MUTATOR_BONUSES: { key: keyof MutatorFlags; labelPl: string; labelEn: string; bonus: number }[] = [
+  { key: 'noLoans', labelPl: 'Bez Kredytów', labelEn: 'No Loans', bonus: 0.25 },
+  { key: 'fogOfWar', labelPl: 'Mgła Wojny', labelEn: 'Fog of War', bonus: 0.2 },
+  { key: 'volatileMarket', labelPl: 'Szalona Giełda', labelEn: 'Volatile Market', bonus: 0.15 },
+  { key: 'extremeClimate', labelPl: 'Ekstremalny Klimat', labelEn: 'Extreme Climate', bonus: 0.2 },
+  { key: 'globalBreakthroughs', labelPl: 'Globalne Przełomy Rynkowe', labelEn: 'Global Breakthroughs', bonus: 0.15 },
 ];
+
+const PRESET_SHORT_EN: Record<DifficultyPreset, string> = {
+  rozruch: 'Easy',
+  standard: 'Standard',
+  kryzysowy: 'Hard',
+  przetrwanie: 'Hardcore',
+};
+
+const PRESET_SHORT_PL: Record<DifficultyPreset, string> = {
+  rozruch: 'Łatwy',
+  standard: 'Standard',
+  kryzysowy: 'Trudny',
+  przetrwanie: 'Hardkor',
+};
 
 /**
  * Wylicza łączny mnożnik nagród XP i Złotych Monet „M” na podstawie trudności gospodarki,
@@ -48,9 +71,15 @@ export function computeRewardMultiplier(opts: {
   dominationThreshold?: number;
   netWorthTarget?: number;
 }): RewardMultiplierBreakdown {
+  const en = getCurrentLanguage() === 'en';
   const preset = opts.difficultyPreset ?? 'standard';
   const presetMult = PRESET_MULTIPLIER[preset] ?? 1.0;
-  const breakdown: string[] = [`Gospodarka (${preset}): ×${presetMult.toFixed(2)}`];
+  const presetLbl = en ? PRESET_SHORT_EN[preset] : PRESET_SHORT_PL[preset];
+  const breakdown: string[] = [
+    en
+      ? `Economy (${presetLbl}): ×${presetMult.toFixed(2)}`
+      : `Gospodarka (${presetLbl}): ×${presetMult.toFixed(2)}`,
+  ];
 
   const hasBots = (opts.aiCount ?? 1) > 0;
   const aiLvl = opts.aiDifficulty ?? 2;
@@ -64,7 +93,11 @@ export function computeRewardMultiplier(opts: {
           ? 0.2
           : 0.25;
   if (aiBonus > 0) {
-    breakdown.push(`Boty AI (poz. ${aiLvl}): +${Math.round(aiBonus * 100)}%`);
+    breakdown.push(
+      en
+        ? `AI Bots (Lvl ${aiLvl}): +${Math.round(aiBonus * 100)}%`
+        : `Boty AI (poz. ${aiLvl}): +${Math.round(aiBonus * 100)}%`
+    );
   }
 
   let mutatorBonus = 0;
@@ -72,7 +105,7 @@ export function computeRewardMultiplier(opts: {
   for (const m of MUTATOR_BONUSES) {
     if (muts[m.key]) {
       mutatorBonus += m.bonus;
-      breakdown.push(`${m.label}: +${Math.round(m.bonus * 100)}%`);
+      breakdown.push(`${en ? m.labelEn : m.labelPl}: +${Math.round(m.bonus * 100)}%`);
     }
   }
 
@@ -81,15 +114,28 @@ export function computeRewardMultiplier(opts: {
     const capTarget = opts.netWorthTarget ?? 1_000_000_000;
     victoryBonus = capTarget >= 1_000_000_000 ? 0.15 : capTarget >= 500_000_000 ? 0.08 : 0;
     if (victoryBonus > 0) {
-      const capLabel =
-        capTarget >= 1_000_000_000 ? '1 mld zł' : `${Math.round(capTarget / 1_000_000)} mln zł`;
-      breakdown.push(`Wyścig Kapitałowy (${capLabel}): +${Math.round(victoryBonus * 100)}%`);
+      const capLabel = en
+        ? capTarget >= 1_000_000_000
+          ? '$1B'
+          : `$${Math.round(capTarget / 1_000_000)}M`
+        : capTarget >= 1_000_000_000
+          ? '1 mld zł'
+          : `${Math.round(capTarget / 1_000_000)} mln zł`;
+      breakdown.push(
+        en
+          ? `Billionaire Race (${capLabel}): +${Math.round(victoryBonus * 100)}%`
+          : `Wyścig Kapitałowy (${capLabel}): +${Math.round(victoryBonus * 100)}%`
+      );
     }
   } else {
     const domThresh = opts.dominationThreshold ?? 75;
     victoryBonus = domThresh >= 95 ? 0.15 : domThresh >= 90 ? 0.08 : 0;
     if (victoryBonus > 0) {
-      breakdown.push(`Próg Dominacji ${domThresh}%: +${Math.round(victoryBonus * 100)}%`);
+      breakdown.push(
+        en
+          ? `Domination ${domThresh}%: +${Math.round(victoryBonus * 100)}%`
+          : `Próg Dominacji ${domThresh}%: +${Math.round(victoryBonus * 100)}%`
+      );
     }
   }
 
@@ -157,42 +203,8 @@ export const UI_THEME_META: Record<
 };
 
 export const SHOP_ITEMS: ShopItemDefinition[] = [
-  // 1. Scenariusze
-  {
-    id: 'shop_scen_fallen_giant',
-    category: 'scenario',
-    name: 'Scenariusz: Upadły Gigant',
-    preview: '🏚️',
-    priceMCoins: 350,
-    description: 'Odblokowuje rywalizację o przejęcie i rewitalizację aktywów zbankrutowanego kolosa w centrum mapy.',
-    zeroP2WNote: 'Nowe zasady rozgrywki dla wszystkich uczestników pokoju (Host udostępnia gościom).',
-    unlockScenarioId: 'fallen_giant',
-    unlockIdsGranted: ['scen_fallen_giant'],
-  },
-  {
-    id: 'shop_scen_green_transition',
-    category: 'scenario',
-    name: 'Scenariusz: Zielona Transformacja',
-    preview: '🌱',
-    priceMCoins: 450,
-    description: 'W połowie partii wchodzi globalny podatek węglowy — wygraj stawiając na OZE, fuzję i niskoemisyjny przemysł.',
-    zeroP2WNote: 'Zbalansowany tryb tematyczny; darmowy dostęp dla gości w lobby Hosta.',
-    unlockScenarioId: 'green_transition',
-    unlockIdsGranted: ['scen_green_transition'],
-  },
-  {
-    id: 'shop_scen_cold_war',
-    category: 'scenario',
-    name: 'Scenariusz: Zimna Wojna i Zbrojenia',
-    preview: '🚀',
-    priceMCoins: 550,
-    description: 'Zaawansowany wyścig technologiczny o zlecenia wojskowe, wywiad oraz dominację strategiczną.',
-    zeroP2WNote: 'Równe warunki startowe dla każdego gracza w sesji.',
-    unlockScenarioId: 'cold_war',
-    unlockIdsGranted: ['scen_cold_war'],
-  },
-
-  // 2. Archetypy Korporacji
+  // v1.5 Open Beta: wszystkie scenariusze są darmowe od 1. minuty — Sklep zawiera wyłącznie Archetypy i czystą kosmetykę 0% P2W!
+  // 1. Archetypy Korporacji
   {
     id: 'shop_arch_investment_fund',
     category: 'archetype',

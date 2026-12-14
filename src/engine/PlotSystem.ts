@@ -1143,6 +1143,7 @@ export function surveyPlotForPlayer(
   if (player.id === state.currentPlayerId) {
     plot.surveyed = true;
   }
+  state.networkRevision = (state.networkRevision ?? 0) + 1;
 
   return { ok: true, foundCount: plot.deposits.length };
 }
@@ -1210,6 +1211,7 @@ export function surveyAreaForPlayer(
     }
     foundCount += p.deposits.length;
   }
+  state.networkRevision = (state.networkRevision ?? 0) + 1;
 
   return { ok: true, scannedPlots: candidates.length, foundCount };
 }

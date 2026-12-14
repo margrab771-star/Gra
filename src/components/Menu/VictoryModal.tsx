@@ -1,14 +1,16 @@
-import React, { useMemo, useState } from 'react';
-import { formatBillionaireTargetLabel } from '../../config/gameConfig';
+import React, { useEffect, useMemo, useState } from 'react';
+import { formatBillionaireTargetLabel, isRanked1hMode } from '../../config/gameConfig';
 import type { AchievementDefinition } from '../../data/achievements';
 import { getArchetypeDefinition } from '../../data/archetypes';
 import { getCapitalRaceTarget } from '../../engine/EconomyEngine';
 import { computeMatchFunAwards } from '../../engine/MatchStatsTracker';
 import type { GameState, Player, PlayerQuestProgress } from '../../engine/types';
 import {
+  localizeAchievement,
   localizeAiStrategy,
   localizeArchetype,
   localizeMatchFunAward,
+  localizeQuest,
 } from '../../i18n/dataTranslations';
 import { useI18n } from '../../i18n/useI18n';
 import { formatCompactMoney, formatMoney } from '../../utils/formatters';
@@ -17,6 +19,7 @@ import { MCoinIcon } from '../HUD/MCoinIcon';
 interface VictoryModalProps {
   gameState: GameState;
   currentPlayer: Player;
+  isGuestProfile?: boolean;
   isMultiplayer?: boolean;
   isHost?: boolean;
   rewardSummary?: {
@@ -29,6 +32,7 @@ interface VictoryModalProps {
     newlyUnlocked: AchievementDefinition[];
   } | null;
   onContinueEndless: () => void;
+  onRematchMultiplayer?: () => void;
   onOpenLeaderboard: () => void;
   onOpenProfile?: () => void;
   onExitToMenu: () => void;
@@ -39,10 +43,12 @@ type ChartMetric = 'netWorth' | 'cash' | 'incomePerTick' | 'influence' | 'approv
 export const VictoryModal: React.FC<VictoryModalProps> = ({
   gameState,
   currentPlayer,
+  isGuestProfile = false,
   isMultiplayer = false,
   isHost = true,
   rewardSummary,
   onContinueEndless,
+  onRematchMultiplayer,
   onOpenLeaderboard,
   onOpenProfile,
   onExitToMenu,
@@ -50,6 +56,18 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   const { lang, t } = useI18n();
   const [metric, setMetric] = useState<ChartMetric>('netWorth');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [shareCopied, setShareCopied] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onExitToMenu();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onExitToMenu]);
 
   const metricOptions: { key: ChartMetric; label: string; unit: 'money' | 'pts' | 'pct' }[] = [
     { key: 'netWorth', label: `📈 ${t('vic.metricNetWorth')}`, unit: 'money' },
@@ -75,7 +93,97 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
     winningCoalition && winningCoalition.memberIds.includes(currentPlayer.id)
   );
   const isChallengeDone = gameState.challengeCompleted && !winner;
+  const isRanked1hLeague = isRanked1hMode(gameState.settings.mode);
+  const rankedWeekKey = gameState.rankedWeekKey ?? gameState.settings.rankedWeekKey ?? '';
   const isBillionaireRace = gameState.settings.victoryMode === 'billionaire';
+
+  const handleCopyShareResult = async () => {
+    const url = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
+    const modeTitle = isRanked1hLeague
+      ? lang === 'en'
+        ? `Ranked 1h Hardcore League (${rankedWeekKey})`
+        : `Liga 1h Hardcore (${rankedWeekKey})`
+      : isBillionaireRace
+        ? lang === 'en'
+          ? 'Billionaire Race'
+          : 'Wyścig po Miliard'
+        : lang === 'en'
+          ? 'Market Dominion'
+          : 'Market Dominion';
+    const text =
+      lang === 'en'
+        ? `🏆 Market Dominion — ${modeTitle}\n🏢 ${currentPlayer.companyName} | Net Worth: ${formatMoney(currentPlayer.netWorth)} | Cashflow: ${formatCompactMoney(currentPlayer.cashFlowPerMin)}/min\n▶ Play free in browser: ${url}`
+        : `🏆 Market Dominion — ${modeTitle}\n🏢 ${currentPlayer.companyName} | Wycena Netto: ${formatMoney(currentPlayer.netWorth)} | Cashflow: ${formatCompactMoney(currentPlayer.cashFlowPerMin)}/min\n▶ Zagraj za darmo w przeglądarce: ${url}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 2400);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
+
+  const handleDownloadSharePng = () => {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1200;
+      canvas.height = 630;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const grad = ctx.createLinearGradient(0, 0, 1200, 630);
+      grad.addColorStop(0, '#080c14');
+      grad.addColorStop(1, '#111c2d');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1200, 630);
+
+      ctx.strokeStyle = isRanked1hLeague ? '#fb7185' : '#f59e0b';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(28, 28, 1144, 574);
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = 'bold 28px system-ui, -apple-system, sans-serif';
+      ctx.fillText('MARKET DOMINION · v1.5 OPEN BETA', 64, 96);
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '900 54px system-ui, -apple-system, sans-serif';
+      ctx.fillText(currentPlayer.companyName.slice(0, 32), 64, 178);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '600 26px system-ui, -apple-system, sans-serif';
+      const subtitle = isRanked1hLeague
+        ? lang === 'en'
+          ? `Ranked 1h Hardcore League · ${rankedWeekKey} · 100% Autarky 1×`
+          : `Liga 1h Hardcore · ${rankedWeekKey} · 100% Autarkia 1×`
+        : lang === 'en'
+          ? 'Final Match Summary'
+          : 'Podsumowanie Partii';
+      ctx.fillText(subtitle, 64, 224);
+
+      ctx.fillStyle = '#34d399';
+      ctx.font = '900 84px ui-monospace, monospace';
+      ctx.fillText(formatMoney(currentPlayer.netWorth), 64, 360);
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '600 26px ui-monospace, monospace';
+      ctx.fillText(
+        `${lang === 'en' ? 'Net Worth' : 'Wycena Netto'}   |   ${lang === 'en' ? 'Cashflow' : 'Przepływ'}: ${formatCompactMoney(currentPlayer.cashFlowPerMin)}/min`,
+        64,
+        420
+      );
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '600 22px system-ui, sans-serif';
+      const siteUrl = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : 'Market Dominion';
+      ctx.fillText(siteUrl, 64, 558);
+
+      const link = document.createElement('a');
+      link.download = `market-dominion-${currentPlayer.companyName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    } catch {
+      // ignore canvas export errors
+    }
+  };
   const capitalTarget = getCapitalRaceTarget(gameState);
   const capitalTargetLabel = formatBillionaireTargetLabel(capitalTarget, lang);
   const domThreshold =
@@ -136,14 +244,22 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   const myArch = localizeArchetype(getArchetypeDefinition(currentPlayer.archetype), lang);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 md:p-4 overflow-y-auto">
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 md:p-4 overflow-y-auto"
+    >
       <div className="w-full max-w-3xl max-h-[94vh] overflow-y-auto rounded-2xl bg-[#111827] border border-amber-400/60 p-5 md:p-6 shadow-2xl space-y-4">
         <div className="text-center space-y-1.5">
           <div className="text-3xl">
-            {winningCoalition ? '🤝👑' : isBillionaireRace && winner ? '💰👑' : winner ? '👑' : '⏱️'}
+            {isRanked1hLeague ? '🏆' : winningCoalition ? '🤝👑' : isBillionaireRace && winner ? '💰👑' : winner ? '👑' : '⏱️'}
           </div>
           <h2 className="text-xl md:text-2xl font-extrabold text-white">
-            {winningCoalition
+            {isRanked1hLeague
+              ? lang === 'en'
+                ? 'RANKED 1H HARDCORE LEAGUE COMPLETE!'
+                : 'KONIEC LIGI 1H HARDCORE!'
+              : winningCoalition
               ? isLocalCoalitionWin
                 ? lang === 'en'
                   ? `COALITION VICTORY [${winningCoalition.tag}]!`
@@ -173,8 +289,22 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
                 ? 'Your net worth score and dominant strategy have been recorded in your Profile and Leaderboards!'
                 : 'Twój wynik wyceny netto oraz wypracowana strategia zostały zapisane w Twoim Profilu i Tabeli Wyników!')}
           </p>
+          {isRanked1hLeague && isGuestProfile && (
+            <div className="p-2.5 rounded-xl bg-amber-950/45 border border-amber-500/45 text-xs text-amber-200 max-w-xl mx-auto">
+              ⚠️{' '}
+              {lang === 'en'
+                ? 'Training run (Guest Mode): sign in to a free Cloud Account to post verified scores to the official Global 1h League Leaderboard.'
+                : 'Bieg treningowy (Tryb Gościa): zaloguj się na darmowe konto Chmury, aby zapisywać zweryfikowane wyniki w oficjalnym rankingu Ligi 1h.'}
+            </div>
+          )}
           <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3 py-1 rounded-full bg-[#0b0f17] border border-amber-500/35 text-[11px] font-mono text-amber-300">
-            {isBillionaireRace ? (
+            {isRanked1hLeague ? (
+              <>
+                <span>🏆 {rankedWeekKey || 'LIGA-1H'}</span>
+                <span>·</span>
+                <span>{lang === 'en' ? 'Hard · 100% Autarky · 1×' : 'Hard · 100% Autarkia · 1×'}</span>
+              </>
+            ) : isBillionaireRace ? (
               <>
                 <span>{t('vic.billionaireBadge', { target: capitalTargetLabel })}</span>
                 <span>·</span>
@@ -246,35 +376,41 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
                     onClick={onOpenProfile}
                     className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[11px] font-semibold"
                   >
-                    🎖️ Profil i Odznaki
+                    🎖️ {lang === 'en' ? 'Profile & Badges' : 'Profil i Odznaki'}
                   </button>
                 )}
               </div>
               {rewardSummary.completedQuests && rewardSummary.completedQuests.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
-                  {rewardSummary.completedQuests.map((q) => (
-                    <span
-                      key={q.id}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0b0f17] border border-sky-500/45 text-[11px] text-sky-200"
-                    >
-                      <span>🎯 {q.title}</span>
-                      <span className="text-amber-300 font-mono">+{q.mCoinReward} M</span>
-                    </span>
-                  ))}
+                  {rewardSummary.completedQuests.map((rawQ) => {
+                    const q = localizeQuest(rawQ, lang);
+                    return (
+                      <span
+                        key={q.id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0b0f17] border border-sky-500/45 text-[11px] text-sky-200"
+                      >
+                        <span>🎯 {q.title}</span>
+                        <span className="text-amber-300 font-mono">+{q.mCoinReward} M</span>
+                      </span>
+                    );
+                  })}
                 </div>
               )}
               {rewardSummary.newlyUnlocked.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
-                  {rewardSummary.newlyUnlocked.map((ach) => (
-                    <span
-                      key={ach.id}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0b0f17] border border-emerald-500/45 text-[11px] text-emerald-200"
-                    >
-                      <span>{ach.badgeEmoji}</span>
-                      <span className="font-semibold">{ach.name}</span>
-                      <span className="text-amber-300 font-mono">+{ach.xpReward} XP</span>
-                    </span>
-                  ))}
+                  {rewardSummary.newlyUnlocked.map((rawAch) => {
+                    const ach = localizeAchievement(rawAch, lang);
+                    return (
+                      <span
+                        key={ach.id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0b0f17] border border-emerald-500/45 text-[11px] text-emerald-200"
+                      >
+                        <span>{ach.badgeEmoji}</span>
+                        <span className="font-semibold">{ach.name}</span>
+                        <span className="text-amber-300 font-mono">+{ach.xpReward} XP</span>
+                      </span>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -553,19 +689,30 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
         )}
 
         <div className="space-y-2 pt-1">
-          {!isMultiplayer || isHost ? (
-            <button
-              type="button"
-              onClick={onContinueEndless}
-              className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm cursor-pointer"
-            >
-              {isChallengeDone
-                ? t('vic.continueEndless')
-                : lang === 'en'
-                  ? '♾️ Keep Playing in Free Mode'
-                  : '♾️ Graj Dalej w Trybie Wolnym'}
-            </button>
-          ) : (
+          {!isRanked1hLeague && (!isMultiplayer || isHost) ? (
+            <div className={`grid gap-2 ${isMultiplayer && isHost && onRematchMultiplayer ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+              <button
+                type="button"
+                onClick={onContinueEndless}
+                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm cursor-pointer"
+              >
+                {isChallengeDone
+                  ? t('vic.continueEndless')
+                  : lang === 'en'
+                    ? '♾️ Keep Playing in Free Mode'
+                    : '♾️ Graj Dalej w Trybie Wolnym'}
+              </button>
+              {isMultiplayer && isHost && onRematchMultiplayer && (
+                <button
+                  type="button"
+                  onClick={onRematchMultiplayer}
+                  className="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-sm cursor-pointer"
+                >
+                  🔁 {lang === 'en' ? '1-Click Rematch' : 'Rewanż (1 kliknięcie)'}
+                </button>
+              )}
+            </div>
+          ) : isMultiplayer && !isHost ? (
             <div className="w-full py-2.5 px-3 rounded-xl bg-slate-900/90 border border-sky-500/35 text-sky-200 text-xs font-semibold flex items-center justify-center gap-2">
               <span className="animate-pulse">⏳</span>
               <span>
@@ -574,8 +721,29 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
                   : 'Oczekiwanie na decyzję Hosta (możesz obejrzeć statystyki lub wyjść do menu)...'}
               </span>
             </div>
-          )}
-          <div className="grid grid-cols-2 gap-2.5">
+          ) : null}
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <button
+              type="button"
+              onClick={handleCopyShareResult}
+              className="py-2.5 rounded-xl bg-indigo-950/50 hover:bg-indigo-900/60 border border-indigo-400/50 text-indigo-200 text-xs font-semibold cursor-pointer"
+            >
+              {shareCopied
+                ? lang === 'en'
+                  ? '✅ Copied!'
+                  : '✅ Skopiowano!'
+                : lang === 'en'
+                  ? '📋 Share Result'
+                  : '📋 Kopiuj Wynik'}
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadSharePng}
+              className="py-2.5 rounded-xl bg-purple-950/45 hover:bg-purple-900/60 border border-purple-400/45 text-purple-200 text-xs font-semibold cursor-pointer"
+            >
+              🖼️ {lang === 'en' ? 'Result Card PNG' : 'Karta PNG'}
+            </button>
             <button
               type="button"
               onClick={onOpenLeaderboard}

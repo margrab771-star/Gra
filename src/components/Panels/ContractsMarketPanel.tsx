@@ -487,10 +487,12 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
                         : lang === 'en'
                           ? '📤 Selling commodity'
                           : '📤 Sprzedajesz surowiec';
+                    const isStanding = c.kind === 'standing' || c.durationTicks >= 900_000;
+                    const cycleValue = c.quantityPerTick * c.pricePerUnit;
                     const estTotal =
-                      c.kind === 'barter'
+                      c.kind === 'barter' || isStanding
                         ? null
-                        : c.quantityPerTick * c.pricePerUnit * (c.kind === 'spot' ? 1 : c.durationTicks);
+                        : cycleValue * (c.kind === 'spot' ? 1 : c.durationTicks);
                     return (
                       <div
                         key={c.id}
@@ -519,17 +521,28 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
                                   ? lang === 'en'
                                     ? 'One-off (Spot)'
                                     : 'Jednorazowo (Spot)'
-                                  : `${c.durationTicks} ${lang === 'en' ? 'ticks' : 'cykli'}`}
+                                  : isStanding
+                                    ? lang === 'en'
+                                      ? '♾️ Indefinite (Standing)'
+                                      : '♾️ Bezterminowe (Stałe)'
+                                    : `${c.durationTicks} ${lang === 'en' ? 'ticks' : 'cykli'}`}
                               </strong>
                             </span>
-                            {estTotal !== null && (
+                            {isStanding && c.kind !== 'barter' ? (
+                              <>
+                                <span>·</span>
+                                <span className="font-mono text-emerald-300">
+                                  {formatMoney(cycleValue)}/{lang === 'en' ? 'cycle' : 'cykl'}
+                                </span>
+                              </>
+                            ) : estTotal !== null ? (
                               <>
                                 <span>·</span>
                                 <span className="font-mono text-emerald-300">
                                   {lang === 'en' ? 'Total:' : 'Łącznie:'} {formatMoney(estTotal)}
                                 </span>
                               </>
-                            )}
+                            ) : null}
                           </div>
                         </div>
                         <div className="flex gap-2 shrink-0">
@@ -591,7 +604,11 @@ export const ContractsMarketPanel: React.FC<ContractsMarketPanelProps> = ({
                             <strong className="text-slate-200">{recipientName}</strong> ·{' '}
                             {c.kind === 'spot'
                               ? 'Spot 1×'
-                              : `${c.durationTicks} ${lang === 'en' ? 'ticks' : 'cykli'}`}{' '}
+                              : c.kind === 'standing' || c.durationTicks >= 900_000
+                                ? lang === 'en'
+                                  ? '♾️ Indefinite'
+                                  : '♾️ Bezterminowe'
+                                : `${c.durationTicks} ${lang === 'en' ? 'ticks' : 'cykli'}`}{' '}
                             ·{' '}
                             <span className="text-amber-300">
                               {lang === 'en' ? '⏳ Waiting for acceptance' : '⏳ Oczekuje na akceptację'}

@@ -16,6 +16,34 @@ const INTL_TWO: Record<Language, Intl.NumberFormat> = {
   en: new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
 };
 
+const INTL_MONTH_SHORT: Record<Language, Intl.DateTimeFormat> = {
+  pl: new Intl.DateTimeFormat('pl-PL', { month: 'short', timeZone: 'UTC' }),
+  en: new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' }),
+};
+
+const MONTHS_PL_CANON = [
+  'Sty', 'Lut', 'Mar', 'Kwi', 'Maj', 'Cze',
+  'Lip', 'Sie', 'Wrz', 'Paź', 'Lis', 'Gru',
+];
+
+const MONTHS_EN_CANON = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+function getShortMonthLabel(monthIndex0: number, lang: Language): string {
+  const idx = ((monthIndex0 % 12) + 12) % 12;
+  try {
+    const raw = INTL_MONTH_SHORT[lang].format(new Date(Date.UTC(2026, idx, 15))).replace(/\.$/, '');
+    if (raw) {
+      return raw.charAt(0).toUpperCase() + raw.slice(1);
+    }
+  } catch {
+    // Fallback to static table below
+  }
+  return lang === 'en' ? MONTHS_EN_CANON[idx] ?? 'Jan' : MONTHS_PL_CANON[idx] ?? 'Sty';
+}
+
 export function formatMoney(amount: number, overrideLang?: Language): string {
   const lang = overrideLang ?? getCurrentLanguage();
   if (!Number.isFinite(amount)) return lang === 'en' ? '$0' : '0 zł';
@@ -68,23 +96,52 @@ export function formatTimeRemaining(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-const MONTHS_PL = [
-  'Sty', 'Lut', 'Mar', 'Kwi', 'Maj', 'Cze',
-  'Lip', 'Sie', 'Wrz', 'Paź', 'Lis', 'Gru',
-];
-
-const MONTHS_EN = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
-
 export function formatGameDate(time: GameTime, overrideLang?: Language): string {
   const lang = overrideLang ?? getCurrentLanguage();
   const idx = (time.month - 1) % 12;
+  const m = getShortMonthLabel(idx, lang);
   if (lang === 'en') {
-    const m = MONTHS_EN[idx] ?? 'Jan';
     return `${m} ${time.day}, ${time.year}`;
   }
-  const m = MONTHS_PL[idx] ?? 'Sty';
   return `${String(time.day).padStart(2, '0')} ${m} ${time.year}`;
+}
+
+/**
+ * Dynamicznie konwertuje zapisane etykiety dat ("09 Lis 2026" lub "Nov 9, 2026")
+ * na aktualny język interfejsu, aby stare zapisy/artykuły nigdy nie mieszały języków.
+ */
+export function localizeDateLabel(rawLabel: string, overrideLang?: Language): string {
+  const lang = overrideLang ?? getCurrentLanguage();
+  if (!rawLabel) return rawLabel;
+  const trimmed = rawLabel.trim();
+
+  // Format PL: "09 Lis 2026" lub "09 lis 2026"
+  const plMatch = /^(\d{1,2})\s+([A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]{3,4})\.?\s+(\d{4})$/.exec(trimmed);
+  if (plMatch) {
+    const day = Number(plMatch[1]);
+    const monRaw = plMatch[2].toLowerCase();
+    const year = Number(plMatch[3]);
+    const idx = MONTHS_PL_CANON.findIndex((m) => m.toLowerCase() === monRaw);
+    if (idx >= 0) {
+      return formatGameDate({ day, month: idx + 1, year, hour: 8, minute: 0, tick: 0 }, lang);
+    }
+    const enIdx = MONTHS_EN_CANON.findIndex((m) => m.toLowerCase() === monRaw);
+    if (enIdx >= 0) {
+      return formatGameDate({ day, month: enIdx + 1, year, hour: 8, minute: 0, tick: 0 }, lang);
+    }
+  }
+
+  // Format EN: "Nov 9, 2026"
+  const enMatch = /^([A-Za-z]{3})\.?\s+(\d{1,2}),\s*(\d{4})$/.exec(trimmed);
+  if (enMatch) {
+    const monRaw = enMatch[1].toLowerCase();
+    const day = Number(enMatch[2]);
+    const year = Number(enMatch[3]);
+    const idx = MONTHS_EN_CANON.findIndex((m) => m.toLowerCase() === monRaw);
+    if (idx >= 0) {
+      return formatGameDate({ day, month: idx + 1, year, hour: 8, minute: 0, tick: 0 }, lang);
+    }
+  }
+
+  return rawLabel;
 }

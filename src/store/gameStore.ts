@@ -1,11 +1,20 @@
 import { create } from 'zustand';
+import { isRanked1hMode } from '../config/gameConfig';
 import { type AchievementDefinition } from '../data/achievements';
 import { computePvPDivision } from '../data/battlePass';
 import { getUnlockedScenariosForProfile } from '../data/shopCatalog';
-import { buildWeeklyChallengeGameSettings, type WeeklyChallengeSpec } from '../data/weeklyChallenge';
+import {
+  buildRanked1hLeagueGameSettings,
+  buildWeeklyChallengeGameSettings,
+  getRanked1hLeagueSpec,
+  type WeeklyChallengeSpec,
+} from '../data/weeklyChallenge';
 import {
   applyPlayerAction,
+  clearSaveSlot,
   getLatestSaveMeta,
+  getMpHostAutosaveMeta,
+  getRankedIronmanSaveMeta,
   hasSavedGame,
   initializeMultiplayerGame,
   initializeSinglePlayerGame,
@@ -52,7 +61,11 @@ import type {
   UserAccountProfile,
 } from '../engine/types';
 import { submitLeaderboardResult } from '../network/leaderboardService';
-import { syncMatchRewardToCloud, type CloudAuthModalMode } from '../network/authManager';
+import {
+  startRanked1hRunCloud,
+  syncMatchRewardToCloud,
+  type CloudAuthModalMode,
+} from '../network/authManager';
 import { multiplayerManager, type SyncHealthStatus } from '../network/multiplayerManager';
 import { refreshBuildingsRoadStatus } from '../engine/TransportSystem';
 import {
@@ -103,9 +116,12 @@ interface GameStoreState {
   performanceMode: boolean;
 
   toast: ToastMessage | null;
+  kickedNotice: string | null;
   savedAvailable: boolean;
   saveSlotsMeta: SaveSlotMeta[];
   latestSaveMeta: SaveSlotMeta | null;
+  rankedIronmanMeta: SaveSlotMeta | null;
+  mpHostAutosaveMeta: SaveSlotMeta | null;
   lastMpSession: LastMpSession | null;
   showTransportRoutes: boolean;
   showUtilityPopover: boolean;
@@ -186,6 +202,16 @@ interface GameStoreState {
     opts?: { archetype?: ArchetypeId }
   ) => void;
   startWeeklyChallengeGame: (spec?: WeeklyChallengeSpec) => void;
+  startRanked1hLeagueGame: (opts?: {
+    playerName?: string;
+    companyName?: string;
+    color?: string;
+  }) => Promise<void>;
+  resumeRanked1hGame: () => void;
+  abandonRanked1hGame: () => void;
+  resumeMpHostAutosave: () => void;
+  rematchMultiplayer: () => void;
+  dismissKickedNotice: () => void;
   continueSavedGame: () => void;
   saveCurrentGame: () => void;
   autosaveNow: () => void;
@@ -528,6 +554,19 @@ const initialRoute: ParsedHashRoute =
 const initialActiveProfile = getActiveProfile();
 applyUiThemeToDocument(initialActiveProfile.uiThemeId);
 
+function findCameraAnchorPlotId(state: GameState, playerId: string): string | null {
+  const hq = state.plots.find((p) => p.ownerId === playerId && p.building?.type === 'corporateHQ');
+  if (hq) return hq.id;
+  const anyBldg = state.plots.find((p) => p.ownerId === playerId && p.building !== null);
+  if (anyBldg) return anyBldg.id;
+  const anyOwned = state.plots.find((p) => p.ownerId === playerId);
+  if (anyOwned) return anyOwned.id;
+  const urban = state.plots.find((p) => p.terrain === 'urban');
+  if (urban) return urban.id;
+  const mid = Math.floor(state.plots.length / 2);
+  return state.plots[mid]?.id ?? null;
+}
+
 function finalizeMatchRewardsAndLeaderboard(
   state: GameState,
   me: Player,
@@ -535,17 +574,24 @@ function finalizeMatchRewardsAndLeaderboard(
   get: () => GameStoreState
 ): void {
   if (get().recordedMatchEnded) return;
-  submitLeaderboardResult({
+  const isRanked1h = isRanked1hMode(state.settings.mode);
+  if (isRanked1h) {
+    clearSaveSlot('ranked_ironman');
+  }
+  void submitLeaderboardResult({
     playerName: me.name,
     companyName: me.companyName,
     netWorth: me.netWorth,
     strategy: me.dominantStrategy,
     mode: state.settings.mode,
     scenarioId: state.settings.scenarioId,
+    weekKey: state.rankedWeekKey ?? state.settings.rankedWeekKey,
+    rankedRunId: state.rankedRunId,
   });
   const reward = recordCompletedMatchToProfile(state, me);
   set({
     recordedMatchEnded: true,
+    rankedIronmanMeta: getRankedIronmanSaveMeta(),
     lastMatchRewardSummary: {
       xpEarned: reward.xpEarned,
       mCoinsEarned: reward.mCoinsEarned,
@@ -612,9 +658,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   performanceMode: loadInitialPerformanceMode(),
 
   toast: null,
+  kickedNotice: null,
   savedAvailable: hasSavedGame(),
   saveSlotsMeta: listSaveSlots(),
   latestSaveMeta: getLatestSaveMeta(),
+  rankedIronmanMeta: getRankedIronmanSaveMeta(),
+  mpHostAutosaveMeta: getMpHostAutosaveMeta(),
   lastMpSession: loadLastMpSession(),
   showTransportRoutes: true,
   showUtilityPopover: false,
@@ -878,12 +927,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   startSinglePlayer: (settings, playerName, companyName, color, withTutorial, opts) => {
+    if (isRanked1hMode(settings.mode)) {
+      void get().startRanked1hLeagueGame({ playerName, companyName, color });
+      return;
+    }
     const profile = getActiveProfile();
     const gs = initializeSinglePlayerGame(settings, playerName, companyName, color, {
       archetype: opts?.archetype ?? 'standard',
       playerCard: toPlayerCard(profile),
     });
     saveGameToSlot('autosave', gs);
+    const anchor = findCameraAnchorPlotId(gs, 'player_1');
     set({
       phase: 'Playing',
       gameState: gs,
@@ -901,12 +955,153 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       mapToolMode: 'normal',
       areaSelectedPlotIds: [],
       cloneBlueprintSource: null,
+      focusRequest: anchor ? { plotId: anchor, nonce: Date.now() } : null,
       savedAvailable: true,
       saveSlotsMeta: listSaveSlots(),
       latestSaveMeta: getLatestSaveMeta(),
     });
     navigateHash('#/play');
   },
+
+  startRanked1hLeagueGame: async (opts) => {
+    const en = getCurrentLanguage() === 'en';
+    const profile = getActiveProfile();
+    const spec = getRanked1hLeagueSpec();
+    const settings = buildRanked1hLeagueGameSettings(spec);
+    const playerName = (opts?.playerName?.trim() || profile.nick || (en ? 'CEO' : 'Prezes')).slice(0, 24);
+    const companyName = (opts?.companyName?.trim() || profile.companyName || 'Dominion Capital S.A.').slice(0, 36);
+    const color = opts?.color || '#f59e0b';
+
+    const gs = initializeSinglePlayerGame(settings, playerName, companyName, color, {
+      archetype: 'standard',
+      playerCard: toPlayerCard(profile),
+    });
+
+    if (!profile.isGuest && profile.isCloudVerified) {
+      const reg = await startRanked1hRunCloud(spec.weekKey);
+      if (reg.ok && reg.runId) {
+        gs.rankedRunId = reg.runId;
+      }
+    }
+
+    saveGameToSlot('ranked_ironman', gs);
+    const anchor = findCameraAnchorPlotId(gs, 'player_1');
+    set({
+      phase: 'Playing',
+      gameState: gs,
+      localPlayerId: 'player_1',
+      isMultiplayer: false,
+      isHost: true,
+      selectedPlotId: null,
+      showBuildSelector: false,
+      showWeeklyModal: false,
+      activeModal: 'none',
+      showTutorial: false,
+      tutorialStep: 0,
+      showVictoryModal: false,
+      recordedMatchEnded: false,
+      lastMatchRewardSummary: null,
+      mapToolMode: 'normal',
+      areaSelectedPlotIds: [],
+      cloneBlueprintSource: null,
+      focusRequest: anchor ? { plotId: anchor, nonce: Date.now() } : null,
+      rankedIronmanMeta: getRankedIronmanSaveMeta(),
+    });
+    navigateHash('#/play');
+    get().showToast(
+      true,
+      profile.isGuest
+        ? en
+          ? `🏆 Ranked 1h (${spec.weekKey}) started in Guest Training mode — sign in to post official leaderboard scores.`
+          : `🏆 Liga 1h (${spec.weekKey}) uruchomiona w trybie treningowym Gościa — zaloguj się, aby trafiać do oficjalnego rankingu.`
+        : en
+          ? `🏆 Official Ranked 1h Hardcore League (${spec.weekKey}) started! 60:00 · 1× · 100% Autarky.`
+          : `🏆 Oficjalna Liga 1h Hardcore (${spec.weekKey}) rozpoczęta! 60:00 · 1× · 100% Autarkia.`
+    );
+  },
+
+  resumeRanked1hGame: () => {
+    const en = getCurrentLanguage() === 'en';
+    const loaded = loadGameFromSlot('ranked_ironman');
+    if (!loaded || !isRanked1hMode(loaded.settings.mode) || loaded.challengeCompleted) {
+      clearSaveSlot('ranked_ironman');
+      set({ rankedIronmanMeta: null });
+      get().showToast(
+        false,
+        en ? 'No active Ranked 1h Ironman session found.' : 'Brak aktywnej sesji Ironman Ligi 1h.'
+      );
+      return;
+    }
+    multiplayerManager.disconnect();
+    migrateGameStateInPlace(loaded);
+    const anchor = findCameraAnchorPlotId(loaded, loaded.currentPlayerId);
+    set({
+      phase: 'Playing',
+      gameState: loaded,
+      localPlayerId: loaded.currentPlayerId,
+      isMultiplayer: false,
+      isHost: true,
+      selectedPlotId: null,
+      activeModal: 'none',
+      showVictoryModal: false,
+      recordedMatchEnded: false,
+      focusRequest: anchor ? { plotId: anchor, nonce: Date.now() } : null,
+    });
+    navigateHash('#/play');
+    get().showToast(
+      true,
+      en ? '🏆 Resumed Ranked 1h Ironman session.' : '🏆 Wznowiono sesję Ironman Ligi 1h.'
+    );
+  },
+
+  abandonRanked1hGame: () => {
+    const en = getCurrentLanguage() === 'en';
+    clearSaveSlot('ranked_ironman');
+    set({ rankedIronmanMeta: null });
+    get().showToast(
+      true,
+      en ? 'Ranked 1h Ironman session cleared.' : 'Usunięto aktywną sesję Ironman Ligi 1h.'
+    );
+  },
+
+  resumeMpHostAutosave: () => {
+    const en = getCurrentLanguage() === 'en';
+    const loaded = loadGameFromSlot('mp_host_autosave');
+    if (!loaded) {
+      clearSaveSlot('mp_host_autosave');
+      set({ mpHostAutosaveMeta: null });
+      get().showToast(false, en ? 'MP Host autosave is empty.' : 'Autozapis Hosta MP jest pusty.');
+      return;
+    }
+    migrateGameStateInPlace(loaded);
+    const anchor = findCameraAnchorPlotId(loaded, loaded.currentPlayerId);
+    set({
+      phase: 'Playing',
+      gameState: loaded,
+      localPlayerId: loaded.currentPlayerId,
+      isMultiplayer: false,
+      isHost: true,
+      selectedPlotId: null,
+      activeModal: 'none',
+      showVictoryModal: false,
+      focusRequest: anchor ? { plotId: anchor, nonce: Date.now() } : null,
+    });
+    navigateHash('#/play');
+    get().showToast(
+      true,
+      en
+        ? 'Restored MP Host autosave locally (continue solo/vs AI or review empire).'
+        : 'Przywrócono autozapis Hosta MP (możesz kontynuować partię lokalnie).'
+    );
+  },
+
+  rematchMultiplayer: () => {
+    const { isMultiplayer, isHost, lobbyState } = get();
+    if (!isMultiplayer || !isHost || !lobbyState) return;
+    get().startMultiplayerMatch();
+  },
+
+  dismissKickedNotice: () => set({ kickedNotice: null }),
 
   startWeeklyChallengeGame: (spec) => {
     const profile = getActiveProfile();
@@ -990,6 +1185,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return;
     }
     migrateGameStateInPlace(loaded);
+    const anchor = findCameraAnchorPlotId(loaded, loaded.currentPlayerId);
     set({
       phase: 'Playing',
       gameState: loaded,
@@ -999,6 +1195,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       selectedPlotId: null,
       activeModal: 'none',
       showVictoryModal: false,
+      focusRequest: anchor ? { plotId: anchor, nonce: Date.now() } : null,
     });
     navigateHash('#/play');
   },
@@ -1007,6 +1204,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const en = getCurrentLanguage() === 'en';
     const gs = get().gameState;
     if (!gs) return;
+    if (isRanked1hMode(gs.settings.mode)) {
+      get().showToast(
+        false,
+        en
+          ? 'Ranked 1h Ironman: manual save slots are disabled (continuous auto-save active).'
+          : 'Liga 1h Ironman: ręczne sloty zapisu są zablokowane (działa ciągły autozapis sesji).'
+      );
+      return;
+    }
     const ok = saveGameToLocalStorage(gs);
     set({
       savedAvailable: hasSavedGame(),
@@ -1026,8 +1232,23 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   autosaveNow: () => {
-    const { gameState, isMultiplayer, phase } = get();
-    if (!gameState || phase !== 'Playing' || isMultiplayer) return;
+    const { gameState, isMultiplayer, isHost, phase } = get();
+    if (!gameState || phase !== 'Playing') return;
+    if (isMultiplayer) {
+      if (isHost && !gameState.winnerId && !gameState.challengeCompleted) {
+        if (saveGameToSlot('mp_host_autosave', gameState)) {
+          set({ mpHostAutosaveMeta: getMpHostAutosaveMeta() });
+        }
+      }
+      return;
+    }
+    if (isRanked1hMode(gameState.settings.mode)) {
+      if (gameState.challengeCompleted) return;
+      if (saveGameToSlot('ranked_ironman', gameState)) {
+        set({ rankedIronmanMeta: getRankedIronmanSaveMeta() });
+      }
+      return;
+    }
     if (saveGameToSlot('autosave', gameState)) {
       set({
         savedAvailable: hasSavedGame(),
@@ -1049,6 +1270,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const en = getCurrentLanguage() === 'en';
     const gs = get().gameState;
     if (!gs) return;
+    if (isRanked1hMode(gs.settings.mode)) {
+      get().showToast(
+        false,
+        en
+          ? 'Ranked 1h Ironman: manual save slots are disabled.'
+          : 'Liga 1h Ironman: ręczne sloty zapisu są zablokowane.'
+      );
+      return;
+    }
     const ok = saveGameToSlot(slotId, gs);
     set({
       savedAvailable: hasSavedGame(),
@@ -1069,6 +1299,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   loadFromSlot: (slotId) => {
     const en = getCurrentLanguage() === 'en';
+    const cur = get().gameState;
+    if (cur && isRanked1hMode(cur.settings.mode) && !cur.challengeCompleted && slotId !== 'ranked_ironman') {
+      get().showToast(
+        false,
+        en
+          ? 'Ranked 1h Ironman: loading older save slots is disabled during an active League run.'
+          : 'Liga 1h Ironman: wczytywanie innych slotów jest zablokowane w trakcie aktywnego biegu Ligi.'
+      );
+      return;
+    }
     const loaded = loadGameFromSlot(slotId);
     if (!loaded) {
       get().showToast(
@@ -1079,6 +1319,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
     multiplayerManager.disconnect();
     migrateGameStateInPlace(loaded);
+    const anchor = findCameraAnchorPlotId(loaded, loaded.currentPlayerId);
     set({
       phase: 'Playing',
       gameState: loaded,
@@ -1088,6 +1329,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       selectedPlotId: null,
       activeModal: 'none',
       showVictoryModal: false,
+      focusRequest: anchor ? { plotId: anchor, nonce: Date.now() } : null,
     });
     navigateHash('#/play');
     get().showToast(true, en ? 'Saved match loaded.' : 'Wczytano zapisaną rozgrywkę.');
@@ -1098,6 +1340,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       savedAvailable: hasSavedGame(),
       saveSlotsMeta: listSaveSlots(),
       latestSaveMeta: getLatestSaveMeta(),
+      rankedIronmanMeta: getRankedIronmanSaveMeta(),
+      mpHostAutosaveMeta: getMpHostAutosaveMeta(),
       lastMpSession: loadLastMpSession(),
     });
   },
@@ -1404,8 +1648,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         );
       },
       onKicked: (reason) => {
+        const en = getCurrentLanguage() === 'en';
+        const msg =
+          reason?.trim() ||
+          (en ? 'You were removed from the room by the Host.' : 'Zostałeś usunięty z pokoju przez Hosta.');
         get().leaveMultiplayer();
-        get().showToast(false, reason);
+        set({ kickedNotice: msg });
+        get().showToast(false, msg);
       },
       onError: (msg) => get().showToast(false, msg),
     });
@@ -1653,7 +1902,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
 
     const hasTimer =
-      (gameState.settings.mode === 'challenge1h' || gameState.settings.mode === 'mp_fast') &&
+      (gameState.settings.mode === 'challenge1h' ||
+        gameState.settings.mode === 'mp_fast' ||
+        gameState.settings.mode === 'ranked_1h_autarky') &&
       !gameState.challengeCompleted &&
       gameState.challengeTimeRemaining > 0;
 
@@ -1682,6 +1933,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         next.challengeCompleted = true;
         next.speed = 0;
         justCompleted = true;
+        if (isRanked1hMode(next.settings.mode)) {
+          const en = getCurrentLanguage() === 'en';
+          const wk = next.rankedWeekKey ?? next.settings.rankedWeekKey ?? '';
+          next.victoryReason = en
+            ? `Ranked 1h Hardcore League (${wk}) completed! Final Net Worth locked after 60:00 of 100% Autarky at 1× speed.`
+            : `Liga 1h Hardcore (${wk}) ukończona! Końcowa Wycena Netto zapisana po 60:00 gry w 100% Autarkii na prędkości 1×.`;
+        }
         const me = next.players.find((p) => p.id === localPlayerId);
         if (me) {
           finalizeMatchRewardsAndLeaderboard(next, me, set, get);
@@ -1858,7 +2116,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   setSpeed: (speed) => {
-    const { isMultiplayer, isHost, localPlayerId } = get();
+    const { gameState, isMultiplayer, isHost, localPlayerId } = get();
+    if (gameState && isRanked1hMode(gameState.settings.mode) && speed !== 0 && speed !== 1) {
+      const en = getCurrentLanguage() === 'en';
+      get().showToast(
+        false,
+        en
+          ? 'Speed is locked to 1× in Ranked 1h League.'
+          : 'W Lidze 1h prędkość jest zablokowana na 1×.'
+      );
+      return;
+    }
     if (isMultiplayer && !isHost) {
       get().requestSpeedChange(speed);
       return;

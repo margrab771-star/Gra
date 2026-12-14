@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { BUILDING_DEFINITIONS } from '../src/data/buildings';
+import { buildRanked1hLeagueGameSettings, getRanked1hLeagueSpec } from '../src/data/weeklyChallenge';
+import { computePlayerUtilityAndResourceBalance } from '../src/engine/BalanceSystem';
 import {
+  cloneBuildingOnPlot,
   getPlayerTotalStockCapacity,
   getPlayerTotalStockUsed,
   getRebuildRuinsCost,
@@ -15,6 +18,8 @@ import {
   calculatePlayerNetWorth,
   estimateBuildingTickEconomics,
   getBuildingBookValue,
+  getPlayerEntrepreneurModifiers,
+  getPlayerGlobalTechModifiers,
   takeBankLoan,
 } from '../src/engine/EconomyEngine';
 import { processLiveAuctionTick, placeLiveAuctionBid } from '../src/engine/EventSystem';
@@ -28,11 +33,13 @@ import {
   stepGameSimulation,
 } from '../src/engine/GameEngine';
 import {
+  POLICE_SAFE_ETA_TICKS,
   getSafetyCoverageForPlot,
   isPoliceProtectedBuildingType,
   processHazardsTick,
   triggerHazardForBuilding,
 } from '../src/engine/HazardSystem';
+import { calculateBuildingHRPayroll } from '../src/engine/HRSystem';
 import {
   computeForcedBuyoutBreakdown,
   executeInfluenceAction,
@@ -506,11 +513,12 @@ for (const gp of giantPlots) {
   assert.equal(BUILDING_DEFINITIONS[gp.building!.type].hiddenFromBuildMenu, true);
   assert.ok(gp.distanceToRoad <= 1, `Mega-structure ${gp.building!.type} must sit directly along central boulevard`);
 }
-fgState.time.tick = 12;
+fgState.time.tick = 22;
 processLiveAuctionTick(fgState);
-assert.ok(fgState.liveAuction, 'First Syndicate Mega-Structure auction must open at Tick 12');
+assert.ok(fgState.liveAuction, 'First Syndicate Mega-Structure auction must open at Tick 22');
 const initReserve = fgState.liveAuction!.startingBid;
 assert.ok(initReserve >= 3_800_000, `Giant auction reserve too low: ${initReserve}`);
+assert.ok(fgState.liveAuction!.secondsRemaining >= 24, 'Auction wall-clock window must be >= 25s');
 fgState.liveAuction!.expiresAtMs = Date.now() - 1000;
 fgState.liveAuction!.secondsRemaining = 0;
 const aucPlotId = fgState.liveAuction!.plotId;
@@ -522,7 +530,7 @@ assert.ok(reHeldPlot.building !== null, 'Unsold Mega-Structure must NOT be delet
 assert.ok((reHeldPlot.auctionReserveMult ?? 1) < 0.9, 'Unsold Mega-Structure reserve must drop -12%');
 // Next round: player wins auction with cash bid
 fgState.players[0].cash = 10_000_000;
-fgState.time.tick = 38;
+fgState.time.tick = 48;
 processLiveAuctionTick(fgState);
 assert.ok(fgState.liveAuction, 'Second round auction must launch');
 const bidRes = placeLiveAuctionBid(fgState, fgState.players[0], fgState.liveAuction!.id, fgState.liveAuction!.startingBid);
@@ -1085,10 +1093,233 @@ console.log('12) Benchmarking v1.4.1 MP Delta Sync (<15 KB), Anti-Maphack, News 
   );
 }
 
+console.log('13) Auditing v1.5 Ranked 1h Hardcore Autarky 1x League (Speed Lock, Read-Only Pause, Weekly Seed & Autarky)...');
+{
+  const spec = getRanked1hLeagueSpec(new Date('2026-12-14T12:00:00Z'));
+  const rankedSettings = buildRanked1hLeagueGameSettings(spec);
+  assert.equal(rankedSettings.mode, 'ranked_1h_autarky');
+  assert.equal(rankedSettings.difficultyPreset, 'kryzysowy', 'Ranked 1h must force Hard (kryzysowy)');
+  assert.equal(rankedSettings.playerCount, 1, 'Ranked 1h must force 0 AI bots (playerCount=1)');
+  assert.ok(spec.weekKey.startsWith('LIGA-'), `Expected LIGA-YYYY-WXX weekKey, got ${spec.weekKey}`);
+
+  // Deterministic weekly seed produces 100% identical terrain & deposits on 2 runs
+  const runA = initializeSinglePlayerGame(
+    { ...rankedSettings, playerCount: 5, difficultyPreset: 'latwy' }, // attempt tampering -> engine must enforce!
+    'LigaA',
+    'LigaCorp A',
+    '#10b981'
+  );
+  const runB = initializeSinglePlayerGame(rankedSettings, 'LigaB', 'LigaCorp B', '#38bdf8');
+  assert.equal(runA.players.length, 1, 'Engine MUST force 0 AI bots in ranked_1h_autarky even if tampered');
+  assert.equal(runA.settings.difficultyPreset, 'kryzysowy', 'Engine MUST force Hard preset in ranked_1h_autarky');
+  assert.equal(runA.challengeTimeRemaining, 3600, 'Ranked 1h must start at 3600 seconds (60:00)');
+  assert.equal(runA.plots.length, runB.plots.length);
+  for (let i = 0; i < runA.plots.length; i++) {
+    assert.equal(runA.plots[i].terrain, runB.plots[i].terrain, `Weekly seed terrain mismatch at plot ${i}`);
+    assert.equal(
+      JSON.stringify(runA.plots[i].deposits),
+      JSON.stringify(runB.plots[i].deposits),
+      `Weekly seed deposit mismatch at plot ${i}`
+    );
+  }
+
+  // Speed lock: 0 and 1 allowed; 0.5 / 2 / 5 / 10 rejected
+  const p = runA.players[0];
+  p.cash = 5_000_000;
+  for (const forbiddenSpeed of [0.5, 2, 5, 10] as const) {
+    const res = applyPlayerAction(runA, { type: 'setSpeed', playerId: p.id, speed: forbiddenSpeed });
+    assert.equal(res.ok, false, `Ranked 1h MUST reject speed ${forbiddenSpeed}x`);
+  }
+  assert.equal(applyPlayerAction(runA, { type: 'setSpeed', playerId: p.id, speed: 0 }).ok, true, 'Read-only pause (0) must be allowed');
+  assert.equal(runA.speed, 0);
+
+  // Read-Only Pause: ALL state-mutating actions MUST be blocked while paused
+  const freePlot = runA.plots.find((pl) => pl.purchasable && pl.ownerId === null && pl.terrain !== 'water')!;
+  assert.equal(
+    applyPlayerAction(runA, { type: 'buyPlot', playerId: p.id, plotId: freePlot.id }).ok,
+    false,
+    'buyPlot MUST be blocked during Ranked 1h Read-Only Pause'
+  );
+  assert.equal(
+    applyPlayerAction(runA, { type: 'takeLoan', playerId: p.id, amount: 250_000, months: 12 }).ok,
+    false,
+    'takeLoan MUST be blocked during Ranked 1h Read-Only Pause'
+  );
+  assert.equal(
+    applyPlayerAction(runA, { type: 'researchGlobalTech', playerId: p.id, techId: 'ind_geology' }).ok,
+    false,
+    'researchGlobalTech MUST be blocked during Ranked 1h Read-Only Pause'
+  );
+  assert.equal(
+    applyPlayerAction(runA, { type: 'sellWarehouseStock', playerId: p.id, resource: 'coal', amount: 1 }).ok,
+    false,
+    'sellWarehouseStock MUST be blocked during Ranked 1h Read-Only Pause'
+  );
+
+  // Resume 1x -> buying plot succeeds, but global market spot buy (Autarky!) stays strictly blocked
+  assert.equal(applyPlayerAction(runA, { type: 'setSpeed', playerId: p.id, speed: 1 }).ok, true);
+  assert.equal(
+    applyPlayerAction(runA, { type: 'buyPlot', playerId: p.id, plotId: freePlot.id }).ok,
+    true,
+    'buyPlot must succeed after resuming 1x in Ranked 1h'
+  );
+  assert.equal(
+    applyPlayerAction(runA, { type: 'buyWarehouseStock', playerId: p.id, resource: 'steel', amount: 10 }).ok,
+    false,
+    '100% Autarky MUST block global market buyWarehouseStock even when running at 1x'
+  );
+
+  // Post-completion 60:00 lock
+  runA.challengeCompleted = true;
+  assert.equal(
+    applyPlayerAction(runA, { type: 'takeLoan', playerId: p.id, amount: 250_000, months: 12 }).ok,
+    false,
+    'Completed Ranked 1h session must reject further mutations'
+  );
+  console.log(`   PASS: Ranked 1h (${spec.weekKey}) enforced Hard/0 AI, 1x speed lock, Read-Only Pause, 100% Autarky & deterministic seed.`);
+}
+
+console.log('14) Auditing v1.5 7 Fixed Techs/Skills, cloneBuildingOnPlot Security, CEO Caps & Police ETA <= 3T...');
+{
+  const tState = initializeSinglePlayerGame(
+    { ...BASE_SETTINGS, playerCount: 2, mapSize: 20 },
+    'TechTester',
+    'TechCorp',
+    '#10b981'
+  );
+  const tp = tState.players[0];
+  const rival = tState.players[1];
+  tp.cash = 50_000_000;
+  tp.corporationLevel = 5;
+  rival.cash = 50_000_000;
+  rival.corporationLevel = 5;
+
+  // 14a. CEO bonus caps even with ALL 40 CEO skills unlocked
+  for (const sDef of tState.entrepreneurSkillDefs) {
+    tp.entrepreneurSkills[sDef.id] = 'done';
+  }
+  const maxedEnt = getPlayerEntrepreneurModifiers(tState, tp);
+  assert.ok(maxedEnt.sellPriceBonus <= 0.3001, `sellPriceBonus must be capped <= 30%, got ${(maxedEnt.sellPriceBonus * 100).toFixed(1)}%`);
+  assert.ok(maxedEnt.buyPriceDiscount <= 0.2501, `buyPriceDiscount must be capped <= 25%, got ${(maxedEnt.buyPriceDiscount * 100).toFixed(1)}%`);
+  assert.ok(maxedEnt.taxReduction <= 0.2001, `taxReduction must be capped <= 20%, got ${(maxedEnt.taxReduction * 100).toFixed(1)}%`);
+  assert.ok(maxedEnt.profitBonus <= 0.3201, `profitBonus must be capped <= 32%, got ${(maxedEnt.profitBonus * 100).toFixed(1)}%`);
+
+  // 14b. ent_neg_fortress (+35% forced buyout cost & -35% audit risk gain)
+  const rivalPlots = prepareRoadCorridor(tState, rival, 3);
+  assert.equal(applyPlayerAction(tState, { type: 'buildOnPlot', playerId: rival.id, plotId: rivalPlots[0].id, buildingType: 'hotel' }).ok, true);
+  rival.entrepreneurSkills['ent_neg_fortress'] = 'locked';
+  const buyoutBase = computeForcedBuyoutBreakdown(tState, tp, rival, rivalPlots[0]).effectiveTotal;
+  rival.entrepreneurSkills['ent_neg_fortress'] = 'done';
+  const buyoutFortress = computeForcedBuyoutBreakdown(tState, tp, rival, rivalPlots[0]).effectiveTotal;
+  assert.ok(
+    buyoutFortress >= Math.round(buyoutBase * 1.33),
+    `ent_neg_fortress must raise forced buyout cost by ~35% (${buyoutBase} -> ${buyoutFortress})`
+  );
+
+  rival.inspectionRisk = 0;
+  rival.entrepreneurSkills['ent_neg_fortress'] = 'locked';
+  assert.equal(executeGreyMarketActionForPlayer(tState, rival, 'tax_shelter').ok, true);
+  const riskWithoutFortress = rival.inspectionRisk;
+  rival.inspectionRisk = 0;
+  delete rival.actionCooldowns['grey_tax_shelter'];
+  rival.entrepreneurSkills['ent_neg_fortress'] = 'done';
+  assert.equal(executeGreyMarketActionForPlayer(tState, rival, 'tax_shelter').ok, true);
+  const riskWithFortress = rival.inspectionRisk;
+  assert.ok(
+    riskWithFortress < riskWithoutFortress,
+    `ent_neg_fortress must cut audit risk gain by 35% (${riskWithoutFortress} -> ${riskWithFortress})`
+  );
+
+  // 14c. mod_grid (+12% power output) & mod_hydro_shield (-20% water draw) in BalanceSystem
+  const ownLots = prepareRoadCorridor(tState, tp, 6);
+  assert.equal(applyPlayerAction(tState, { type: 'buildOnPlot', playerId: tp.id, plotId: ownLots[0].id, buildingType: 'windFarm' }).ok, true);
+  assert.equal(applyPlayerAction(tState, { type: 'buildOnPlot', playerId: tp.id, plotId: ownLots[1].id, buildingType: 'steelMill' }).ok, true);
+  tp.globalTech['mod_grid'].status = 'locked';
+  tp.globalTech['mod_hydro_shield'].status = 'locked';
+  const balBefore = computePlayerUtilityAndResourceBalance(tState, tp);
+  tp.globalTech['mod_grid'].status = 'done';
+  tp.globalTech['mod_hydro_shield'].status = 'done';
+  const balAfter = computePlayerUtilityAndResourceBalance(tState, tp);
+  assert.ok(
+    balAfter.electricityProduced > balBefore.electricityProduced,
+    `mod_grid must boost power production (${balBefore.electricityProduced} -> ${balAfter.electricityProduced})`
+  );
+  assert.ok(
+    balAfter.waterConsumed < balBefore.waterConsumed,
+    `mod_hydro_shield must cut water draw by 20% (${balBefore.waterConsumed} -> ${balAfter.waterConsumed})`
+  );
+
+  // 14d. ind_clean_heavy, saf_crisis_shield, mil_boarding & lobbying (ZUS -12%)
+  tp.globalTech['ind_clean_heavy'].status = 'done';
+  tp.globalTech['saf_crisis_shield'].status = 'done';
+  tp.globalTech['mil_boarding'].status = 'done';
+  const tMods = getPlayerGlobalTechModifiers(tState, tp);
+  assert.equal(tMods.hasCleanHeavy, true);
+  assert.equal(tMods.hasCrisisShield, true);
+  assert.equal(tMods.hasBoardingDoctrine, true);
+  assert.ok(tMods.militaryPower >= 40, `mil_boarding must contribute >= 40 militaryPower, got ${tMods.militaryPower}`);
+
+  tp.activeTaxReliefTicks = 0;
+  const zusNoLobby = calculateBuildingHRPayroll(ownLots[1].building!, tState, tp).zus;
+  tp.activeTaxReliefTicks = 10;
+  const zusWithLobby = calculateBuildingHRPayroll(ownLots[1].building!, tState, tp).zus;
+  assert.ok(
+    zusWithLobby < zusNoLobby * 0.9,
+    `Active lobbying tax relief must cut ZUS by 12% (${zusNoLobby.toFixed(0)} -> ${zusWithLobby.toFixed(0)})`
+  );
+
+  // 14e. cloneBuildingOnPlot security: blocks unique HQ, blocks unmet tech/skill prereqs & never skips researchTicks
+  const hqPlot = ownLots[2];
+  assert.equal(applyPlayerAction(tState, { type: 'buildOnPlot', playerId: tp.id, plotId: hqPlot.id, buildingType: 'corporateHQ' }).ok, true);
+  const cloneHqRes = cloneBuildingOnPlot(tState, tp, ownLots[4], hqPlot.building!, true);
+  assert.equal(cloneHqRes.ok, false, 'cloneBuildingOnPlot MUST reject corporateHQ');
+
+  const srcMill = ownLots[1].building!;
+  const millFirstNode = BUILDING_DEFINITIONS[srcMill.type].internalTechTree[0];
+  srcMill.unlockedTechIds = [millFirstNode.id];
+  const cloneUnmetRes = cloneBuildingOnPlot(tState, tp, ownLots[4], srcMill, true);
+  assert.equal(
+    cloneUnmetRes.ok,
+    false,
+    'cloneBuildingOnPlot MUST reject cloning upgrades whose minWorkerSkill/resource prereqs are unmet'
+  );
+
+  // Valid clone with met resource prereq (hotel_budget): MUST start activeResearchId at 0% instead of instant unlock!
+  assert.equal(applyPlayerAction(tState, { type: 'buildOnPlot', playerId: tp.id, plotId: ownLots[3].id, buildingType: 'hotel' }).ok, true);
+  tp.warehouseStockpile.prefabs = 100;
+  tp.warehouseStockpile.steel = 100;
+  const srcHotel = ownLots[3].building!;
+  srcHotel.unlockedTechIds = ['hotel_budget'];
+  const cloneHotelRes = cloneBuildingOnPlot(tState, tp, ownLots[4], srcHotel, true);
+  assert.equal(cloneHotelRes.ok, true, `cloneBuildingOnPlot should clone valid hotel: ${cloneHotelRes.error}`);
+  assert.equal(
+    cloneHotelRes.building!.unlockedTechIds?.length ?? 0,
+    0,
+    'cloneBuildingOnPlot MUST NOT instantly bypass researchTicks!'
+  );
+  assert.equal(
+    cloneHotelRes.building!.activeResearchId,
+    'hotel_budget',
+    'cloneBuildingOnPlot should start active research at 0% instead of instant unlock'
+  );
+  assert.equal(cloneHotelRes.building!.activeResearchProgress, 0);
+
+  // 14f. Police ETA consistency (POLICE_SAFE_ETA_TICKS === 3 matching 4-tick robbery ruin)
+  assert.equal(POLICE_SAFE_ETA_TICKS, 3, 'POLICE_SAFE_ETA_TICKS must equal 3 ticks');
+  const polLot = ownLots[5];
+  assert.equal(applyPlayerAction(tState, { type: 'buildOnPlot', playerId: tp.id, plotId: polLot.id, buildingType: 'policeStation' }).ok, true);
+  const nearCov = getSafetyCoverageForPlot(tState, tp.id, ownLots[4]);
+  assert.equal(nearCov.hasPolice, true, 'Adjacent police station (ETA <= 3T) must provide hasPolice=true');
+
+  console.log(
+    `   PASS: CEO caps enforced (sell=${(maxedEnt.sellPriceBonus * 100).toFixed(0)}%, buy=${(maxedEnt.buyPriceDiscount * 100).toFixed(0)}%), all 7 techs/skills active, clone anti-bypass & Police ETA<=3T verified.`
+  );
+}
+
 console.log('\n=== SUMMARY ROI TABLE BY TIER ===');
 for (const row of roiReport.sort((a, b) => a.level - b.level || a.roi - b.roi)) {
   console.log(
     `L${row.level} ${row.type.padEnd(22)} cost=${String(row.cost).padStart(9)} net=${String(row.net).padStart(7)} payback=${row.roi}t`
   );
 }
-console.log('\nALL v1.4.1 HARDENING & BALANCE AUDIT CHECKS PASSED SUCCESSFULLY!');
+console.log('\nALL v1.5 OPEN BETA HARDENING, RANKED 1H & BALANCE AUDIT CHECKS PASSED SUCCESSFULLY!');

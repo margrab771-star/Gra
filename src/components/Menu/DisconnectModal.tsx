@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n/useI18n';
 interface DisconnectModalProps {
   alert: DisconnectAlert;
   isHost: boolean;
+  isMissileWarfare?: boolean;
   onPause: () => void;
   onTakeoverByAI: (playerId: string) => void;
   onDismiss: () => void;
@@ -13,6 +14,7 @@ interface DisconnectModalProps {
 export const DisconnectModal: React.FC<DisconnectModalProps> = ({
   alert,
   isHost,
+  isMissileWarfare = false,
   onPause,
   onTakeoverByAI,
   onDismiss,
@@ -28,7 +30,7 @@ export const DisconnectModal: React.FC<DisconnectModalProps> = ({
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl bg-[#111827] border border-rose-500/50 p-5 shadow-2xl space-y-4">
         <div className="flex items-center justify-between gap-2 text-rose-400 font-bold text-base">
           <span>⚠️ {t('disc.title')}</span>
@@ -37,7 +39,17 @@ export const DisconnectModal: React.FC<DisconnectModalProps> = ({
           </span>
         </div>
         <p className="text-xs md:text-sm text-slate-300 leading-relaxed">
-          {lang === 'en' ? (
+          {isMissileWarfare ? (
+            lang === 'en' ? (
+              <>
+                Player <strong>{alert.playerName}</strong> ({alert.companyName}) lost connection to the Missile Warfare match. They have <strong>60 seconds</strong> to reconnect cleanly (AI takeover is disabled in pure PvP).
+              </>
+            ) : (
+              <>
+                Gracz <strong>{alert.playerName}</strong> ({alert.companyName}) utracił połączenie z meczem Wojny Rakietowej. Ma <strong>60 sekund</strong> na bezpieczny powrót (przejęcie przez AI jest wyłączone w czystym PvP).
+              </>
+            )
+          ) : lang === 'en' ? (
             <>
               Player <strong>{alert.playerName}</strong> ({alert.companyName}) lost connection to the match. They have <strong>60 seconds</strong> to reconnect cleanly before AI takeover.
             </>
@@ -62,15 +74,17 @@ export const DisconnectModal: React.FC<DisconnectModalProps> = ({
               onClick={onPause}
               className="w-full py-2.5 rounded-xl bg-[#1a2438] hover:bg-[#22304a] border border-sky-500/40 text-sky-300 font-semibold text-xs md:text-sm"
             >
-              ⏸️ {t('disc.pauseGame')}
+              {t('disc.pauseGame')}
             </button>
-            <button
-              type="button"
-              onClick={() => onTakeoverByAI(alert.playerId)}
-              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs md:text-sm"
-            >
-              🤖 {t('disc.aiTakeover')}
-            </button>
+            {!isMissileWarfare && (
+              <button
+                type="button"
+                onClick={() => onTakeoverByAI(alert.playerId)}
+                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs md:text-sm"
+              >
+                {t('disc.aiTakeover')}
+              </button>
+            )}
             <button
               type="button"
               onClick={onDismiss}

@@ -21,9 +21,35 @@ export interface TooltipSpec {
   cons?: string[];
 }
 
-export function getTempoTooltip(mode: 'mp_fast' | 'mp_long' | 'challenge1h' | 'endless'): TooltipSpec {
+export function getTempoTooltip(
+  mode: 'mp_fast' | 'mp_long' | 'challenge1h' | 'endless' | 'ranked_1h_autarky'
+): TooltipSpec {
   const en = getCurrentLanguage() === 'en';
   switch (mode) {
+    case 'ranked_1h_autarky':
+      return en
+        ? {
+            title: '🏆 Ranked 1h Hardcore League (Autarky 1×)',
+            description:
+              'Official 60-minute weekly solo competition on an identical deterministic map. Hard difficulty, 0 AI bots, speed locked at 1×, read-only pause, Ironman auto-save, and 100% closed economy (zero global market buying).',
+            bullets: [
+              'Duration: 60:00 strictly at 1× speed',
+              'Difficulty: Hard (Crisis) · 0 AI bots · Ironman',
+              'Autarky: extract & refine everything yourself',
+              'Signed-in players post verified scores to the Weekly League Leaderboard',
+            ],
+          }
+        : {
+            title: '🏆 Liga 1h Hardcore (Autarkia 1×)',
+            description:
+              'Oficjalna, sprawiedliwa rywalizacja tygodniowa na identycznej mapie dla wszystkich graczy. Trudność Hard, 0 botów AI, prędkość zablokowana na 1×, pauza tylko do odczytu, Ironman i 100% gospodarka zamknięta (zero zakupów surowców na rynku globalnym).',
+            bullets: [
+              'Czas: 60:00 wyłącznie na prędkości 1×',
+              'Trudność: Hard (Kryzysowy) · 0 AI · Ironman',
+              'Autarkia: wszystkie surowce i półprodukty musisz wytworzyć sam',
+              'Zalogowani gracze zapisują zweryfikowany wynik w Tabeli Ligi 1h',
+            ],
+          };
     case 'mp_fast':
       return en
         ? {

@@ -22,7 +22,7 @@ export const GUIDE_CHAPTERS_PL: GuideChapter[] = [
       {
         heading: 'Krok 1–3: Grunty, pierwszy odwiert i własne surowce',
         points: [
-          '1. Kliknij 2–3 tanie działki położone tuż obok istniejącej miejskiej arterii lub głównej drogi (unikniesz od razu wysokiego kosztu dalekich dróg) i kup je na start.',
+          '1. Kliknij 2–3 tanie działki położone blisko centrum miasta (unikniesz od razu wysokiego kosztu długiej budowy dróg — drogi są płatne i budujesz je samodzielnie!) i kup je na start.',
           '2. Wykonaj pierwsze 🔎 Badania Geologiczne na działkach górskich, leśnych lub pustynnych — szukaj Węgla, Żelaza albo Miedzi. Jeśli trafisz złoże o przyzwoitej zawartości, postaw od razu pierwszą Kopalnię.',
           '3. Jeżeli po 2–3 odwiertach nie ma jeszcze bogatej kopalni, zbuduj tani obiekt usługowy lub detaliczny blisko centrum, żeby od pierwszego cyklu płynęła żywa gotówka.',
         ],
@@ -36,7 +36,7 @@ export const GUIDE_CHAPTERS_PL: GuideChapter[] = [
         ],
       },
     ],
-    tip: 'W pierwszej kopalni ustaw suwak „Magazynuj %” na ~50%, gdy planujesz postawić Hutę Stali, zanim zbudujesz zakład przetwórczy.',
+    tip: 'W pierwszej kopalni kliknij przycisk „📦 Magazynuj zapasy” (100% na własny użytek), gdy planujesz postawić Hutę Stali, aby surowce zasilały Twój magazyn centralny.',
   },
   {
     id: 'geo',
@@ -123,7 +123,7 @@ export const GUIDE_CHAPTERS_PL: GuideChapter[] = [
         points: [
           'Huta Stali potrzebuje fizycznej Rudy Żelaza i Węgla, a Fabryka Półprzewodników pobiera Metale Rzadkie i Chemikalia. W panelu budynku w zakładce Finanse znajduje się sekcja „📦 Zapas Wsadów / Surowców”.',
           'Każdy wymagany surowiec ma własny pasek zapasu: zielony (≥55% pojemności bufora — pełna praca), bursztynowy (25–54%) lub czerwony (<25% — grozi przestój!).',
-          'Własna kopalnia domyślnie sprzedaje wydobycie na rynek; przesuń w niej suwak „Magazynuj %” (np. na 70%) i połącz ją drogą, aby ciężarówki zaczęły zwozić wsad bezpośrednio do Twoich hut i magazynów.',
+          'Własna kopalnia domyślnie sprzedaje wydobycie na rynek; kliknij w jej panelu przycisk „📦 Magazynuj zapasy” i połącz ją drogą, aby 100% wydobycia trafiało prosto do Twojego magazynu centralnego oraz hut (0% na rynek otwarty).',
         ],
       },
       {
@@ -146,7 +146,7 @@ export const GUIDE_CHAPTERS_PL: GuideChapter[] = [
         heading: 'Służby ratunkowe, śmigłowce i Autonaprawa',
         points: [
           'Zakłady wysokiego ryzyka (elektrownie, chemia, huty, rafinerie, atom) są narażone na pożary i skażenia HAZMAT. Gdy brakuje wolnych wozów Straży Pożarnej lub Bazy HAZMAT, uszkodzenia rosną aż do 100% i zmieniają obiekt w Ruiny.',
-          'Polisa ubezpieczeniowa w panelu budynku zwraca 65% kosztów szkód, a globalny szablon Autonaprawy w Finansach utrzymuje kondycję obiektów bez ręcznego klikania.',
+          'Polisa ubezpieczeniowa w panelu budynku zwraca 65% kosztów szkód przy pożarach i awariach HAZMAT, natomiast napady na obiekty luksusowe (Jubiler, Bank, Kasyno, Kurort, Galeria) BEZ Posterunku Policji w zasięgu ETA ≤ 3T zamieniają budynek w Ruiny (0% ubezpieczenia, 100% kosztu odbudowy!). Globalna Autonaprawa utrzymuje kondycję obiektów automatycznie.',
           'Śmigłowce ratownicze odblokowane w Remizach, Szpitalach i Bazach HAZMAT dolatują nad zablokowanymi lub zerwanymi drogami.',
         ],
       },
@@ -170,7 +170,7 @@ export const GUIDE_CHAPTERS_PL: GuideChapter[] = [
         heading: 'Drzewko Prezesa (40 umiejętności, 5 gałęzi)',
         points: [
           'Chwytaj tło drzewka myszką lub palcem, aby przesuwać widok (Pan), i przybliżaj kółkiem lub przyciskami +/− (Zoom).',
-          'Wyższe szczeble (Tier 5–8) zapewniają potężne mnożniki przychodów, niższe podatki i rabaty logistyczne, ale wymagają odpowiedniego Poziomu Korporacji, gotówki i punktów wpływów.',
+          'Wszystkie 5 szczebli (Tier 1–5, łącznie 40 węzłów w 5 gałęziach) zapewnia potężne premie przychodów, niższe podatki i rabaty logistyczne (zbalansowane limitami cap), wymagając odpowiedniego Poziomu Korporacji, punktów Prezesa i wpływów.',
         ],
       },
       {
@@ -252,7 +252,8 @@ export const GUIDE_CHAPTERS_PL: GuideChapter[] = [
           '👑 Dominacja Solowa (próg 65–95%, domyślnie 75%): samodzielne osiągnięcie wybranego globalnego progu Monopol Metera.',
           '🤝 Dominacja Koalicji: wspólny wynik sojuszu (łączna dominacja, majątek i co najmniej 6 obiektów) przynosi zwycięstwo całej koalicji.',
           '💰 Wyścig po Miliard (Wyścig Kapitałowy): wybierasz cel wyceny netto — 100 mln, 250 mln, 500 mln lub 1 mld zł. Kto pierwszy osiągnie lub przekroczy cel (gotówka + aktywa + zapasy + akcje), wygrywa natychmiast!',
-          'Scenariusze: Upadek Giganta (bitwa o 4 unikatowe Mega-Struktury Giganta na aukcjach Syndykatu od 12. tury), Zielona Transformacja (podatek CO₂ i zakaz spalarni od 40. tury), Zimna Wojna Korporacji (bloki NORD vs SUD, tańszy wywiad, min. 2 boty AI), Gorączka Złota i Diamentów (gęste żyły i -45% geologii) oraz Wojna Rakietowa (ekskluzywny Online PvP bez botów AI — Silosy, Tarcze Antyrakietowe i Sankcje).',
+          '🏆 Liga 1h Hardcore (Autarkia 1×): oficjalny tryb rankingowy SP — poziom Trudny, 0 botów, prędkość sztywno 1× (pauza tylko do podglądu), 100% autarkia (zero zakupów z rynku globalnego), identyczny cotygodniowy seed mapy (LIGA-RRRR-WXX) i Ironman (brak wczytywania starszych zapisów). Licznik 60:00 wysyła wynik Wyceny Netto do światowego rankingu Ligi 1h!',
+          'Scenariusze (wszystkie 6 darmowe od 1. minuty!): Upadek Giganta (bitwa o 4 unikatowe Mega-Struktury Giganta na aukcjach Syndykatu od 22. tury), Zielona Transformacja (podatek CO₂ i zakaz spalarni od 40. tury), Zimna Wojna Korporacji (bloki NORD vs SUD, tańszy wywiad, min. 2 boty AI), Gorączka Złota i Diamentów (gęste żyły i -45% geologii) oraz Wojna Rakietowa (ekskluzywny Online PvP bez botów AI — Silosy, Tarcze Antyrakietowe i Sankcje).',
         ],
       },
     ],
@@ -320,7 +321,7 @@ export const GUIDE_CHAPTERS_EN: GuideChapter[] = [
       {
         heading: 'Steps 1–3: Plots, First Survey & Early Revenue',
         points: [
-          '1. Purchase 2–3 affordable plots next to the starter city road or main arterial avenue first — avoiding steep early road-laying bills.',
+          '1. Purchase 2–3 affordable plots close to the city center first (roads are paid and built manually — keeping early distances short saves capital).',
           '2. Run your initial 🔎 Geological Surveys on nearby mountain, forest, or desert plots hunting for Coal, Iron, or Copper, then construct your first Mine on a strong deposit.',
           '3. If your first 2–3 surveys come up dry, place an affordable retail or service venue near urban blocks so liquid cash arrives on every tick immediately.',
         ],
@@ -334,7 +335,7 @@ export const GUIDE_CHAPTERS_EN: GuideChapter[] = [
         ],
       },
     ],
-    tip: 'Set "Store %" to ~50% on your starter mine before breaking ground on your first Steel Mill so raw input buffers fill right away.',
+    tip: 'Click "📦 Store Stock" (100% internal use) on your starter mine before breaking ground on your first Steel Mill so raw input buffers fill right away.',
   },
   {
     id: 'geo',
@@ -421,7 +422,7 @@ export const GUIDE_CHAPTERS_EN: GuideChapter[] = [
         points: [
           'A Steel Mill consumes physical Iron Ore and Coal every tick, while a Semiconductor Fab requires Rare Earths and Chemicals. Open Building Panel → Finance to inspect "📦 Input & Material Buffers".',
           'Each required input displays a live fill bar: green (≥55% buffered — smooth output), amber (25–54%), or red (<25% — imminent stoppage!), plus its active source (Own Mine, B2B Contract, or Market).',
-          'By default, mines sell output on the open market; raise the mine’s "Store %" slider (e.g., 70%) and link it by road so trucks physically restock your smelters and warehouses.',
+          'By default, mines sell output on the open market; toggle "📦 Store Stock" inside the mine panel and link it by road so 100% of output routes straight into your central warehouse and smelters (0% sold on spot).',
         ],
       },
       {
@@ -444,7 +445,7 @@ export const GUIDE_CHAPTERS_EN: GuideChapter[] = [
         heading: 'Emergency Services, Choppers & Auto-Repair',
         points: [
           'High-risk industries (power plants, chemical plants, smelters, refineries, nuclear) risk fires and HAZMAT leaks. Without free Fire or HAZMAT trucks, damage hits 100% and turns facilities into Ruins.',
-          'Building insurance refunds 65% of damage expenses, while Global Auto-Repair in Finance keeps structure integrity topped up automatically.',
+          'Building insurance refunds 65% of fire/HAZMAT damages, while robberies on luxury/financial venues (Jewelry, Bank, Casino, Resort, Mall) WITHOUT Police coverage (ETA ≤ 3T) reduce them to Ruins (0% robbery insurance, 100% rebuild cost!). Global Auto-Repair in Finance keeps structure integrity topped up automatically.',
           'Upgraded Fire Stations, Hospitals, and HAZMAT Bases deploy rescue helicopters that fly straight over blocked or damaged roads.',
         ],
       },
@@ -468,7 +469,7 @@ export const GUIDE_CHAPTERS_EN: GuideChapter[] = [
         heading: 'CEO Tree (40 Skills across 5 Branches)',
         points: [
           'Drag the tree background to pan and use the mouse wheel or +/− buttons to zoom.',
-          'Late-game Tiers 5–8 unlock massive profit multipliers, tax cuts, and logistics discounts gated by Corporate Level, cash, influence, and tech prerequisites.',
+          'All 5 tiers (40 nodes across 5 branches) unlock major revenue boosts, tax cuts, and logistics discounts (with fair global caps) gated by Corporate Level, CEO Skill Points, and influence.',
         ],
       },
       {
@@ -550,7 +551,8 @@ export const GUIDE_CHAPTERS_EN: GuideChapter[] = [
           '👑 Solo Domination (65–95%, default 75%): reach the global Monopol Meter target independently.',
           '🤝 Coalition Domination: win together as an alliance through combined market dominance and infrastructure.',
           '💰 Billionaire Race (Capital Race): choose a Net Worth target — $100M, $250M, $500M, or $1B — first corporation whose cash + assets + stock + shares hit the target wins immediately!',
-          'Scenarios: Fallen Giant (battle rivals in live Syndicate auctions for 4 unique Monopoly Mega-Structures starting Tick 12), Green Transition (Tick 40 CO₂ tax & incinerator ban), Corporate Cold War (NORD vs SUD blocs, cheaper espionage, min 2 AI), Gold & Diamond Rush (richer veins & -45% surveys), and Missile Warfare (exclusive Online PvP with 0 AI bots — Missile Silos, Anti-Missile Shields & Sanctions).',
+          '🏆 Ranked 1h Hardcore League (1× Autarky): official solo competitive mode — Hard difficulty, 0 AI bots, speed strictly locked to 1× (Read-Only Pause allowed for inspection), 100% Autarky (no global market buying), identical weekly map seed (LIGA-YYYY-WXX), and Ironman single autosave. When the 60:00 clock finishes, logged-in scores publish to the official Ranked 1h Leaderboard!',
+          'Scenarios (all 6 free from minute 1!): Fallen Giant (battle rivals in live Syndicate auctions for 4 unique Monopoly Mega-Structures starting Tick 22), Green Transition (Tick 40 CO₂ tax & incinerator ban), Corporate Cold War (NORD vs SUD blocs, cheaper espionage, min 2 AI), Gold & Diamond Rush (richer veins & -45% surveys), and Missile Warfare (exclusive Online PvP with 0 AI bots — Missile Silos, Anti-Missile Shields & Sanctions).',
         ],
       },
     ],

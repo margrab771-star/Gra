@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 
 interface InfoTooltipProps {
   title?: string;
@@ -114,8 +115,10 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({
   bullets,
   pros,
   cons,
-  ariaLabel = 'Więcej informacji',
+  ariaLabel,
 }) => {
+  const { lang } = useI18n();
+  const effectiveAriaLabel = ariaLabel ?? (lang === 'en' ? 'More information' : 'Więcej informacji');
   const [hoverOpen, setHoverOpen] = useState(false);
   const [pinnedOpen, setPinnedOpen] = useState(false);
   const open = hoverOpen || pinnedOpen;
@@ -180,7 +183,7 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({
       <button
         ref={triggerRef}
         type="button"
-        aria-label={ariaLabel}
+        aria-label={effectiveAriaLabel}
         aria-expanded={open}
         onClick={(e) => {
           e.preventDefault();

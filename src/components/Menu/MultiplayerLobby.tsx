@@ -1025,7 +1025,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                   </div>
                 )}
 
-                {!lobbyState.players.some((p) => p.isAI) && lobbyState.players.length <= 1 && (
+                {!isMissileWarfare && !lobbyState.players.some((p) => p.isAI) && lobbyState.players.length <= 1 && (
                   <div className="text-[11px] text-slate-400 bg-[#0b0f17] border border-[#1e293b] rounded-lg px-2.5 py-1.5">
                     🤖 {t('lobby.soloBotsHint')}
                   </div>

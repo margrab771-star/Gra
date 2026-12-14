@@ -78,8 +78,8 @@ export class BuildingRenderer {
     const hqVar: HQVariantId = building.type === 'corporateHQ' ? (building.hqVariant ?? 'classic') : 'classic';
     const levelBucket = Math.min(8, building.level + visualTier);
 
-    // 1. Statyczna architektura 2.5D (cache'owana w 2.2x offscreen dla płynnych 60 FPS)
-    const sprite = this.getStaticBuildingSprite(building, levelBucket, visualTier, hqVar, ownerColor);
+    // 1. Statyczna architektura 2.5D (cache'owana w offscreen dla płynnych 60 FPS; niższy limit w Performance Mode)
+    const sprite = this.getStaticBuildingSprite(building, levelBucket, visualTier, hqVar, ownerColor, lowDetail);
     if (sprite) {
       ctx.drawImage(
         sprite,
@@ -181,31 +181,35 @@ export class BuildingRenderer {
     levelBucket: number,
     visualTier: number,
     hqVar: HQVariantId,
-    ownerColor: string
+    ownerColor: string,
+    lowDetail = false
   ): HTMLCanvasElement | null {
     if (typeof document === 'undefined') return null;
     const ruinedFlag = building.destroyedRuins ? 1 : 0;
-    const key = `${building.type}|${ruinedFlag}|${levelBucket}|${visualTier}|${hqVar}|${ownerColor}`;
+    const res = lowDetail ? 1.15 : SPRITE_RES;
+    const maxCache = lowDetail ? 64 : MAX_SPRITE_CACHE;
+    const key = `${building.type}|${ruinedFlag}|${levelBucket}|${visualTier}|${hqVar}|${ownerColor}|${lowDetail ? 'L' : 'H'}`;
     const existing = this.spriteCache.get(key);
     if (existing) {
       return existing;
     }
 
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(SPRITE_W * SPRITE_RES);
-    canvas.height = Math.round(SPRITE_H * SPRITE_RES);
+    canvas.width = Math.round(SPRITE_W * res);
+    canvas.height = Math.round(SPRITE_H * res);
     const sctx = canvas.getContext('2d');
     if (!sctx) return null;
 
     sctx.save();
-    sctx.scale(SPRITE_RES, SPRITE_RES);
+    sctx.scale(res, res);
     sctx.translate(SPRITE_ANCHOR_X, SPRITE_ANCHOR_Y);
     this.drawStaticBuildingGeometry(sctx, 1, building, levelBucket, visualTier, hqVar, ownerColor);
     sctx.restore();
 
-    if (this.spriteCache.size >= MAX_SPRITE_CACHE) {
+    while (this.spriteCache.size >= maxCache) {
       const oldest = this.spriteCache.keys().next().value;
-      if (oldest) this.spriteCache.delete(oldest);
+      if (!oldest) break;
+      this.spriteCache.delete(oldest);
     }
     this.spriteCache.set(key, canvas);
     return canvas;

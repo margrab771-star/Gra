@@ -24,6 +24,8 @@ export const LegalModal: React.FC<LegalModalProps> = ({ onClose }) => {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -33,7 +35,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({ onClose }) => {
         <div className="px-5 py-4 bg-[#0b0f17] border-b border-[#243044] flex items-center justify-between gap-2 shrink-0">
           <div>
             <h2 className="text-base sm:text-lg font-extrabold text-white">
-              📜 {t('legal.title')}
+              {t('legal.title')}
             </h2>
             <p className="text-[11px] text-slate-400">{t('legal.subtitle')}</p>
           </div>
@@ -200,6 +202,8 @@ export const ReportModal: React.FC<ReportModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -208,7 +212,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
       <div className="w-full max-w-md rounded-2xl bg-[#111827] border border-[#243044] p-5 shadow-2xl space-y-4">
         <div className="flex items-center justify-between border-b border-[#243044] pb-3 gap-2">
           <div>
-            <h2 className="text-base font-extrabold text-white">🚩 {t('report.title')}</h2>
+            <h2 className="text-base font-extrabold text-white">{t('report.title')}</h2>
             <p className="text-[11px] text-slate-400">{t('report.subtitle')}</p>
           </div>
           <div className="flex items-center gap-2">

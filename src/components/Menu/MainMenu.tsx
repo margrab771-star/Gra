@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
+import { APP_VERSION_LABEL } from '../../config/gameConfig';
 import { ACHIEVEMENTS, TITLES_CATALOG } from '../../data/achievements';
 import {
   BATTLE_PASS_SEASON_1,
   computeBattlePassLevel,
   computePvPDivision,
 } from '../../data/battlePass';
+import { getRanked1hLeagueSpec } from '../../data/weeklyChallenge';
 import { getLevelProgressFromXp } from '../../engine/profileManager';
 import {
   localizeAchievement,
+  localizeDisplayName,
   localizePvPDivisionLabel,
   localizeTitle,
 } from '../../i18n/dataTranslations';
@@ -18,7 +21,7 @@ import type {
   SaveSlotMeta,
   UserAccountProfile,
 } from '../../engine/types';
-import { formatCompactMoney, formatTimeRemaining } from '../../utils/formatters';
+import { formatCompactMoney, formatGameDate, formatTimeRemaining } from '../../utils/formatters';
 import { AudioControl } from '../HUD/AudioControl';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 import { MCoinIcon } from '../HUD/MCoinIcon';
@@ -28,9 +31,17 @@ interface MainMenuProps {
   activeProfile: UserAccountProfile;
   hasSavedGame: boolean;
   latestSaveMeta: SaveSlotMeta | null;
+  rankedIronmanMeta?: SaveSlotMeta | null;
+  mpHostAutosaveMeta?: SaveSlotMeta | null;
+  kickedNotice?: string | null;
   saveSlots: SaveSlotMeta[];
   lastMpSession: LastMpSession | null;
   onNewSinglePlayer: () => void;
+  onStartRanked1hLeague?: () => void;
+  onResumeRanked1hLeague?: () => void;
+  onAbandonRanked1hLeague?: () => void;
+  onResumeMpHostAutosave?: () => void;
+  onDismissKickedNotice?: () => void;
   onOpenMultiplayer: () => void;
   onOpenWeeklyChallenge: () => void;
   onOpenProfile: () => void;
@@ -49,9 +60,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   activeProfile,
   hasSavedGame,
   latestSaveMeta,
+  rankedIronmanMeta = null,
+  mpHostAutosaveMeta = null,
+  kickedNotice = null,
   saveSlots,
   lastMpSession,
   onNewSinglePlayer,
+  onStartRanked1hLeague,
+  onResumeRanked1hLeague,
+  onAbandonRanked1hLeague,
+  onResumeMpHostAutosave,
+  onDismissKickedNotice,
   onOpenMultiplayer,
   onOpenWeeklyChallenge,
   onOpenProfile,
@@ -68,6 +87,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const { lang, t } = useI18n();
   const [showLegalModal, setShowLegalModal] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
+  const rankedSpec = getRanked1hLeagueSpec();
   const rawTitleObj = TITLES_CATALOG.find((x) => x.id === activeProfile.titleId) ?? TITLES_CATALOG[0];
   const titleObj = localizeTitle(rawTitleObj, lang);
   const xpProg = getLevelProgressFromXp(activeProfile.xp);
@@ -91,6 +111,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       ? {
           endless: 'Endless Campaign',
           challenge1h: '1h Challenge',
+          ranked_1h_autarky: '1h Hardcore League (1×)',
           mp_fast: 'Fast MP',
           mp_long: 'Long MP',
           weekly: 'Weekly Challenge',
@@ -98,10 +119,19 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       : {
           endless: 'Kampania Endless',
           challenge1h: 'Wyzwanie 1h',
+          ranked_1h_autarky: 'Liga 1h Hardcore (1×)',
           mp_fast: 'Szybki MP',
           mp_long: 'Długi MP',
           weekly: 'Wyzwanie Tygodnia',
         };
+
+  const localizeSlotLabel = (slot: SaveSlotMeta): string => {
+    if (slot.slotId === 'autosave') return t('pause.slotAuto');
+    if (slot.slotId === 'slot1') return t('pause.slot1');
+    if (slot.slotId === 'slot2') return t('pause.slot2');
+    if (slot.slotId === 'slot3') return t('pause.slot3');
+    return slot.label;
+  };
 
   return (
     <div className="min-h-dvh w-full bg-[#080c14] text-slate-100 flex flex-col justify-center p-2.5 sm:p-4 2xl:p-6 relative overflow-y-auto overflow-x-hidden">
@@ -159,13 +189,70 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 </p>
               </div>
 
+              {/* Komunikat po wyrzuceniu gracza z pokoju MP przez Hosta */}
+              {kickedNotice && (
+                <div className="p-3 rounded-xl bg-rose-950/55 border border-rose-500/60 text-rose-100 flex items-center justify-between gap-2 text-xs">
+                  <span>🚫 {kickedNotice}</span>
+                  {onDismissKickedNotice && (
+                    <button
+                      type="button"
+                      onClick={onDismissKickedNotice}
+                      className="px-2 py-1 rounded bg-rose-900/60 hover:bg-rose-800 text-rose-100 font-semibold shrink-0 cursor-pointer"
+                    >
+                      OK
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Aktywna sesja Ironman Ligi 1h Hardcore */}
+              {rankedIronmanMeta && onResumeRanked1hLeague && (
+                <div className="p-3 rounded-xl bg-gradient-to-r from-rose-950/50 via-[#181629] to-amber-950/35 border border-rose-400/55 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-rose-300 font-bold">
+                      🏆 {lang === 'en' ? 'Active Ranked 1h Ironman Run' : 'Aktywny Bieg Ironman — Liga 1h'}{' '}
+                      ({rankedIronmanMeta.rankedWeekKey ?? rankedSpec.weekKey})
+                    </div>
+                    <div className="text-sm font-bold text-white">
+                      {rankedIronmanMeta.companyName} ·{' '}
+                      <span className="font-mono text-amber-300">
+                        {formatCompactMoney(rankedIronmanMeta.netWorth)}
+                      </span>{' '}
+                      ·{' '}
+                      <span className="font-mono text-emerald-300">
+                        {formatTimeRemaining(rankedIronmanMeta.challengeTimeRemaining)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={onResumeRanked1hLeague}
+                      className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
+                    >
+                      {lang === 'en' ? '▶ Resume 1h League' : '▶ Wznów Ligę 1h'}
+                    </button>
+                    {onAbandonRanked1hLeague && (
+                      <button
+                        type="button"
+                        onClick={onAbandonRanked1hLeague}
+                        title={lang === 'en' ? 'Abandon Ironman run' : 'Usuń bieżącą sesję Ironman'}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#0b0f17] hover:bg-rose-950/60 border border-rose-500/35 text-rose-300 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Wznowienie ostatniej rozgrywki */}
               {hasSavedGame && latestSaveMeta && (
                 <div className="p-3.5 xl:p-4 rounded-xl bg-gradient-to-br from-[#162235] to-[#111827] border border-amber-500/45 shadow-lg space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="text-[11px] xl:text-xs font-mono text-amber-300 uppercase tracking-wider">
-                        ⚡ {t('menu.resumeBanner', { label: latestSaveMeta.label })}
+                        ⚡ {t('menu.resumeBanner', { label: localizeSlotLabel(latestSaveMeta) })}
                       </div>
                       <div className="text-base xl:text-lg font-bold text-white">
                         {latestSaveMeta.companyName}
@@ -189,7 +276,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     </div>
                     <div>
                       <div className="text-slate-400 text-[11px]">{t('menu.gameDate')}</div>
-                      <div className="font-mono text-slate-200">{latestSaveMeta.gameDateLabel}</div>
+                      <div className="font-mono text-slate-200">
+                        {latestSaveMeta.gameTime
+                          ? formatGameDate(latestSaveMeta.gameTime)
+                          : latestSaveMeta.gameDateLabel}
+                      </div>
                     </div>
                     <div>
                       <div className="text-slate-400 text-[11px]">{t('menu.netWorth')}</div>
@@ -224,11 +315,33 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                           onClick={() => onLoadSlot(slot.slotId)}
                           className="px-2.5 py-1 rounded-lg bg-[#0b0f17] hover:bg-[#1a2438] border border-[#243044] text-xs text-slate-200 cursor-pointer"
                         >
-                          {slot.label}
+                          {localizeSlotLabel(slot)}
                         </button>
                       ))}
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Awaryjny autozapis Hosta Multiplayer (ochrona przed F5) */}
+              {mpHostAutosaveMeta && onResumeMpHostAutosave && (
+                <div className="p-2.5 rounded-xl bg-indigo-950/35 border border-indigo-400/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div className="font-semibold text-indigo-200">
+                      💾 {lang === 'en' ? 'MP Host Recovery Autosave' : 'Autozapis Ratunkowy Hosta MP'}
+                    </div>
+                    <div className="text-slate-400 text-[11px]">
+                      {mpHostAutosaveMeta.companyName} ·{' '}
+                      {formatCompactMoney(mpHostAutosaveMeta.netWorth)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onResumeMpHostAutosave}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+                  >
+                    {lang === 'en' ? 'Restore Session' : 'Przywróć Sesję'}
+                  </button>
                 </div>
               )}
 
@@ -274,12 +387,30 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <span className="text-[11px] sm:text-xs 2xl:text-sm font-medium opacity-95">{t('menu.multiplayerSub')}</span>
               </button>
 
+              {onStartRanked1hLeague && (
+                <button
+                  type="button"
+                  onClick={onStartRanked1hLeague}
+                  className="w-full py-2.5 sm:py-3 2xl:py-3.5 px-4 sm:px-5 2xl:px-6 rounded-2xl bg-gradient-to-r from-rose-950/75 via-amber-950/50 to-rose-950/70 hover:from-rose-900/80 hover:to-amber-900/60 border border-rose-400/60 text-rose-100 font-extrabold text-xs sm:text-sm 2xl:text-lg transition-all shadow-lg shadow-rose-950/40 flex flex-wrap items-center justify-between gap-1.5 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <span>🏆 {lang === 'en' ? '1h Hardcore League (Autarky 1×)' : 'Liga 1h Hardcore (Autarkia 1×)'}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[10px] font-mono">
+                      {rankedSpec.weekKey}
+                    </span>
+                  </span>
+                  <span className="text-[11px] sm:text-xs font-medium text-amber-200">
+                    {lang === 'en' ? 'Hard · 0 AI · 1× · Ironman' : 'Hard · 0 AI · 1× · Ironman'}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={onOpenWeeklyChallenge}
                 className="w-full py-2.5 sm:py-3 2xl:py-3.5 px-4 sm:px-5 2xl:px-6 rounded-2xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/45 text-amber-200 font-bold text-xs sm:text-sm 2xl:text-lg transition-all flex flex-wrap items-center justify-between gap-1.5 cursor-pointer"
               >
-                <span>🏆 {t('menu.weeklyChallenge')}</span>
+                <span>🎯 {t('menu.weeklyChallenge')}</span>
                 <span className="text-[11px] sm:text-xs 2xl:text-sm font-medium text-amber-300">
                   {t('menu.weeklySub', { xp: 450 })}
                 </span>
@@ -324,7 +455,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         {activeProfile.prestigeLevel > 0
                           ? '★'.repeat(Math.min(3, activeProfile.prestigeLevel)) + ' '
                           : ''}
-                        {activeProfile.nick}
+                        {localizeDisplayName(activeProfile.nick, lang)}
                       </span>
                       <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-300 font-mono text-[11px]">
                         {t('common.lvl')} {xpProg.level}
@@ -495,7 +626,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               🚩 {t('report.footerBtn')}
             </button>
           </div>
-          <span className="font-mono text-slate-500">Market Dominion v1.4 Online</span>
+          <span className="font-mono text-slate-500">Market Dominion {APP_VERSION_LABEL}</span>
         </div>
       </div>
 

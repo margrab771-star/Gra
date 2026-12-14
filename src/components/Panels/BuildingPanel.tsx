@@ -87,7 +87,8 @@ interface BuildingPanelProps {
     qty: number,
     price: number,
     duration: number,
-    isSelling: boolean
+    isSelling: boolean,
+    kind?: 'recurring' | 'standing'
   ) => void;
   onStartSiloMissileTarget?: (
     missileKind: 'tactical_emp' | 'strategic_ballistic',
@@ -158,6 +159,7 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
       gameState.resourcePrices.find((r) => r.type === defaultRes)?.price ?? 250
     );
     const [contractDuration, setContractDuration] = useState<number>(25);
+    const [contractStanding, setContractStanding] = useState<boolean>(false);
     const [isSelling, setIsSelling] = useState<boolean>(true);
 
     const isMine = building.ownerId === currentPlayer.id;
@@ -598,11 +600,25 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
               className={`px-1.5 py-0.5 rounded border ${
                 safety.hasPolice
                   ? 'bg-blue-500/15 border-blue-400/35 text-blue-300'
-                  : 'bg-slate-800 border-slate-700 text-slate-400'
+                  : safety.policePlotId
+                    ? 'bg-amber-500/15 border-amber-400/45 text-amber-300'
+                    : 'bg-slate-800 border-slate-700 text-slate-400'
               }`}
-              title={t('bldg.policeTitle')}
+              title={
+                safety.hasPolice
+                  ? t('bldg.policeTitle')
+                  : safety.policePlotId
+                    ? lang === 'en'
+                      ? `Police station is too far (ETA ${safety.policeEta ?? '?'}T > 3T). Robberies collapse unprotected buildings in 4 ticks! Build a closer station or upgrade patrol speed/helicopters.`
+                      : `Posterunek Policji jest zbyt daleko (ETA ${safety.policeEta ?? '?'}T > 3T). Napad niszczy obiekt w 4 tury! Postaw bliższy posterunek lub ulepsz patrole/śmigłowce.`
+                    : t('bldg.policeTitle')
+              }
             >
-              🚓 {safety.hasPolice ? `${Math.round(safety.policePatrolRatio * 100)}%` : t('bldg.noneShort')}
+              {safety.hasPolice
+                ? `🚓 ${safety.policeEta ?? 1}T (${Math.round(safety.policePatrolRatio * 100)}%)`
+                : safety.policePlotId
+                  ? `⚠️🚓 ${safety.policeEta ?? '?'}T`
+                  : `🚓 ${t('bldg.noneShort')}`}
             </span>
           </div>
         </div>
@@ -1883,45 +1899,89 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                   </select>
                 </div>
                 <div className="grid grid-cols-3 gap-2">
-                  <select
-                    value={contractRes}
-                    onChange={(e) => {
-                      const res = e.target.value as ResourceType;
-                      setContractRes(res);
-                      setContractPrice(gameState.resourcePrices.find((r) => r.type === res)?.price ?? 200);
-                    }}
-                    className="bg-[#151c28] border border-[#2d3b52] rounded px-2 py-1.5 text-slate-100"
-                  >
-                    {Object.values(RESOURCE_DEFINITIONS).map((rd) => (
-                      <option key={rd.type} value={rd.type}>
-                        {localizeResourceName(rd.type, rd.name, lang)}
-                      </option>
-                    ))}
-                  </select>
-                  <DarkNumberInput
-                    value={contractQty}
-                    onChange={setContractQty}
-                    min={1}
-                    max={100}
-                    step={1}
-                  />
-                  <DarkNumberInput
-                    value={contractPrice}
-                    onChange={setContractPrice}
-                    min={10}
-                    step={10}
-                  />
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      {lang === 'en' ? 'Resource' : 'Surowiec'}
+                    </label>
+                    <select
+                      value={contractRes}
+                      onChange={(e) => {
+                        const res = e.target.value as ResourceType;
+                        setContractRes(res);
+                        setContractPrice(gameState.resourcePrices.find((r) => r.type === res)?.price ?? 200);
+                      }}
+                      className="w-full bg-[#151c28] border border-[#2d3b52] rounded px-2 py-1.5 text-slate-100"
+                    >
+                      {Object.values(RESOURCE_DEFINITIONS).map((rd) => (
+                        <option key={rd.type} value={rd.type}>
+                          {localizeResourceName(rd.type, rd.name, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      {lang === 'en' ? 'Qty / cycle' : 'Ilość / cykl'}
+                    </label>
+                    <DarkNumberInput
+                      value={contractQty}
+                      onChange={setContractQty}
+                      min={1}
+                      max={100}
+                      step={1}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      {lang === 'en' ? 'Price / unit' : 'Cena / szt.'}
+                    </label>
+                    <DarkNumberInput
+                      value={contractPrice}
+                      onChange={setContractPrice}
+                      min={10}
+                      step={10}
+                    />
+                  </div>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-400">{t('bldg.b2bDuration')}</span>
-                  <DarkNumberInput
-                    value={contractDuration}
-                    onChange={setContractDuration}
-                    min={5}
-                    max={120}
-                    step={5}
-                    className="w-28"
-                  />
+                <div className="flex items-center justify-between gap-2 text-[11px] bg-[#131b2b] border border-[#243044] rounded px-2.5 py-1.5">
+                  <span className="text-slate-400">
+                    {lang === 'en' ? 'Cycle value:' : 'Wartość cyklu:'}
+                  </span>
+                  <span className="font-mono font-bold text-emerald-300">
+                    {formatMoney(contractQty * contractPrice)} / {lang === 'en' ? 'cycle' : 'cykl'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setContractStanding((v) => !v)}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
+                      contractStanding
+                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                        : 'bg-[#151c28] border-[#2d3b52] text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    {contractStanding
+                      ? lang === 'en'
+                        ? '♾️ Standing Order (No End)'
+                        : '♾️ Zlecenie stałe (Bezterminowe)'
+                      : lang === 'en'
+                        ? '🔄 Fixed Term'
+                        : '🔄 Czas określony'}
+                  </button>
+                  {!contractStanding && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-slate-400">{t('bldg.b2bDuration')}</span>
+                      <DarkNumberInput
+                        value={contractDuration}
+                        onChange={setContractDuration}
+                        min={5}
+                        max={120}
+                        step={5}
+                        className="w-24"
+                      />
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -1931,8 +1991,9 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                       contractRes,
                       contractQty,
                       contractPrice,
-                      contractDuration,
-                      isSelling
+                      contractStanding ? 999_999 : contractDuration,
+                      isSelling,
+                      contractStanding ? 'standing' : 'recurring'
                     )
                   }
                   className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
@@ -2026,9 +2087,27 @@ export const BuildingPanel: React.FC<BuildingPanelProps> = React.memo(
                           {c.sellerName} → {c.buyerName}
                         </div>
                       </div>
-                      <div className="text-right font-mono">
-                        <div className="text-amber-300">{formatMoney(c.pricePerUnit)}</div>
-                        <div className="text-[10px] text-slate-400">{c.remainingTicks}T</div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right font-mono">
+                          <div className="text-amber-300">{formatMoney(c.pricePerUnit)}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {c.kind === 'standing' || c.remainingTicks >= 900_000
+                              ? lang === 'en'
+                                ? '♾️ Standing'
+                                : '♾️ Stałe'
+                              : `${c.remainingTicks}T`}
+                          </div>
+                        </div>
+                        {onCancelContract && (
+                          <button
+                            type="button"
+                            onClick={() => onCancelContract(c.id)}
+                            title={lang === 'en' ? 'Terminate contract' : 'Wypowiedz umowę'}
+                            className="px-1.5 py-1 rounded bg-rose-950/60 hover:bg-rose-800/70 border border-rose-500/40 text-rose-200 text-[10px]"
+                          >
+                            ✕
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))

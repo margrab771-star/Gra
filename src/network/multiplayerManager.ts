@@ -566,7 +566,7 @@ export function buildInviteLink(
     return `#/multiplayer/join?room=${encodeURIComponent(normalized)}${tParam}`;
   }
   const base = `${window.location.origin}${window.location.pathname}`;
-  return `${base}#/multiplayer/join?room=${encodeURIComponent(normalized)}${tParam}`;
+  return `${base}?join=${encodeURIComponent(normalized)}${tParam}`;
 }
 
 const utf8Encoder = new TextEncoder();
@@ -1837,38 +1837,6 @@ export class MultiplayerManager {
 
   get myPlayerId(): string {
     return this.localPlayerId;
-  }
-
-  /**
-   * Umożliwia wstrzyknięcie wirtualnego stanu Hosta i połączeń w testach integracyjnych.
-   */
-  attachHostTestSession(lobby: LobbyState, conns: Map<string, PeerLinkLike>, peerMap: Map<string, string>): void {
-    this.disconnect();
-    this.isHostFlag = true;
-    this.localPlayerId = 'player_1';
-    this.lobby = lobby;
-    this.clientConns = conns as unknown as Map<string, DataConnection>;
-    this.peerToPlayerId = new Map(peerMap);
-    for (const [pid, conn] of conns.entries()) {
-      conn.on('data', (raw) => {
-        const msg = parseIncomingNetworkMessage(raw);
-        if (msg) this.handleHostIncoming(conn as unknown as DataConnection, msg);
-      });
-      if (!this.peerToPlayerId.has(pid)) {
-        this.peerToPlayerId.set(pid, pid);
-      }
-    }
-  }
-
-  attachClientTestConnection(conn: PeerLinkLike, assignedPlayerId: string): void {
-    this.disconnect();
-    this.isHostFlag = false;
-    this.localPlayerId = assignedPlayerId;
-    this.hostConn = conn as unknown as DataConnection;
-    conn.on('data', (raw) => {
-      const msg = parseIncomingNetworkMessage(raw);
-      if (msg) this.handleClientIncoming(msg);
-    });
   }
 
   async createRoom(

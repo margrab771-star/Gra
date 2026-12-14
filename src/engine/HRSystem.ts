@@ -57,10 +57,11 @@ export function calculateBuildingHRPayroll(
   const hasAutoTech = player.globalTech['ind_automation']?.status === 'done';
   const zusTechFactor = hasAutoTech ? 0.85 : 1.0;
 
-  // Czasowa ulga z mobilizacji wyborców
+  // Czasowa ulga z mobilizacji wyborców oraz aktywnego lobbingu podatkowo-kadrowego
   const voterZUSRelief = state.activeLaws.includes('lower_zus') ? 0.9 : 1.0;
+  const lobbyZUSRelief = (player.activeTaxReliefTicks ?? 0) > 0 ? 0.88 : 1.0;
 
-  const zus = calculateZUSBreakdown(wages, state.zusMultiplier * zusTechFactor * voterZUSRelief).totalAmount;
+  const zus = calculateZUSBreakdown(wages, state.zusMultiplier * zusTechFactor * voterZUSRelief * lobbyZUSRelief).totalAmount;
   return {
     wages,
     zus,

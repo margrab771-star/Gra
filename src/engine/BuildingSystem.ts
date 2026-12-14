@@ -1,4 +1,12 @@
-import { CORPORATION_LEVELS, DIFFICULTY_PRESETS, GAME_CONFIG, GOVERNMENT_CONFIGS, SERVICE_VEHICLE_COST, TERRAIN_NAMES } from '../config/gameConfig';
+import {
+  CORPORATION_LEVELS,
+  DIFFICULTY_PRESETS,
+  GAME_CONFIG,
+  GOVERNMENT_CONFIGS,
+  SERVICE_VEHICLE_COST,
+  TERRAIN_NAMES,
+  isClosedEconomyMode,
+} from '../config/gameConfig';
 import { getArchetypeDefinition } from '../data/archetypes';
 import { BUILDING_DEFINITIONS } from '../data/buildings';
 import { RESOURCE_DEFINITIONS } from '../data/resources';
@@ -875,8 +883,19 @@ export function computeCloneBlueprint(
 ): CloneBlueprint {
   const baseCost = getBuildingConstructionCost(source.type, state, player);
   const doneNodes = includeUpgrades ? getBuildingDoneTechNodes(source) : [];
-  const unlockedTechIds = doneNodes.map((n) => n.id);
-  const upgradesCost = doneNodes.reduce((sum, n) => sum + n.cost, 0);
+  // Bez omijania czasu badań i bez kradzieży wyższych tierów: klonowanie kolejkuje wyłącznie 1. kwalifikujący się moduł
+  const starterTree = BUILDING_DEFINITIONS[source.type]?.internalTechTree ?? [];
+  const firstQueueableNode = includeUpgrades
+    ? doneNodes.find((n) => {
+        const defNode = starterTree.find((d) => d.id === n.id);
+        return Boolean(defNode && defNode.prerequisites.length === 0);
+      })
+    : undefined;
+  const unlockedTechIds = firstQueueableNode ? [firstQueueableNode.id] : [];
+  const entMods = getPlayerEntrepreneurModifiers(state, player);
+  const upgradesCost = firstQueueableNode
+    ? Math.round(firstQueueableNode.cost * (1 - entMods.researchDiscount))
+    : 0;
 
   let fleetCost = 0;
   const initialDefaultFleet = source.fleetType ? 2 : 0;
@@ -911,12 +930,13 @@ export function cloneBuildingOnPlot(
   includeUpgrades: boolean
 ): { ok: boolean; error?: string; building?: Building; blueprint?: CloneBlueprint } {
   const en = getCurrentLanguage() === 'en';
-  if (source.type === 'corporateHQ') {
+  const def = BUILDING_DEFINITIONS[source.type];
+  if (!def || source.type === 'corporateHQ' || source.type === 'season1DominionSpire' || def.hiddenFromBuildMenu) {
     return {
       ok: false,
       error: en
-        ? 'Corporate HQ cannot be cloned — limit 1 per corporation.'
-        : 'Siedziby Głównej (HQ) nie można klonować — limit 1 na korporację.',
+        ? 'Unique or special structures cannot be cloned.'
+        : 'Unikalnych lub specjalnych struktur nie można klonować.',
     };
   }
   if (source.destroyedRuins) {
@@ -926,21 +946,46 @@ export function cloneBuildingOnPlot(
   if (!check.ok) return { ok: false, error: check.reason };
 
   const blueprint = computeCloneBlueprint(state, player, source, includeUpgrades);
+
+  // Zweryfikuj wszystkie wymagania technologiczne/zasobowe dla modułów w planie klonowania
+  if (includeUpgrades && blueprint.unlockedTechIds.length > 0) {
+    const starterTree = def.internalTechTree ?? [];
+    for (const nodeId of blueprint.unlockedTechIds) {
+      const nodeDef = starterTree.find((n) => n.id === nodeId);
+      if (!nodeDef) continue;
+      const reqEval = evaluateNonFinancialRequirements(nodeDef.requirements, player, state, undefined, targetPlot);
+      if (!reqEval.allMet) {
+        const first = reqEval.items.find((i) => !i.met);
+        return {
+          ok: false,
+          error: first
+            ? en
+              ? `Clone upgrade requirement unmet: ${first.label}`
+              : `Niespełniony warunek ulepszenia przy klonowaniu: ${first.label}`
+            : en
+              ? 'Upgrade prerequisites are not met for cloning.'
+              : 'Nie spełniono wymagań technologicznych ulepszeń do klonowania.',
+        };
+      }
+    }
+  }
+
   if (player.cash < blueprint.totalCost) {
     return {
       ok: false,
       error: en
-        ? `1:1 Cloning requires the full budget of ${formatMoney(blueprint.totalCost)} (base + upgrades + fleet).`
-        : `Klonowanie 1:1 wymaga pełnego budżetu ${formatMoney(blueprint.totalCost)} (baza + ulepszenia + flota).`,
+        ? `1:1 Cloning requires the full budget of ${formatMoney(blueprint.totalCost)} (base + queued upgrade + fleet).`
+        : `Klonowanie 1:1 wymaga pełnego budżetu ${formatMoney(blueprint.totalCost)} (baza + kolejkowane ulepszenie + flota).`,
     };
   }
 
-  // Odejmij osobno koszt ulepszeń i floty, a baza zostanie pobrana przez constructBuildingOnPlot
-  const extraCost = blueprint.upgradesCost + blueprint.fleetCost;
-  player.cash -= extraCost;
+  // Odejmij koszt dodatkowej floty, baza zostanie pobrana przez constructBuildingOnPlot,
+  // a 1. ulepszenie zostanie uruchomione uczciwie z pełnym czasem wdrożenia (bez omijania researchTicks!)
+  const fleetCost = blueprint.fleetCost;
+  player.cash -= fleetCost;
   const res = constructBuildingOnPlot(state, player, targetPlot, source.type);
   if (!res.ok || !res.building) {
-    player.cash += extraCost;
+    player.cash += fleetCost;
     return { ok: false, error: res.error };
   }
 
@@ -950,19 +995,15 @@ export function cloneBuildingOnPlot(
   cloned.stockpileOutput = blueprint.stockpileOutput;
   cloned.insured = blueprint.insured;
 
-  if (includeUpgrades && blueprint.unlockedTechIds.length > 0) {
-    const validIds = new Set(BUILDING_DEFINITIONS[cloned.type].internalTechTree.map((n) => n.id));
-    const appliedIds = blueprint.unlockedTechIds.filter((id) => validIds.has(id));
-    cloned.unlockedTechIds = Array.from(new Set(appliedIds));
-    cloned.level = Math.min(10, 1 + cloned.unlockedTechIds.length);
-    const bMods = getAggregatedBuildingModifiers(cloned);
-    cloned.storageCapacity = Math.round(BUILDING_DEFINITIONS[cloned.type].storageCapacity * bMods.storageMultiplier);
-    cloned.visualTier = bMods.isApex ? 4 : Math.min(3, cloned.unlockedTechIds.length);
+  if (includeUpgrades && cloned.fleetType && blueprint.fleetSize > (cloned.fleetSize ?? 0)) {
+    const maxAllowedFleet = Math.max(cloned.maxFleetSize ?? 3, 3);
+    cloned.fleetSize = Math.min(maxAllowedFleet, blueprint.fleetSize);
   }
 
-  if (includeUpgrades && cloned.fleetType && blueprint.fleetSize > (cloned.fleetSize ?? 0)) {
-    cloned.fleetSize = blueprint.fleetSize;
-    cloned.maxFleetSize = Math.max(cloned.maxFleetSize ?? 3, blueprint.fleetSize);
+  if (includeUpgrades && blueprint.unlockedTechIds.length > 0) {
+    const firstNodeId = blueprint.unlockedTechIds[0];
+    // Uruchom normalne badanie/wdrożenie modułu z pełnym czasem researchTicks i pobraniem wymaganych materiałów
+    startBuildingTechResearch(cloned, player, firstNodeId, state, targetPlot);
   }
 
   recalculateSpatialNetwork(state.plots);
@@ -1498,7 +1539,10 @@ export function processBuildingTick(
     (1 + bMods.electricityDelta) *
     (isAdvancedElecTarget ? archMods.advancedPowerUsageMult : 1) *
     (btLive === 'ai_boom' && isAiBoomTech ? 1.18 : 1);
-  const waterNeeded = def.waterUsage * (1 + bMods.waterDelta);
+  const waterNeeded =
+    def.waterUsage > 0
+      ? def.waterUsage * (1 + bMods.waterDelta) * (techMods.hasHydroShield ? 0.8 : 1)
+      : def.waterUsage * (1 + bMods.waterDelta);
   const sewageNeeded = (def.sewageUsage ?? 0) * Math.max(0.2, 1 + bMods.sewageDelta);
   const wasteNeeded = (def.wasteUsage ?? 0) * Math.max(0.2, 1 + bMods.wasteDelta);
 
@@ -1780,8 +1824,8 @@ export function processBuildingTick(
 
   building.efficiency = Math.round(rawEfficiency * 100);
 
-  // 6. Wsad, fizyczne paliwo elektrowni, zunifikowane bufory i gospodarka zamknięta MP
-  const isMpClosedEconomy = state.settings.mode === 'mp_fast' || state.settings.mode === 'mp_long';
+  // 6. Wsad, fizyczne paliwo elektrowni, zunifikowane bufory i gospodarka zamknięta (MP / Liga 1h Autarkia)
+  const isMpClosedEconomy = isClosedEconomyMode(state.settings.mode);
   const fuelSpec = getPowerPlantFuelSpec(building.type);
   ensureBuildingInputBuffers(building);
   let inputCost = 0;
@@ -2274,7 +2318,10 @@ export function processBuildingTick(
   const hr = calculateBuildingHRPayroll(building, state, player);
   const elecPrice = getResourcePrice(state, 'electricity');
   const waterPrice = getResourcePrice(state, 'water');
-  const energyCost = elecNeeded > 0 && powerFactor > 0 ? elecNeeded * (elecPrice / 10) : 0;
+  const energyCost =
+    elecNeeded > 0 && powerFactor > 0
+      ? elecNeeded * (elecPrice / 10) * (techMods.hasSmartGrid ? 0.85 : 1)
+      : 0;
   const waterCost = waterNeeded > 0 && waterFactor > 0 ? waterNeeded * (waterPrice / 5) : 0;
 
   const fuelPrice = getResourcePrice(state, 'fuel');
@@ -2377,10 +2424,12 @@ export function processBuildingTick(
         greenScenarioPolluteMult *
         govEcoPenaltyMult *
         archMods.pollutionFineMult *
-        (1 - techMods.taxReduction)
+        (1 - techMods.taxReduction) *
+        (techMods.hasCleanHeavy ? 0.5 : 1) *
+        (techMods.hasCrisisShield ? 0.72 : 1)
       : 0) +
     sanitationFine +
-    carbonTaxExtra;
+    carbonTaxExtra * (techMods.hasCleanHeavy ? 0.65 : 1);
 
   const hasLawFirm = state.plots.some(
     (p) => p.ownerId === player.id && p.building?.type === 'lawFirm' && p.building.isActive && !p.building.destroyedRuins
@@ -2434,7 +2483,10 @@ export function processBuildingTick(
   player.lastTickTaxes.environmental += environmentalFine;
 
   if (effectivePollution >= 6) {
-    state.voterMood = Math.max(-100, state.voterMood - 0.08);
+    state.voterMood = Math.max(-100, state.voterMood - (techMods.hasCleanHeavy ? 0.045 : 0.08));
+  }
+  if (techMods.hasCrisisShield && state.voterMood < 50 && building.category === 'safety') {
+    state.voterMood = Math.min(50, state.voterMood + 0.04);
   }
 }
 
@@ -2454,7 +2506,7 @@ export function processPowerPlantFuelDeliveriesTick(
   const plotsById = new Map<string, Plot>();
   for (const p of state.plots) plotsById.set(p.id, p);
   const clusters = computeNetworkClusters(state);
-  const isMpClosedEconomy = state.settings.mode === 'mp_fast' || state.settings.mode === 'mp_long';
+  const isMpClosedEconomy = isClosedEconomyMode(state.settings.mode);
 
   for (const plantPlot of state.plots) {
     const b = plantPlot.building;

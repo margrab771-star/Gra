@@ -1,12 +1,15 @@
 import {
   AI_STRATEGY_LABELS,
   CORPORATION_LEVELS,
+  CURRENT_SAVE_SCHEMA_VERSION,
   DEFAULT_BILLIONAIRE_TARGET,
   DEFAULT_MUTATORS,
   DIFFICULTY_PRESETS,
   GAME_CONFIG,
   PLAYER_COLORS,
   formatBillionaireTargetLabel,
+  isClosedEconomyMode,
+  isRanked1hMode,
 } from '../config/gameConfig';
 import { getArchetypeDefinition } from '../data/archetypes';
 import { BUILDING_DEFINITIONS } from '../data/buildings';
@@ -14,6 +17,7 @@ import { DEFAULT_ENTREPRENEUR_SKILLS } from '../data/entrepreneurTree';
 import { RESOURCE_DEFINITIONS, createInitialResourcePrices } from '../data/resources';
 import { assignSecretGoalsForPlayers, evaluateSecretGoalsTick } from '../data/secretGoals';
 import { DEFAULT_GLOBAL_TECH_TREE } from '../data/techTrees';
+import { getRanked1hLeagueSpec } from '../data/weeklyChallenge';
 import { getCurrentLanguage } from '../i18n';
 import { BUILDINGS_EN } from '../i18n/buildingsEn';
 import {
@@ -69,6 +73,7 @@ import {
 } from './ContractSystem';
 import {
   calculateCoalitionNetWorthSum,
+  getPlayerGlobalTechModifiers,
   calculatePlayerNetWorth,
   canWinByMarketDomination,
   createInitialMarketCycles,
@@ -301,10 +306,29 @@ export function initializeSinglePlayerGame(
   playerColor: string,
   opts?: { archetype?: ArchetypeId; playerCard?: PlayerCardProfile }
 ): GameState {
-  const effectiveSettings: GameSettings =
-    settings.scenarioId === 'cold_war' && settings.playerCount < 3
-      ? { ...settings, playerCount: 3 }
-      : settings;
+  let effectiveSettings: GameSettings = settings;
+  if (isRanked1hMode(settings.mode)) {
+    const spec = getRanked1hLeagueSpec();
+    effectiveSettings = {
+      ...settings,
+      mode: 'ranked_1h_autarky',
+      difficultyPreset: 'kryzysowy',
+      playerCount: 1,
+      aiDifficulty: 2,
+      mapSize: spec.mapSize,
+      challengeDurationSeconds: spec.durationSeconds,
+      economyMultiplier: 1.0,
+      disastersEnabled: false,
+      victoryMode: 'solo',
+      dominationThreshold: 75,
+      scenarioId: 'sandbox',
+      mutators: { ...DEFAULT_MUTATORS },
+      mapSeed: settings.mapSeed ?? spec.seed,
+      rankedWeekKey: settings.rankedWeekKey ?? spec.weekKey,
+    };
+  } else if (settings.scenarioId === 'cold_war' && settings.playerCount < 3) {
+    effectiveSettings = { ...settings, playerCount: 3 };
+  }
   const diffPreset = effectiveSettings.difficultyPreset ?? 'standard';
   const aiArchetypes: ArchetypeId[] = ['industrial_giant', 'tech_incubator', 'investment_fund', 'logistics_cartel', 'eco_innovator'];
   const players: Player[] = [
@@ -636,6 +660,9 @@ function createBaseGameState(settings: GameSettings, players: Player[], currentP
   };
 
   const state: GameState = {
+    saveSchemaVersion: CURRENT_SAVE_SCHEMA_VERSION,
+    rankedWeekKey: normalizedSettings.rankedWeekKey,
+    rankedRunId: null,
     phase: 'Playing',
     speed: 1,
     time: { tick: 0, day: 1, month: 1, year: 2026, hour: 9, minute: 0 },
@@ -644,8 +671,10 @@ function createBaseGameState(settings: GameSettings, players: Player[], currentP
     speedRequest: null,
     settings: normalizedSettings,
     challengeTimeRemaining:
-      settings.mode === 'challenge1h' || settings.mode === 'mp_fast'
-        ? settings.challengeDurationSeconds
+      settings.mode === 'challenge1h' ||
+      settings.mode === 'mp_fast' ||
+      settings.mode === 'ranked_1h_autarky'
+        ? settings.challengeDurationSeconds || 3600
         : 0,
     challengeCompleted: false,
     winnerId: null,
@@ -795,9 +824,14 @@ export function stepGameSimulation(state: GameState): void {
   // Przelicz bilans mediów każdego gracza przed tiknięciem budynków (z rozbiciem na klastry sieciowe)
   const utilityByPlayer = new Map<string, UtilityTickSnapshot>();
   const allProducedLots: ProducedResourceLot[] = [];
+  const preNetworkRev = state.networkRevision ?? 0;
   const preClusters = computeNetworkClusters(state);
   for (const player of state.players) {
     if (player.isEliminated) continue;
+    const minTechMilPower = getPlayerGlobalTechModifiers(state, player).militaryPower;
+    if (minTechMilPower > 0 && player.militaryPower < minTechMilPower) {
+      player.militaryPower = minTechMilPower;
+    }
     const util = computePlayerUtilityAndResourceBalance(state, player, preClusters);
     player.electricityBalance = util.electricityNet;
     player.waterBalance = util.waterNet;
@@ -984,8 +1018,8 @@ export function stepGameSimulation(state: GameState): void {
       utilityByPlayer.get(owner.id)
     );
   }
-  // Odśwież bilans mediów po pracy elektrowni paliwowych (aby prąd na mapie i w HUD był aktualny natychmiast)
-  const postClusters = computeNetworkClusters(state);
+  // Odśwież bilans mediów po pracy elektrowni paliwowych bez powtarzania BFS, jeśli topologia sieci się nie zmieniła
+  const postClusters = (state.networkRevision ?? 0) === preNetworkRev ? preClusters : computeNetworkClusters(state);
   for (const player of state.players) {
     if (player.isEliminated) continue;
     const postUtil = computePlayerUtilityAndResourceBalance(state, player, postClusters);
@@ -1233,6 +1267,25 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
   const en = lang === 'en';
   const player = state.players.find((p) => p.id === action.playerId);
   if (!player) return { ok: false, message: en ? 'Unknown player.' : 'Nieznany gracz.' };
+
+  if (isRanked1hMode(state.settings.mode)) {
+    if (state.challengeCompleted) {
+      return {
+        ok: false,
+        message: en
+          ? 'Ranked 1h League session has finished.'
+          : 'Sesja Ligi 1h została zakończona.',
+      };
+    }
+    if (state.speed === 0 && action.type !== 'setSpeed') {
+      return {
+        ok: false,
+        message: en
+          ? 'Ranked 1h Pause: resume time (1×) to perform actions.'
+          : 'Pauza w Lidze 1h: wznów czas (1×), aby wykonywać akcje.',
+      };
+    }
+  }
 
   switch (action.type) {
     case 'buyPlot': {
@@ -1550,13 +1603,17 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       };
     }
     case 'buyWarehouseStock': {
-      const isMp = state.settings.mode === 'mp_fast' || state.settings.mode === 'mp_long';
-      if (isMp) {
+      if (isClosedEconomyMode(state.settings.mode)) {
+        const isLeague = isRanked1hMode(state.settings.mode);
         return {
           ok: false,
-          message: en
-            ? 'Closed MP Economy: market imports are disabled. Produce your own goods or sign a B2B contract!'
-            : 'Gospodarka zamknięta Multiplayer: nie można kupować towarów z zewnątrz. Produkuj własne lub zawrzyj kontrakt B2B z innym graczem!',
+          message: isLeague
+            ? en
+              ? 'Ranked 1h Autarky: buying raw materials or intermediate goods on the global market is forbidden. Extract and refine everything yourself!'
+              : 'Autarkia (Liga 1h): zakaz kupowania surowców i półproduktów na rynku globalnym. Wydobywaj i przetwarzaj wszystko własnymi łańcuchami!'
+            : en
+              ? 'Closed MP Economy: market imports are disabled. Produce your own goods or sign a B2B contract!'
+              : 'Gospodarka zamknięta Multiplayer: nie można kupować towarów z zewnątrz. Produkuj własne lub zawrzyj kontrakt B2B z innym graczem!',
         };
       }
       const rdef = RESOURCE_DEFINITIONS[action.resource];
@@ -1992,6 +2049,27 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
       return { ok: true };
     }
     case 'setSpeed': {
+      if (isRanked1hMode(state.settings.mode)) {
+        if (action.speed !== 0 && action.speed !== 1) {
+          return {
+            ok: false,
+            message: en
+              ? 'Speed is locked to 1× in Ranked 1h League.'
+              : 'W Lidze 1h prędkość jest zablokowana na 1×.',
+          };
+        }
+        if (state.challengeCompleted && action.speed !== 0) {
+          return {
+            ok: false,
+            message: en
+              ? 'Ranked 1h League session has finished.'
+              : 'Sesja Ligi 1h została zakończona.',
+          };
+        }
+        state.speed = action.speed;
+        state.lastSyncTimestamp = Date.now();
+        return { ok: true };
+      }
       const isMpMode = state.settings.mode === 'mp_fast' || state.settings.mode === 'mp_long';
       const hostPlayerId = state.players[0]?.id;
       if (isMpMode && hostPlayerId && player.id !== hostPlayerId) {
@@ -2002,7 +2080,7 @@ export function applyPlayerAction(state: GameState, action: PlayerAction): { ok:
             : 'Tylko Host może bezpośrednio zmieniać tempo gry — wyślij prośbę lub rozpocznij głosowanie.',
         };
       }
-      if (![0, 1, 2, 4, 10].includes(action.speed)) {
+      if (![0, 0.5, 1, 2, 4, 5, 10].includes(action.speed)) {
         return { ok: false, message: en ? 'Invalid simulation speed.' : 'Nieprawidłowe tempo symulacji.' };
       }
       state.speed = action.speed;
@@ -2399,7 +2477,19 @@ const SLOT_LABELS: Record<SaveSlotId, string> = {
   slot1: 'Slot 1',
   slot2: 'Slot 2',
   slot3: 'Slot 3',
+  ranked_ironman: 'Liga 1h (Ironman)',
+  mp_host_autosave: 'MP Host Autozapis',
 };
+
+export function clearSaveSlot(slotId: SaveSlotId): void {
+  try {
+    localStorage.removeItem(`${SAVE_SLOT_PREFIX}${slotId}`);
+    const pruned = listSaveSlots(true).filter((m) => m.slotId !== slotId);
+    localStorage.setItem(SAVE_META_KEY, JSON.stringify(pruned));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function prepareStateForSave(state: GameState): Record<string, unknown> {
   const slimPlots = state.plots.map((p) => {
@@ -2416,6 +2506,7 @@ export function prepareStateForSave(state: GameState): Record<string, unknown> {
     .slice(-15);
   return {
     ...state,
+    saveSchemaVersion: CURRENT_SAVE_SCHEMA_VERSION,
     plots: slimPlots,
     globalTechDefs: [],
     entrepreneurSkillDefs: [],
@@ -2447,11 +2538,15 @@ export function saveGameToSlot(slotId: SaveSlotId, state: GameState): boolean {
       companyName: me.companyName,
       mode: state.settings.mode,
       gameDateLabel: formatGameDate(state.time),
+      gameTime: { ...state.time },
       challengeTimeRemaining: state.challengeTimeRemaining,
       netWorth: me.netWorth,
       savedAt: Date.now(),
+      isRankedIronman: slotId === 'ranked_ironman' || isRanked1hMode(state.settings.mode),
+      rankedWeekKey: state.rankedWeekKey ?? state.settings.rankedWeekKey,
+      saveSchemaVersion: CURRENT_SAVE_SCHEMA_VERSION,
     };
-    const allMeta = listSaveSlots().filter((m) => m.slotId !== slotId);
+    const allMeta = listSaveSlots(true).filter((m) => m.slotId !== slotId);
     allMeta.push(meta);
     localStorage.setItem(SAVE_META_KEY, JSON.stringify(allMeta));
   };
@@ -2467,8 +2562,8 @@ export function saveGameToSlot(slotId: SaveSlotId, state: GameState): boolean {
       (err.name === 'QuotaExceededError' || err.code === 22 || err.code === 1014);
     if (!isQuota) return false;
     try {
-      const existingSlots = listSaveSlots()
-        .filter((m) => m.slotId !== slotId)
+      const existingSlots = listSaveSlots(true)
+        .filter((m) => m.slotId !== slotId && m.slotId !== 'ranked_ironman')
         .sort((a, b) => {
           if (a.slotId === 'autosave' && b.slotId !== 'autosave') return -1;
           if (b.slotId === 'autosave' && a.slotId !== 'autosave') return 1;
@@ -2476,7 +2571,7 @@ export function saveGameToSlot(slotId: SaveSlotId, state: GameState): boolean {
         });
       for (const victim of existingSlots) {
         localStorage.removeItem(`${SAVE_SLOT_PREFIX}${victim.slotId}`);
-        const prunedMeta = listSaveSlots().filter((m) => m.slotId !== victim.slotId);
+        const prunedMeta = listSaveSlots(true).filter((m) => m.slotId !== victim.slotId);
         localStorage.setItem(SAVE_META_KEY, JSON.stringify(prunedMeta));
         try {
           localStorage.setItem(`${SAVE_SLOT_PREFIX}${slotId}`, serialized);
@@ -2507,6 +2602,13 @@ export function loadGameFromSlot(slotId: SaveSlotId): GameState | null {
 }
 
 export function migrateGameStateInPlace(state: GameState): void {
+  const prevSchema = state.saveSchemaVersion ?? 1;
+  state.saveSchemaVersion = CURRENT_SAVE_SCHEMA_VERSION;
+  state.rankedWeekKey = state.rankedWeekKey ?? state.settings?.rankedWeekKey;
+  if (prevSchema < 2) {
+    // Migracja v1 -> v2 (v1.5 Open Beta): domyślna stawka CIT, bezpieczne pole runId
+    state.baseTaxRate = state.baseTaxRate ?? GAME_CONFIG.baseTaxRateCIT;
+  }
   state.elapsedSeconds = state.elapsedSeconds ?? 0;
   state.lastSyncTimestamp = state.lastSyncTimestamp ?? Date.now();
   state.speedRequest = state.speedRequest ?? null;
@@ -2731,15 +2833,27 @@ export function migrateGameStateInPlace(state: GameState): void {
   recalculateSynergiesAndPassengerDemand(state);
 }
 
-export function listSaveSlots(): SaveSlotMeta[] {
+export function listSaveSlots(includeSpecial = false): SaveSlotMeta[] {
   try {
     const raw = localStorage.getItem(SAVE_META_KEY);
     if (!raw) return [];
     const list = JSON.parse(raw) as SaveSlotMeta[];
-    return Array.isArray(list) ? list.sort((a, b) => b.savedAt - a.savedAt) : [];
+    if (!Array.isArray(list)) return [];
+    const filtered = includeSpecial
+      ? list
+      : list.filter((m) => m.slotId !== 'ranked_ironman' && m.slotId !== 'mp_host_autosave');
+    return filtered.sort((a, b) => b.savedAt - a.savedAt);
   } catch {
     return [];
   }
+}
+
+export function getRankedIronmanSaveMeta(): SaveSlotMeta | null {
+  return listSaveSlots(true).find((m) => m.slotId === 'ranked_ironman') ?? null;
+}
+
+export function getMpHostAutosaveMeta(): SaveSlotMeta | null {
+  return listSaveSlots(true).find((m) => m.slotId === 'mp_host_autosave') ?? null;
 }
 
 export function getLatestSaveMeta(): SaveSlotMeta | null {
