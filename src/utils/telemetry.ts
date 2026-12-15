@@ -19,6 +19,7 @@ const SENTRY_DSN =
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SENTRY_DSN) || '';
 
 let plausibleInjected = false;
+let umamiInjected = false;
 
 export function initTelemetryIfConfigured(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -28,6 +29,19 @@ export function initTelemetryIfConfigured(): void {
     script.defer = true;
     script.dataset.domain = PLAUSIBLE_DOMAIN;
     script.src = 'https://plausible.io/js/script.tagged-events.js';
+    document.head.appendChild(script);
+  }
+  if (
+    UMAMI_WEBSITE_ID &&
+    !umamiInjected &&
+    !document.querySelector('script[src="https://cloud.umami.is/script.js"]')
+  ) {
+    umamiInjected = true;
+    const script = document.createElement('script');
+    script.defer = true;
+    script.src = 'https://cloud.umami.is/script.js';
+    script.setAttribute('data-website-id', UMAMI_WEBSITE_ID);
+    script.setAttribute('data-domains', 'gra-a4m.pages.dev');
     document.head.appendChild(script);
   }
 }
@@ -48,6 +62,10 @@ export function trackEvent(name: string, props?: TelemetryProps): void {
 
   if (UMAMI_WEBSITE_ID) {
     try {
+      if (typeof window.umami?.track === 'function') {
+        window.umami.track(name, props);
+        return;
+      }
       const payload = JSON.stringify({
         type: 'event',
         payload: {

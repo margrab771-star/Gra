@@ -30,6 +30,7 @@ import {
 import { AudioControl } from '../HUD/AudioControl';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 import { MCoinIcon } from '../HUD/MCoinIcon';
+import { SupportCoffeeButton } from '../HUD/SupportCoffeeButton';
 import { LegalModal, ReportModal } from './LegalAndReportModal';
 
 interface MainMenuProps {
@@ -176,7 +177,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] sm:text-xs 2xl:text-sm font-mono uppercase tracking-wider">
             ● {t('menu.liveBadge')}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <SupportCoffeeButton variant="pill" />
             <AudioControl />
             <LanguageSwitcher />
           </div>

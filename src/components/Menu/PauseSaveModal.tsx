@@ -8,6 +8,7 @@ import {
   localizeDateLabel,
 } from '../../utils/formatters';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
+import { SupportCoffeeButton } from '../HUD/SupportCoffeeButton';
 
 interface PauseSaveModalProps {
   saveSlots: SaveSlotMeta[];
@@ -106,6 +107,9 @@ export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
               {performanceMode ? t('perf.on') : t('perf.off')}
             </button>
           </div>
+
+          {/* Dyskretne wsparcie projektu (BuyCoffee.to) */}
+          <SupportCoffeeButton variant="menuRow" />
 
           {isRankedIronman ? (
             <div className="p-3 rounded-lg bg-rose-950/35 border border-rose-500/45 text-rose-200 space-y-1">

@@ -67,9 +67,9 @@ export function isCloudAuthConfigured(): boolean {
 }
 
 export function getRecoveryRedirectUrl(): string {
-  if (typeof window === 'undefined') return 'https://grabowski.github.io/';
-  // Używaj bieżącej ścieżki (np. https://user.github.io/Gra/ lub http://localhost:5173/) —
-  // base: './' z Vite nigdy nie może zredukować URL do '/./' (404 na GitHub Pages)!
+  if (typeof window === 'undefined') return 'https://gra-a4m.pages.dev/';
+  // Używaj bieżącej ścieżki (np. https://gra-a4m.pages.dev/ lub http://localhost:5173/) —
+  // base: './' z Vite nigdy nie może zredukować URL do '/./' (404)!
   const cleanPathname = (window.location.pathname || '/').replace(/index\.html$/i, '');
   const ensuredTrailing = cleanPathname.endsWith('/') ? cleanPathname : `${cleanPathname}/`;
   return `${window.location.origin}${ensuredTrailing}`;

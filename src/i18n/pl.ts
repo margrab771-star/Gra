@@ -813,6 +813,9 @@ export const pl = {
   'app.missileAlertIntercepted': 'PRZECHWYCONO! Tarcza zestrzeliła rakietę {company} nad ({x}, {y})!',
   'app.missileAlertStrategic': 'ALARM BALISTYCZNY! Salwa {company} uderzyła w ({x}, {y})!',
   'app.missileAlertTactical': 'IMPULS EMP! Salwa {company} trafiła w sektor ({x}, {y})!',
+  'support.buyCoffee': 'Wesprzyj grę',
+  'support.buyCoffeeTitle': 'Wesprzyj rozwój Market Dominion na BuyCoffee.to',
+  'support.buyCoffeeSub': 'Postaw wirtualną kawę autorowi (BuyCoffee.to)',
 } as const;
 
 export type TranslationKey = keyof typeof pl;

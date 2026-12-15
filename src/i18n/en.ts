@@ -815,4 +815,7 @@ export const en: Record<TranslationKey, string> = {
   'app.missileAlertIntercepted': 'INTERCEPTED! Defense shield shot down {company} salvo over ({x}, {y})!',
   'app.missileAlertStrategic': 'BALLISTIC IMPACT! {company} strategic warhead hit ({x}, {y})!',
   'app.missileAlertTactical': 'EMP STRIKE! {company} disabled grid sector ({x}, {y})!',
+  'support.buyCoffee': 'Support the Game',
+  'support.buyCoffeeTitle': 'Support Market Dominion development on BuyCoffee.to',
+  'support.buyCoffeeSub': 'Buy the developer a virtual coffee (BuyCoffee.to)',
 };
