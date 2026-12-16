@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { CONTACT_EMAIL } from '../../config/gameConfig';
 import type { SaveSlotId, SaveSlotMeta } from '../../engine/types';
 import { useI18n } from '../../i18n/useI18n';
 import {
@@ -9,6 +10,7 @@ import {
 } from '../../utils/formatters';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 import { SupportCoffeeButton } from '../HUD/SupportCoffeeButton';
+import { ContactModal } from './ContactModal';
 
 interface PauseSaveModalProps {
   saveSlots: SaveSlotMeta[];
@@ -36,17 +38,19 @@ export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
   onClose,
 }) => {
   const { lang, t } = useI18n();
+  const [showContactModal, setShowContactModal] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (showContactModal) return;
         e.stopPropagation();
         onClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, showContactModal]);
 
   const SLOTS: { id: SaveSlotId; title: string; subtitle: string }[] = [
     { id: 'autosave', title: t('pause.slotAuto'), subtitle: t('pause.slotAutoSub') },
@@ -56,14 +60,15 @@ export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
   ];
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 animate-fadeIn"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 animate-fadeIn"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
       <div className="w-full max-w-lg max-h-[90dvh] rounded-2xl bg-[#111827] border border-[#243044] shadow-2xl flex flex-col overflow-hidden animate-scaleIn">
         <div className="px-4 py-3 border-b border-[#243044] bg-[#0b0f17] flex items-center justify-between gap-2 shrink-0">
           <div>
@@ -108,8 +113,31 @@ export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
             </button>
           </div>
 
-          {/* Dyskretne wsparcie projektu (BuyCoffee.to) */}
+          {/* Dyskretne wsparcie projektu (BuyCoffee.to) oraz kontakt */}
           <SupportCoffeeButton variant="menuRow" />
+
+          <button
+            type="button"
+            onClick={() => setShowContactModal(true)}
+            className="w-full p-2.5 rounded-lg bg-[#0b0f17] hover:bg-[#141c2c] border border-[#243044] hover:border-amber-400/50 flex items-center justify-between gap-3 transition-colors group text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-7 h-7 rounded-md bg-amber-500/12 border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0 group-hover:bg-amber-500/20 transition-colors">
+                ✉️
+              </span>
+              <div className="min-w-0">
+                <div className="text-slate-200 group-hover:text-amber-100 font-semibold leading-tight">
+                  {t('contact.title')}
+                </div>
+                <div className="text-[11px] text-slate-400 leading-snug truncate">
+                  {t('contact.pauseRowSub', { email: CONTACT_EMAIL })}
+                </div>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-md bg-[#162032] border border-[#2d3b52] group-hover:border-amber-400/45 text-slate-200 group-hover:text-amber-200 font-semibold text-[11px] shrink-0 whitespace-nowrap transition-colors">
+              {t('contact.pauseRowAction')}
+            </span>
+          </button>
 
           {isRankedIronman ? (
             <div className="p-3 rounded-lg bg-rose-950/35 border border-rose-500/45 text-rose-200 space-y-1">
@@ -208,6 +236,9 @@ export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+      </div>
+
+      {showContactModal && <ContactModal onClose={() => setShowContactModal(false)} />}
+    </>
   );
 };

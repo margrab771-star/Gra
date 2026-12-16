@@ -31,6 +31,7 @@ import { AudioControl } from '../HUD/AudioControl';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 import { MCoinIcon } from '../HUD/MCoinIcon';
 import { SupportCoffeeButton } from '../HUD/SupportCoffeeButton';
+import { ContactModal } from './ContactModal';
 import { LegalModal, ReportModal } from './LegalAndReportModal';
 
 interface MainMenuProps {
@@ -93,6 +94,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const { lang, t } = useI18n();
   const [showLegalModal, setShowLegalModal] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
+  const [showContactModal, setShowContactModal] = useState(false);
   const [challengesOpen, setChallengesOpen] = useState(false);
   const rankedSpec = getRanked1hLeagueSpec();
   const weekLabel = t('menu.weekLabel', { week: rankedSpec.isoWeek });
@@ -709,7 +711,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </div>
         </div>
 
-        {/* Stopka prawna, zgłoszenia błędów i moderacja */}
+        {/* Stopka prawna, zgłoszenia błędów i kontakt */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-400">
           <div className="flex flex-wrap items-center gap-3">
             <button
@@ -726,6 +728,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             >
               🚩 {t('report.footerBtn')}
             </button>
+            <button
+              type="button"
+              onClick={() => setShowContactModal(true)}
+              className="hover:text-amber-300 transition-colors cursor-pointer"
+            >
+              ✉️ {t('contact.footerBtn')}
+            </button>
           </div>
           <span className="font-mono text-slate-500">Market Dominion {APP_VERSION_LABEL}</span>
         </div>
@@ -733,6 +742,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
       {showLegalModal && <LegalModal onClose={() => setShowLegalModal(false)} />}
       {showReportModal && <ReportModal onClose={() => setShowReportModal(false)} />}
+      {showContactModal && <ContactModal onClose={() => setShowContactModal(false)} />}
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
+import { CONTACT_EMAIL } from '../config/gameConfig';
 import type { Language } from '../i18n';
 import { getCurrentLanguage } from '../i18n';
 import type {
@@ -883,8 +884,8 @@ export async function submitPlayerOrBugReport(
     return {
       ok: false,
       message: en
-        ? 'Online reporting requires Supabase connection.'
-        : 'Wysyłanie zgłoszeń wymaga połączenia z serwerem Supabase.',
+        ? `Online reporting requires Supabase connection. You can email your report directly to ${CONTACT_EMAIL}.`
+        : `Wysyłanie formularzem wymaga połączenia z serwerem Supabase. Możesz wysłać zgłoszenie bezpośrednio na ${CONTACT_EMAIL}.`,
     };
   }
 

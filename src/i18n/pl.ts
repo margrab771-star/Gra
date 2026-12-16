@@ -821,6 +821,24 @@ export const pl = {
     'Market Dominion to rozbudowana strategia ekonomiczna z pełną giełdą i mapą izometryczną. Aby wygodnie grać, otwórz grę na komputerze albo tablecie w pozycji poziomej.',
   'mobileNotice.rotateHint': 'Obróć urządzenie poziomo lub otwórz na większym ekranie',
   'mobileNotice.continueAnyway': 'Kontynuuj mimo to',
+  'contact.footerBtn': 'Kontakt',
+  'contact.title': 'Kontakt',
+  'contact.subtitle': 'Masz pytanie, sugestię lub błąd do zgłoszenia? Napisz do nas',
+  'contact.description':
+    'Zauważyłeś błąd, masz pomysł na nową funkcję, sugestię dotyczącą balansu albo inne pytanie? Napisz śmiało — każda wiadomość pomaga rozwijać Market Dominion.',
+  'contact.emailLabel': 'Oficjalny adres e-mail',
+  'contact.copyBtn': 'Kopiuj adres',
+  'contact.copiedBtn': 'Skopiowano!',
+  'contact.sendBtn': 'Napisz e-mail',
+  'contact.pauseRowSub': 'Pytania, pomysły i kontakt bezpośredni ({email})',
+  'contact.pauseRowAction': 'Kontakt',
+  'report.directEmailTitle': 'Wolisz wysłać e-mail lub zrzut ekranu?',
+  'report.directEmailDesc':
+    'Możesz też wysłać raport, opis problemu lub zrzuty ekranu bezpośrednio na nasz oficjalny adres:',
+  'report.directEmailBtn': 'Wyślij raport e-mailem',
+  'legal.contactPrefix':
+    'Administratorem danych osobowych w serwisie Market Dominion Online jest operator projektu Market Dominion. W sprawach dotyczących prywatności, konta oraz realizacji praw RODO możesz skontaktować się bezpośrednio pod adresem e-mail:',
+  'legal.contactSuffix': 'lub przez wbudowany formularz zgłoszeń (kategoria „Inne”).',
 } as const;
 
 export type TranslationKey = keyof typeof pl;

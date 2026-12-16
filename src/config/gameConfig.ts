@@ -16,6 +16,9 @@ import type {
 
 export const CURRENT_SAVE_SCHEMA_VERSION = 3;
 export const APP_VERSION_LABEL = 'v1.5 Open Beta';
+export const CONTACT_EMAIL = 'marketdominion@o2.pl';
+export const CONTACT_MAILTO_URL = `mailto:${CONTACT_EMAIL}?subject=Market%20Dominion%20-%20Contact`;
+export const BUG_REPORT_MAILTO_URL = `mailto:${CONTACT_EMAIL}?subject=Market%20Dominion%20-%20Bug%20Report`;
 
 export function isRanked1hMode(mode?: GameMode): boolean {
   return mode === 'ranked_1h_autarky';

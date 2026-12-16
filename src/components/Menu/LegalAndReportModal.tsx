@@ -1,6 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  BUG_REPORT_MAILTO_URL,
+  CONTACT_EMAIL,
+  CONTACT_MAILTO_URL,
+} from '../../config/gameConfig';
 import { useI18n } from '../../i18n/useI18n';
 import { submitPlayerOrBugReport, type SubmitReportPayload } from '../../network/authManager';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import { LanguageSwitcher } from '../HUD/LanguageSwitcher';
 
 interface LegalModalProps {
@@ -57,9 +63,14 @@ export const LegalModal: React.FC<LegalModalProps> = ({ onClose }) => {
               {en ? '1. Data Controller, Contact & Minimum Age (GDPR / RODO)' : '1. Administrator Danych, Kontakt i Minimalny Wiek (RODO / GDPR)'}
             </h3>
             <p>
-              {en
-                ? 'The Data Controller for Market Dominion Online is the operator of the Market Dominion web service. For all privacy, account, and GDPR/RODO inquiries, contact the operator via the built-in Report & Contact form ("Other" category) or the publisher contact address listed on the official project page.'
-                : 'Administratorem danych osobowych w serwisie Market Dominion Online jest operator projektu Market Dominion. W sprawach dotyczących prywatności, konta oraz realizacji praw RODO możesz skontaktować się przez wbudowany formularz zgłoszeń (kategoria „Inne”) lub adres kontaktowy wskazany na oficjalnej stronie projektu.'}
+              {t('legal.contactPrefix')}{' '}
+              <a
+                href={CONTACT_MAILTO_URL}
+                className="font-mono text-amber-300 hover:text-amber-200 underline underline-offset-2"
+              >
+                {CONTACT_EMAIL}
+              </a>{' '}
+              {t('legal.contactSuffix')}
             </p>
             <p>
               {en
@@ -166,6 +177,8 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copiedEmail, setCopiedEmail] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -175,8 +188,26 @@ export const ReportModal: React.FC<ReportModalProps> = ({
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
   }, [onClose]);
+
+  const handleCopyReportEmail = async () => {
+    await copyTextToClipboard(CONTACT_EMAIL);
+    window.umami?.track?.('contact-copy-email');
+    setCopiedEmail(true);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedEmail(false);
+      copyTimerRef.current = null;
+    }, 2200);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -299,11 +330,51 @@ export const ReportModal: React.FC<ReportModalProps> = ({
           <button
             type="submit"
             disabled={submitting || description.trim().length < 5}
-            className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white font-bold text-sm"
+            className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white font-bold text-sm cursor-pointer"
           >
             {submitting ? t('common.loading') : t('report.submitBtn')}
           </button>
         </form>
+
+        {/* Bezpośrednie wysłanie raportu lub zrzutu ekranu e-mailem */}
+        <div className="pt-3 border-t border-[#243044]">
+          <div className="p-3 rounded-xl bg-[#0b0f17] border border-amber-400/35 space-y-2.5 text-xs">
+            <div className="space-y-1">
+              <div className="font-bold text-amber-200 flex items-center gap-1.5">
+                <span>✉️</span>
+                <span>{t('report.directEmailTitle')}</span>
+              </div>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                {t('report.directEmailDesc')}{' '}
+                <a
+                  href={BUG_REPORT_MAILTO_URL}
+                  className="font-mono font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-2 select-all"
+                >
+                  {CONTACT_EMAIL}
+                </a>
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <a
+                href={BUG_REPORT_MAILTO_URL}
+                className="py-1.5 px-3 rounded-lg bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/50 text-amber-200 hover:text-amber-100 font-semibold text-[11px] text-center transition-colors"
+              >
+                ✉️ {t('report.directEmailBtn')}
+              </a>
+              <button
+                type="button"
+                onClick={handleCopyReportEmail}
+                className={`py-1.5 px-3 rounded-lg border font-semibold text-[11px] transition-colors cursor-pointer ${
+                  copiedEmail
+                    ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                    : 'bg-[#151e2e] hover:bg-[#1d2a40] border-[#2d3b52] text-slate-200'
+                }`}
+              >
+                {copiedEmail ? `✓ ${t('contact.copiedBtn')}` : `📋 ${t('contact.copyBtn')}`}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

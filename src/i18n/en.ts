@@ -823,4 +823,22 @@ export const en: Record<TranslationKey, string> = {
     'Market Dominion is a deep economic strategy game with a full stock exchange and isometric map. For the best experience, play on a computer or a tablet in landscape mode.',
   'mobileNotice.rotateHint': 'Rotate your device to landscape or switch to a larger screen',
   'mobileNotice.continueAnyway': 'Continue anyway',
+  'contact.footerBtn': 'Contact',
+  'contact.title': 'Contact',
+  'contact.subtitle': 'Have a question, idea, or bug to report? Reach out anytime',
+  'contact.description':
+    'Spotted a bug, have an idea for a new feature, balance feedback, or any other question? Feel free to reach out — every message helps improve Market Dominion.',
+  'contact.emailLabel': 'Official email address',
+  'contact.copyBtn': 'Copy email',
+  'contact.copiedBtn': 'Copied!',
+  'contact.sendBtn': 'Send email',
+  'contact.pauseRowSub': 'Questions, ideas & direct contact ({email})',
+  'contact.pauseRowAction': 'Contact',
+  'report.directEmailTitle': 'Prefer to send an email or screenshot?',
+  'report.directEmailDesc':
+    'You can also send bug details or screenshots directly to our official inbox:',
+  'report.directEmailBtn': 'Email bug report',
+  'legal.contactPrefix':
+    'The Data Controller for Market Dominion Online is the operator of the Market Dominion web service. For all privacy, account, and GDPR/RODO inquiries, contact the operator directly at:',
+  'legal.contactSuffix': 'or via the built-in Report form ("Other" category).',
 };
