@@ -142,7 +142,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   };
 
   return (
-    <div className="min-h-dvh w-full bg-[#080c14] text-slate-100 flex flex-col justify-center p-2.5 sm:p-4 2xl:p-6 relative overflow-y-auto overflow-x-hidden">
+    <div className="h-dvh w-full bg-[#080c14] text-slate-100 flex flex-col p-2.5 sm:p-4 2xl:p-6 relative overflow-y-auto overflow-x-hidden">
       {/* Animowane tło izometryczne i linie fintech */}
       <div
         className="absolute -inset-8 opacity-15 pointer-events-none menu-grid-drift"

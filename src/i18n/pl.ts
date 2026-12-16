@@ -816,6 +816,11 @@ export const pl = {
   'support.buyCoffee': 'Wesprzyj grę',
   'support.buyCoffeeTitle': 'Wesprzyj rozwój Market Dominion na BuyCoffee.to',
   'support.buyCoffeeSub': 'Postaw wirtualną kawę autorowi (BuyCoffee.to)',
+  'mobileNotice.title': 'Najlepiej grać na komputerze lub tablecie',
+  'mobileNotice.description':
+    'Market Dominion to rozbudowana strategia ekonomiczna z pełną giełdą i mapą izometryczną. Aby wygodnie grać, otwórz grę na komputerze albo tablecie w pozycji poziomej.',
+  'mobileNotice.rotateHint': 'Obróć urządzenie poziomo lub otwórz na większym ekranie',
+  'mobileNotice.continueAnyway': 'Kontynuuj mimo to',
 } as const;
 
 export type TranslationKey = keyof typeof pl;

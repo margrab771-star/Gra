@@ -249,7 +249,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
       aria-modal="true"
       className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 md:p-4 overflow-y-auto"
     >
-      <div className="w-full max-w-3xl max-h-[94vh] overflow-y-auto rounded-2xl bg-[#111827] border border-amber-400/60 p-5 md:p-6 shadow-2xl space-y-4">
+      <div className="w-full max-w-3xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#111827] border border-amber-400/60 p-5 md:p-6 shadow-2xl space-y-4">
         <div className="text-center space-y-1.5">
           <div className="text-3xl">
             {isRanked1hLeague ? '🏆' : winningCoalition ? '🤝👑' : isBillionaireRace && winner ? '💰👑' : winner ? '👑' : '⏱️'}

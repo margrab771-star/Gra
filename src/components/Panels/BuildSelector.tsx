@@ -222,11 +222,11 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
         </div>
 
         {/* Wielowierszowa siatka kategorii — 100% widoczności */}
-        <div className="flex flex-wrap gap-1.5 pb-1">
+        <div className="flex flex-wrap gap-1 lg:gap-1.5 pb-1">
           <button
             type="button"
             onClick={() => setSelectedCategory('all')}
-            className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${
+            className={`px-1.5 lg:px-2 py-1 rounded-md text-[10.5px] lg:text-[11px] font-medium border transition-colors ${
               selectedCategory === 'all'
                 ? 'bg-sky-500/20 border-sky-400 text-sky-300'
                 : 'bg-[#0b0f17] border-[#243044] text-slate-400 hover:text-slate-200'
@@ -242,7 +242,7 @@ export const BuildSelector: React.FC<BuildSelectorProps> = React.memo(
                 type="button"
                 onClick={() => setSelectedCategory(cat.key)}
                 title={catLabel}
-                className={`px-2 py-1 rounded-md text-[11px] font-medium border flex items-center gap-1 transition-colors ${
+                className={`px-1.5 lg:px-2 py-1 rounded-md text-[10.5px] lg:text-[11px] font-medium border flex items-center gap-1 transition-colors ${
                   selectedCategory === cat.key
                     ? 'bg-sky-500/20 border-sky-400 text-sky-300'
                     : 'bg-[#0b0f17] border-[#243044] text-slate-400 hover:text-slate-200'

@@ -38,7 +38,7 @@ export const WeeklyChallengeModal: React.FC<WeeklyChallengeModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-xl rounded-2xl bg-[#111827] border border-amber-500/50 p-5 md:p-6 shadow-2xl space-y-4">
+      <div className="w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#111827] border border-amber-500/50 p-5 md:p-6 shadow-2xl space-y-4">
         <div className="flex items-start justify-between border-b border-[#243044] pb-3 gap-2">
           <div>
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 font-mono text-[10px] uppercase">

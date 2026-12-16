@@ -194,7 +194,7 @@ export const EntrepreneurPanel: React.FC<EntrepreneurPanelProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 md:p-4 animate-fadeIn">
-      <div className="w-full max-w-7xl h-[92vh] flex flex-col rounded-xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden animate-scaleIn">
+      <div className="w-full max-w-7xl h-[90dvh] max-h-[90dvh] flex flex-col rounded-xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden animate-scaleIn">
         {/* Header */}
         <div className="px-4 py-2.5 border-b border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2">
           <div>

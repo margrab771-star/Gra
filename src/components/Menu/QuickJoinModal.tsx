@@ -69,7 +69,7 @@ export const QuickJoinModal: React.FC<QuickJoinModalProps> = ({
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-md rounded-2xl bg-[#111827] border border-emerald-500/55 shadow-2xl p-5 space-y-4"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#111827] border border-emerald-500/55 shadow-2xl p-5 space-y-4"
       >
         <div className="flex items-start justify-between gap-2">
           <div>

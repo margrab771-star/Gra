@@ -302,7 +302,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           if (e.target === e.currentTarget) onClose();
         }}
       >
-        <div className="w-full max-w-md rounded-2xl bg-[#111827] border border-[#243044] p-5 md:p-6 shadow-2xl space-y-4 my-auto">
+        <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#111827] border border-[#243044] p-5 md:p-6 shadow-2xl space-y-4 my-auto">
           <div className="flex items-center justify-between border-b border-[#243044] pb-3 gap-2">
             <div className="min-w-0">
               <h2 className="text-lg font-bold text-white flex items-center gap-2">

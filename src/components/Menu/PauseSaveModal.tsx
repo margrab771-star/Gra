@@ -64,8 +64,8 @@ export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg rounded-2xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden animate-scaleIn">
-        <div className="px-4 py-3 border-b border-[#243044] bg-[#0b0f17] flex items-center justify-between gap-2">
+      <div className="w-full max-w-lg max-h-[90dvh] rounded-2xl bg-[#111827] border border-[#243044] shadow-2xl flex flex-col overflow-hidden animate-scaleIn">
+        <div className="px-4 py-3 border-b border-[#243044] bg-[#0b0f17] flex items-center justify-between gap-2 shrink-0">
           <div>
             <h2 className="text-base font-bold text-slate-100">{t('pause.title')}</h2>
             <p className="text-xs text-slate-400">{t('pause.subtitle')}</p>
@@ -79,7 +79,7 @@ export const PauseSaveModal: React.FC<PauseSaveModalProps> = ({
           </button>
         </div>
 
-        <div className="p-4 space-y-3 text-xs">
+        <div className="p-4 space-y-3 text-xs overflow-y-auto flex-1">
           {/* Przełącznik języka w trakcie gry */}
           <div className="p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044] flex items-center justify-between gap-2">
             <span className="text-slate-200 font-semibold">{t('pause.langLabel')}</span>

@@ -19,19 +19,25 @@ export function useIsometricCamera(initialX: number, initialY: number, initialZo
   const dragState = useRef<{
     active: boolean;
     moved: boolean;
+    wasMultiTouch: boolean;
     startX: number;
     startY: number;
     lastX: number;
     lastY: number;
     pinchDist: number | null;
+    lastMidX: number;
+    lastMidY: number;
   }>({
     active: false,
     moved: false,
+    wasMultiTouch: false,
     startX: 0,
     startY: 0,
     lastX: 0,
     lastY: 0,
     pinchDist: null,
+    lastMidX: 0,
+    lastMidY: 0,
   });
 
   const centerOn = useCallback((x: number, y: number, zoom = 1.05) => {
@@ -82,11 +88,14 @@ export function useIsometricCamera(initialX: number, initialY: number, initialZo
     dragState.current = {
       active: true,
       moved: false,
+      wasMultiTouch: false,
       startX: e.clientX,
       startY: e.clientY,
       lastX: e.clientX,
       lastY: e.clientY,
       pinchDist: null,
+      lastMidX: 0,
+      lastMidY: 0,
     };
   }, []);
 
@@ -130,19 +139,29 @@ export function useIsometricCamera(initialX: number, initialY: number, initialZo
       dragState.current = {
         active: true,
         moved: false,
+        wasMultiTouch: false,
         startX: t.clientX,
         startY: t.clientY,
         lastX: t.clientX,
         lastY: t.clientY,
         pinchDist: null,
+        lastMidX: 0,
+        lastMidY: 0,
       };
-    } else if (e.touches.length === 2) {
+    } else if (e.touches.length >= 2) {
       const d = Math.hypot(
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
       );
+      const rect = e.currentTarget.getBoundingClientRect();
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+      dragState.current.active = true;
       dragState.current.pinchDist = d;
+      dragState.current.lastMidX = midX;
+      dragState.current.lastMidY = midY;
       dragState.current.moved = true;
+      dragState.current.wasMultiTouch = true;
     }
   }, []);
 
@@ -152,7 +171,10 @@ export function useIsometricCamera(initialX: number, initialY: number, initialZo
         const t = e.touches[0];
         const dx = t.clientX - dragState.current.lastX;
         const dy = t.clientY - dragState.current.lastY;
-        if (Math.hypot(t.clientX - dragState.current.startX, t.clientY - dragState.current.startY) > 7) {
+        // 12px fingertip jitter threshold prevents accidental building/plot clicks during touch pan
+        if (
+          Math.hypot(t.clientX - dragState.current.startX, t.clientY - dragState.current.startY) > 12
+        ) {
           dragState.current.moved = true;
         }
         dragState.current.lastX = t.clientX;
@@ -162,27 +184,88 @@ export function useIsometricCamera(initialX: number, initialY: number, initialZo
         cam.y += dy;
         cam.targetX += dx;
         cam.targetY += dy;
-      } else if (e.touches.length === 2 && dragState.current.pinchDist) {
+      } else if (e.touches.length >= 2) {
         const d = Math.hypot(
           e.touches[0].clientX - e.touches[1].clientX,
           e.touches[0].clientY - e.touches[1].clientY
         );
-        const ratio = d / dragState.current.pinchDist;
-        dragState.current.pinchDist = d;
         const rect = e.currentTarget.getBoundingClientRect();
         const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
         const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
-        zoomBy(ratio, midX, midY);
+
+        if (dragState.current.pinchDist === null) {
+          dragState.current.active = true;
+          dragState.current.pinchDist = d;
+          dragState.current.lastMidX = midX;
+          dragState.current.lastMidY = midY;
+          dragState.current.moved = true;
+          dragState.current.wasMultiTouch = true;
+          return;
+        }
+
+        const mdx = midX - dragState.current.lastMidX;
+        const mdy = midY - dragState.current.lastMidY;
+        const cam = cameraRef.current;
+        cam.x += mdx;
+        cam.y += mdy;
+        cam.targetX += mdx;
+        cam.targetY += mdy;
+
+        if (dragState.current.pinchDist > 5 && d > 5) {
+          const rawRatio = d / dragState.current.pinchDist;
+          const clampedRatio = Math.max(0.7, Math.min(1.45, rawRatio));
+          zoomBy(clampedRatio, midX, midY);
+        }
+
+        dragState.current.pinchDist = d;
+        dragState.current.lastMidX = midX;
+        dragState.current.lastMidY = midY;
+        dragState.current.moved = true;
+        dragState.current.wasMultiTouch = true;
       }
     },
     [zoomBy]
   );
 
-  const onTouchEnd = useCallback((): boolean => {
-    const wasTap = !dragState.current.moved;
+  const onTouchEnd = useCallback((e: React.TouchEvent<HTMLCanvasElement>): boolean => {
+    if (e.touches.length === 1) {
+      // Smooth transition from 2-finger pinch back to 1-finger pan without jump or phantom tap
+      const t = e.touches[0];
+      dragState.current.active = true;
+      dragState.current.lastX = t.clientX;
+      dragState.current.lastY = t.clientY;
+      dragState.current.pinchDist = null;
+      dragState.current.moved = true;
+      dragState.current.wasMultiTouch = true;
+      return false;
+    }
+    if (e.touches.length >= 2) {
+      const d = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      const rect = e.currentTarget.getBoundingClientRect();
+      dragState.current.pinchDist = d;
+      dragState.current.lastMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+      dragState.current.lastMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+      dragState.current.moved = true;
+      dragState.current.wasMultiTouch = true;
+      return false;
+    }
+
+    const wasTap =
+      dragState.current.active && !dragState.current.moved && !dragState.current.wasMultiTouch;
     dragState.current.active = false;
     dragState.current.pinchDist = null;
+    dragState.current.wasMultiTouch = false;
     return wasTap;
+  }, []);
+
+  const onTouchCancel = useCallback(() => {
+    dragState.current.active = false;
+    dragState.current.moved = false;
+    dragState.current.wasMultiTouch = false;
+    dragState.current.pinchDist = null;
   }, []);
 
   return {
@@ -198,6 +281,7 @@ export function useIsometricCamera(initialX: number, initialY: number, initialZo
       onTouchStart,
       onTouchMove,
       onTouchEnd,
+      onTouchCancel,
     },
   };
 }

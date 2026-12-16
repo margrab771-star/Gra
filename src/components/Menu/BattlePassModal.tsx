@@ -133,7 +133,7 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#111827] border border-sky-500/45 shadow-2xl flex flex-col">
+      <div className="w-full max-w-4xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#111827] border border-sky-500/45 shadow-2xl flex flex-col">
         <div className="sticky top-0 z-20 px-5 py-4 bg-[#0b0f17]/95 backdrop-blur-md border-b border-[#243044] flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-extrabold text-white flex items-center gap-2">

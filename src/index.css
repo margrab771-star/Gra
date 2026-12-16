@@ -124,6 +124,8 @@ body,
 #root {
   width: 100%;
   height: 100%;
+  height: 100dvh;
+  min-height: 100dvh;
   margin: 0;
   padding: 0;
   background-color: #080c14;
@@ -131,6 +133,7 @@ body,
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .font-mono {

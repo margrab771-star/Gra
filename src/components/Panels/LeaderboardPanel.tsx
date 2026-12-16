@@ -112,7 +112,7 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-3xl max-h-[88vh] flex flex-col rounded-xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[90dvh] flex flex-col rounded-xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden">
         <div className="px-4 py-3 border-b border-[#243044] bg-[#0b0f17] flex items-center justify-between">
           <div>
             <h2 className="text-base md:text-lg font-bold text-slate-100">{t('lb.title')}</h2>

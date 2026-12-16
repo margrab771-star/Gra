@@ -238,7 +238,7 @@ export const GameSetup: React.FC<GameSetupProps> = ({
   };
 
   return (
-    <div className="min-h-dvh w-full bg-[#080c14] text-slate-100 flex flex-col justify-center p-2 sm:p-4 overflow-y-auto overflow-x-hidden">
+    <div className="h-dvh w-full bg-[#080c14] text-slate-100 flex flex-col p-2 sm:p-4 overflow-y-auto overflow-x-hidden">
       <div className="w-full sm:w-[95vw] max-w-[1220px] mx-auto my-auto lg:max-h-[94dvh] rounded-2xl bg-[#111827] border border-[#243044] shadow-2xl flex flex-col lg:overflow-hidden">
         {/* Górny pasek nagłówka */}
         <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2 shrink-0 rounded-t-2xl">

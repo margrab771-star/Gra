@@ -187,6 +187,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
     const dragStartPlotRef = useRef<Plot | null>(null);
     const liveAreaIdsRef = useRef<string[]>([]);
     const liveRoadIdsRef = useRef<string[]>([]);
+    const lastTouchTsRef = useRef<number>(0);
     const [roadPreviewInfo, setRoadPreviewInfo] = useState<{ count: number; cost: number } | null>(
       null
     );
@@ -467,6 +468,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
     };
 
     const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+      if (Date.now() - lastTouchTsRef.current < 650) return;
       const mode = mapToolModeRef.current;
       if (e.button === 0 && (e.shiftKey || mode === 'area_select')) {
         const sp = pickPlot(e.clientX, e.clientY);
@@ -498,6 +500,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
     };
 
     const handlePointerMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+      if (Date.now() - lastTouchTsRef.current < 650) return;
       const rect = e.currentTarget.getBoundingClientRect();
       const lx = e.clientX - rect.left;
       const ly = e.clientY - rect.top;
@@ -532,6 +535,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
     };
 
     const handleMouseUp = (e: React.MouseEvent<HTMLCanvasElement>) => {
+      if (Date.now() - lastTouchTsRef.current < 650) return;
       if (specialDragKindRef.current === 'area') {
         const ids = [...liveAreaIdsRef.current];
         specialDragKindRef.current = 'none';
@@ -564,8 +568,121 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
       }
     };
 
+    const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
+      lastTouchTsRef.current = Date.now();
+      if (tooltipRef.current) tooltipRef.current.style.opacity = '0';
+
+      if (e.touches.length >= 2) {
+        // 2-finger pinch always takes priority over area/road drag
+        if (specialDragKindRef.current !== 'none') {
+          specialDragKindRef.current = 'none';
+          dragStartPlotRef.current = null;
+          liveAreaIdsRef.current = [];
+          liveRoadIdsRef.current = [];
+          setRoadPreviewInfo(null);
+        }
+        handlers.onTouchStart(e);
+        return;
+      }
+
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        const mode = mapToolModeRef.current;
+        if (mode === 'area_select') {
+          const sp = pickPlot(t.clientX, t.clientY);
+          if (sp) {
+            specialDragKindRef.current = 'area';
+            dragStartPlotRef.current = sp;
+            liveAreaIdsRef.current = computeAreaIds(sp, sp);
+            return;
+          }
+        }
+        if (mode === 'road_local' || mode === 'road_highway') {
+          const sp = pickPlot(t.clientX, t.clientY);
+          if (sp) {
+            specialDragKindRef.current = 'road';
+            dragStartPlotRef.current = sp;
+            const pathIds = buildManhattanRoadPath(stateRef.current.plots, sp, sp, true);
+            liveRoadIdsRef.current = pathIds;
+            const st = stateRef.current;
+            const lp = st.players.find((pl) => pl.id === st.currentPlayerId);
+            const cls: 'local' | 'highway' = mode === 'road_highway' ? 'highway' : 'local';
+            setRoadPreviewInfo({
+              count: pathIds.length,
+              cost: estimateRoadDragCost(st, lp, pathIds, cls),
+            });
+            return;
+          }
+        }
+      }
+
+      handlers.onTouchStart(e);
+    };
+
+    const handleTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
+      lastTouchTsRef.current = Date.now();
+      if (e.touches.length === 1 && specialDragKindRef.current !== 'none' && dragStartPlotRef.current) {
+        const t = e.touches[0];
+        const plot = pickPlot(t.clientX, t.clientY);
+        if (plot) {
+          if (specialDragKindRef.current === 'area') {
+            liveAreaIdsRef.current = computeAreaIds(dragStartPlotRef.current, plot);
+            return;
+          }
+          if (specialDragKindRef.current === 'road') {
+            const pathIds = buildManhattanRoadPath(
+              stateRef.current.plots,
+              dragStartPlotRef.current,
+              plot,
+              true
+            );
+            liveRoadIdsRef.current = pathIds;
+            const st = stateRef.current;
+            const lp = st.players.find((pl) => pl.id === st.currentPlayerId);
+            const cls: 'local' | 'highway' =
+              mapToolModeRef.current === 'road_highway' ? 'highway' : 'local';
+            setRoadPreviewInfo({
+              count: pathIds.length,
+              cost: estimateRoadDragCost(st, lp, pathIds, cls),
+            });
+            return;
+          }
+        }
+        return;
+      }
+
+      handlers.onTouchMove(e);
+    };
+
     const handleTouchEnd = (e: React.TouchEvent<HTMLCanvasElement>) => {
-      const wasTap = handlers.onTouchEnd();
+      lastTouchTsRef.current = Date.now();
+      if (specialDragKindRef.current === 'area') {
+        if (e.touches.length === 0) {
+          const ids = [...liveAreaIdsRef.current];
+          specialDragKindRef.current = 'none';
+          dragStartPlotRef.current = null;
+          liveAreaIdsRef.current = [];
+          onAreaSelectionChange?.(ids);
+        }
+        return;
+      }
+      if (specialDragKindRef.current === 'road') {
+        if (e.touches.length === 0) {
+          const ids = [...liveRoadIdsRef.current];
+          const cls: 'local' | 'highway' =
+            mapToolModeRef.current === 'road_highway' ? 'highway' : 'local';
+          specialDragKindRef.current = 'none';
+          dragStartPlotRef.current = null;
+          liveRoadIdsRef.current = [];
+          setRoadPreviewInfo(null);
+          if (ids.length > 0) {
+            onBatchBuildRoad?.(ids, cls);
+          }
+        }
+        return;
+      }
+
+      const wasTap = handlers.onTouchEnd(e);
       if (wasTap && e.changedTouches.length > 0) {
         const t = e.changedTouches[0];
         const plot = pickPlot(t.clientX, t.clientY);
@@ -575,6 +692,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
         }
         onSelectPlot(plot ? plot.id : null);
       }
+    };
+
+    const handleTouchCancel = () => {
+      lastTouchTsRef.current = Date.now();
+      specialDragKindRef.current = 'none';
+      dragStartPlotRef.current = null;
+      liveAreaIdsRef.current = [];
+      liveRoadIdsRef.current = [];
+      setRoadPreviewInfo(null);
+      handlers.onTouchCancel();
     };
 
     const { t, lang } = useI18n();
@@ -618,14 +745,30 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
         : null;
 
     return (
-      <div ref={containerRef} id="game-canvas" className="relative w-full h-full overflow-hidden select-none">
+      <div
+        ref={containerRef}
+        id="game-canvas"
+        className="relative w-full h-full overflow-hidden select-none touch-none"
+        style={{
+          touchAction: 'none',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+        }}
+      >
         <canvas
           ref={canvasRef}
-          className={`block w-full h-full touch-none ${
+          className={`block w-full h-full touch-none select-none ${
             targetMode || cloneBuildingType || cloneBlueprintSource || mapToolMode !== 'normal'
               ? 'cursor-crosshair'
               : 'cursor-grab active:cursor-grabbing'
           }`}
+          style={{
+            touchAction: 'none',
+            userSelect: 'none',
+            WebkitUserSelect: 'none',
+            WebkitTouchCallout: 'none',
+          }}
           onMouseDown={handleMouseDown}
           onMouseMove={handlePointerMove}
           onMouseUp={handleMouseUp}
@@ -646,9 +789,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
             if (tooltipRef.current) tooltipRef.current.style.opacity = '0';
           }}
           onWheel={handlers.onWheel}
-          onTouchStart={handlers.onTouchStart}
-          onTouchMove={handleTouchMoveOrPass(handlers.onTouchMove)}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchCancel}
         />
 
         {/* Wspólny pionowy stos banerów mapy (Alert rakietowy + Tryb klonowania/dróg/celowania + Powiadomienie akcji) */}
@@ -656,7 +800,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
           <div
             id="map-overlay-banner-stack"
             className={`absolute top-[96px] md:top-[88px] left-3 z-30 pointer-events-none flex flex-col items-center gap-2 ${
-              rightPanelOpen ? 'right-3 md:right-[384px]' : 'right-3'
+              rightPanelOpen ? 'right-3 md:right-[326px] lg:right-[366px] xl:right-[384px]' : 'right-3'
             }`}
           >
             {missileAlert && (
@@ -782,7 +926,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
         {areaSelectedPlotIds.length > 0 && (
           <div
             className={`absolute bottom-[76px] left-3 z-20 flex justify-center pointer-events-none ${
-              rightPanelOpen ? 'right-3 md:right-[384px]' : 'right-3'
+              rightPanelOpen ? 'right-3 md:right-[326px] lg:right-[366px] xl:right-[384px]' : 'right-3'
             }`}
           >
             <div
@@ -832,11 +976,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
         {/* Pasek dynamicznych nakładek analitycznych mapy (Heatmaps) i narzędzi QoL */}
         <div
           className={`absolute top-2.5 left-2.5 z-10 flex flex-col gap-1.5 ${
-            rightPanelOpen ? 'max-w-[calc(100%-362px)] lg:max-w-[calc(100%-384px)]' : 'max-w-[calc(100%-20px)]'
+            rightPanelOpen
+              ? 'max-w-[calc(100%-20px)] md:max-w-[calc(100%-336px)] lg:max-w-[calc(100%-376px)] xl:max-w-[calc(100%-388px)]'
+              : 'max-w-[calc(100%-20px)]'
           }`}
         >
           {onChangeHeatmapMode && (
-            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0b0f17]/90 border border-[#243044] backdrop-blur-md shadow-xl">
+            <div className="flex flex-nowrap items-center gap-1 p-1 rounded-xl bg-[#0b0f17]/90 border border-[#243044] backdrop-blur-md shadow-xl overflow-x-auto no-scrollbar max-w-full">
               {HEATMAP_MODE_OPTIONS.map((hm) => {
                 const hmLabel = localizeHeatmapMode(hm.key, hm.label, lang);
                 return (
@@ -844,7 +990,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
                     key={hm.key}
                     type="button"
                     onClick={() => onChangeHeatmapMode(hm.key)}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors ${
+                    className={`px-1.5 lg:px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors ${
                       heatmapMode === hm.key
                         ? 'bg-amber-500/20 border border-amber-400/60 text-amber-200'
                         : 'text-slate-400 hover:text-slate-200 hover:bg-[#151e2e]'
@@ -860,7 +1006,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
           )}
 
           {onChangeMapToolMode && (
-            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0b0f17]/90 border border-[#243044] backdrop-blur-md shadow-xl w-fit">
+            <div className="flex flex-nowrap items-center gap-1 p-1 rounded-xl bg-[#0b0f17]/90 border border-[#243044] backdrop-blur-md shadow-xl w-fit max-w-full overflow-x-auto no-scrollbar">
               {(
                 [
                   { id: 'normal', icon: '🖱️', label: t('canvas.toolNormal'), hint: t('canvas.toolNormalHint') },
@@ -875,7 +1021,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
                   title={tool.hint}
                   aria-label={tool.hint}
                   onClick={() => onChangeMapToolMode(mapToolMode === tool.id && tool.id !== 'normal' ? 'normal' : tool.id)}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors ${
+                  className={`px-1.5 lg:px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors ${
                     mapToolMode === tool.id
                       ? 'bg-sky-500/25 border border-sky-400/65 text-sky-200'
                       : 'text-slate-400 hover:text-slate-200 hover:bg-[#151e2e]'
@@ -941,7 +1087,3 @@ export const GameCanvas: React.FC<GameCanvasProps> = React.memo(
     );
   }
 );
-
-function handleTouchMoveOrPass(fn: (e: React.TouchEvent<HTMLCanvasElement>) => void) {
-  return fn;
-}

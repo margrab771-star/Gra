@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { GameCanvas } from './components/GameCanvas';
+import { MobileNoticeOverlay } from './components/HUD/MobileNoticeOverlay';
 import { MultiplayerChatWidget } from './components/HUD/MultiplayerChatWidget';
 import { NotificationToasts } from './components/HUD/NotificationToasts';
 import { PriceChartModal } from './components/HUD/PriceChartModal';
@@ -587,7 +588,7 @@ const PlayingScreen: React.FC = () => {
   if (!gameState || !currentPlayer) {
     if (isMultiplayer) {
       return (
-        <div className="min-h-screen w-full bg-[#080c14] text-slate-100 flex items-center justify-center p-6">
+        <div className="h-dvh w-full bg-[#080c14] text-slate-100 flex items-center justify-center p-6 overflow-y-auto">
           <div className="max-w-md w-full rounded-2xl bg-[#111827] border border-[#243044] p-6 text-center space-y-4 shadow-2xl">
             <div className="w-10 h-10 mx-auto rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
             <div>
@@ -735,7 +736,7 @@ const PlayingScreen: React.FC = () => {
   const isRanked1h = isRanked1hMode(gameState.settings.mode);
 
   return (
-    <div className="relative w-screen h-dvh bg-[#080c14] text-slate-100 overflow-hidden select-none">
+    <div className="relative w-full h-dvh bg-[#080c14] text-slate-100 overflow-hidden select-none">
       {/* Sztywny górny pasek giełdowy HUD (stała wysokość 116px mobile / 80px desktop) */}
       <TopTicker
         gameState={gameState}
@@ -814,7 +815,7 @@ const PlayingScreen: React.FC = () => {
           {/* Dolny pasek narzędziowy (Dock) */}
           <nav
             id="toolbar-dock"
-            className="absolute bottom-2.5 md:bottom-4 left-2 md:left-4 z-20 flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar pt-2 pb-1.5 px-2 rounded-xl bg-[#0b0f17]/92 border border-[#243044] shadow-2xl backdrop-blur-md max-w-[calc(100%-16px)] md:max-w-[calc(100%-164px)]"
+            className="absolute bottom-2.5 md:bottom-4 left-2 md:left-4 z-20 flex items-center gap-1 sm:gap-1.5 xl:gap-2 flex-nowrap overflow-x-auto no-scrollbar pt-2 pb-1.5 px-1.5 md:px-2 rounded-xl bg-[#0b0f17]/92 border border-[#243044] shadow-2xl backdrop-blur-md max-w-[calc(100%-16px)] md:max-w-[calc(100%-164px)]"
           >
             {dockItems.map((item) => (
               <button
@@ -825,7 +826,7 @@ const PlayingScreen: React.FC = () => {
                   if (item.key === 'finance') setFinanceInitialTab('pnl');
                   actions.setActiveModal(activeModal === item.key ? 'none' : item.key);
                 }}
-                className={`relative px-2 xl:px-2.5 py-1.5 xl:py-2 rounded-lg text-[11px] xl:text-xs font-medium flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
+                className={`relative px-1.5 lg:px-2 xl:px-2.5 py-1.5 xl:py-2 rounded-lg text-[11px] xl:text-xs font-medium flex items-center gap-1 lg:gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
                   activeModal === item.key
                     ? 'bg-amber-500/20 border border-amber-400/60 text-amber-300'
                     : 'bg-[#131b2b] hover:bg-[#1b263c] border border-[#212d42] text-slate-200'
@@ -850,7 +851,7 @@ const PlayingScreen: React.FC = () => {
                   setSeenChatCount(chatTotalCount);
                   setChatOpen(next);
                 }}
-                className={`relative px-2 xl:px-2.5 py-1.5 xl:py-2 rounded-lg text-[11px] xl:text-xs font-medium flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
+                className={`relative px-1.5 lg:px-2 xl:px-2.5 py-1.5 xl:py-2 rounded-lg text-[11px] xl:text-xs font-medium flex items-center gap-1 lg:gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
                   chatOpen
                     ? 'bg-sky-500/20 border border-sky-400/70 text-sky-200'
                     : 'bg-[#131b2b] hover:bg-[#1b263c] border border-sky-500/35 text-slate-200'
@@ -871,7 +872,7 @@ const PlayingScreen: React.FC = () => {
           {rightPanelOpen && (
             <aside
               id="right-inspector-panel"
-              className="absolute top-2.5 right-2 sm:right-3 md:right-4 z-20 w-[340px] lg:w-[360px] max-w-[calc(100vw-16px)] max-h-[calc(100%-82px)] overflow-y-auto overflow-x-hidden rounded-2xl bg-[#111827]/96 border border-[#243044] shadow-2xl backdrop-blur-md p-3.5"
+              className="absolute top-2.5 right-2 sm:right-3 md:right-4 z-20 w-[310px] lg:w-[348px] xl:w-[360px] max-w-[calc(100vw-16px)] max-h-[calc(100%-82px)] overflow-y-auto overflow-x-hidden rounded-2xl bg-[#111827]/96 border border-[#243044] shadow-2xl backdrop-blur-md p-3 lg:p-3.5"
             >
               {sidePanelContent}
             </aside>
@@ -1320,8 +1321,8 @@ export function App() {
     actions.tickSecond
   );
 
-  if (phase === 'MainMenu') {
-    return (
+  const screen =
+    phase === 'MainMenu' ? (
       <MainMenuScreen
         showSplash={showSplash}
         onFinishSplash={() => setShowSplash(false)}
@@ -1329,18 +1330,20 @@ export function App() {
         onDismissInvite={() => setInviteRoomCode(null)}
         onSetQuickJoinRoomCode={setQuickJoinRoomCode}
       />
+    ) : phase === 'Setup' ? (
+      <SetupScreen />
+    ) : phase === 'Lobby' && !lobbyGameStarted ? (
+      <LobbyScreen quickJoinRoomCode={quickJoinRoomCode} />
+    ) : (
+      <PlayingScreen />
     );
-  }
 
-  if (phase === 'Setup') {
-    return <SetupScreen />;
-  }
-
-  if (phase === 'Lobby' && !lobbyGameStarted) {
-    return <LobbyScreen quickJoinRoomCode={quickJoinRoomCode} />;
-  }
-
-  return <PlayingScreen />;
+  return (
+    <>
+      {screen}
+      <MobileNoticeOverlay />
+    </>
+  );
 }
 
 export default App;

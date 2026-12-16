@@ -4,6 +4,7 @@
   "description": "2.5D browser economic strategy, supply chains, stock market, B2B contracts & online PvP.",
   "start_url": "./",
   "display": "standalone",
+  "orientation": "landscape",
   "background_color": "#080c14",
   "theme_color": "#080c14",
   "icons": [

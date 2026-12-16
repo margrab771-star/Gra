@@ -40,8 +40,8 @@ export const PriceChartModal: React.FC<PriceChartModalProps> = ({ resource, onCl
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl rounded-xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#243044] flex items-center justify-between bg-[#0d131f]">
+      <div className="w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#243044] flex items-center justify-between bg-[#0d131f] shrink-0">
           <div className="flex items-center gap-2.5">
             <span className="text-xl">{resource.emoji}</span>
             <div>
@@ -60,7 +60,7 @@ export const PriceChartModal: React.FC<PriceChartModalProps> = ({ resource, onCl
           </button>
         </div>
 
-        <div className="p-4 space-y-4">
+        <div className="p-4 space-y-4 overflow-y-auto flex-1">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
             <div className="p-2.5 rounded-lg bg-[#0b0f17] border border-[#243044]">
               <div className="text-[11px] text-slate-400">{t('chart.currentRate')}</div>

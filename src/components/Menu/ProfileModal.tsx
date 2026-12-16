@@ -128,7 +128,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[90dvh] flex flex-col rounded-2xl bg-[#111827] border border-[#243044] shadow-2xl overflow-hidden">
         {/* Nagłówek */}
         <div className="px-4 py-3 border-b border-[#243044] bg-[#0b0f17] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">

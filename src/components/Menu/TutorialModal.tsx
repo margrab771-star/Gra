@@ -59,7 +59,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-5xl h-[92dvh] max-h-[92dvh] rounded-2xl bg-[#0e1420] border border-sky-500/40 shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-5xl h-[90dvh] max-h-[90dvh] rounded-2xl bg-[#0e1420] border border-sky-500/40 shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-4 md:px-6 py-3 bg-[#0b0f17] border-b border-[#243044] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <div className="min-w-0">

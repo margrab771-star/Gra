@@ -31,7 +31,7 @@ export const DisconnectModal: React.FC<DisconnectModalProps> = ({
 
   return (
     <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl bg-[#111827] border border-rose-500/50 p-5 shadow-2xl space-y-4">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#111827] border border-rose-500/50 p-5 shadow-2xl space-y-4">
         <div className="flex items-center justify-between gap-2 text-rose-400 font-bold text-base">
           <span>⚠️ {t('disc.title')}</span>
           <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 font-mono text-xs text-amber-300">

@@ -818,4 +818,9 @@ export const en: Record<TranslationKey, string> = {
   'support.buyCoffee': 'Support the Game',
   'support.buyCoffeeTitle': 'Support Market Dominion development on BuyCoffee.to',
   'support.buyCoffeeSub': 'Buy the developer a virtual coffee (BuyCoffee.to)',
+  'mobileNotice.title': 'Best played on Desktop or Tablet',
+  'mobileNotice.description':
+    'Market Dominion is a deep economic strategy game with a full stock exchange and isometric map. For the best experience, play on a computer or a tablet in landscape mode.',
+  'mobileNotice.rotateHint': 'Rotate your device to landscape or switch to a larger screen',
+  'mobileNotice.continueAnyway': 'Continue anyway',
 };

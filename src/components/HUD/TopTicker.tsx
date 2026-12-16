@@ -380,7 +380,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
           <button
             type="button"
             onClick={onTogglePerformanceMode}
-            className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-1 xl:px-1.5 py-0.5 xl:py-1 text-[11px] xl:text-xs'} rounded border transition-colors ${
+            className={`${compact ? 'px-1.5 py-0.5 text-[11px]' : 'hidden lg:inline-flex px-1 xl:px-1.5 py-0.5 xl:py-1 text-[11px] xl:text-xs'} rounded border transition-colors ${
               performanceMode
                 ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
                 : 'bg-[#111827] border-[#243044] text-slate-400 hover:border-amber-400/60 hover:text-amber-200'
@@ -675,8 +675,8 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
           </div>
         </div>
 
-        {/* Wersja desktopowa i laptopowa (>= 768px): Sztywna wysokość 44px, zero zawijania i zero drgań */}
-        <div className="hidden md:flex h-11 flex-nowrap items-center justify-between gap-1 lg:gap-1.5 px-2 lg:px-2.5 border-b border-[#1b2434] min-w-0 overflow-hidden shrink-0">
+        {/* Wersja desktopowa i tabletowa (>= 768px): Sztywna wysokość 44px, zero zawijania i zero drgań */}
+        <div className="hidden md:flex h-11 flex-nowrap items-center justify-between gap-1 lg:gap-1.5 px-1.5 lg:px-2.5 border-b border-[#1b2434] min-w-0 overflow-x-auto no-scrollbar shrink-0">
           {/* Grupa lewa + środkowa: Logo, finanse, cel i media w przewijanym pasie w razie wąskiego okna */}
           <div className="flex items-center flex-nowrap gap-1.5 xl:gap-2 flex-1 min-w-0 overflow-x-auto no-scrollbar">
             <div className="flex items-center flex-nowrap gap-1.5 shrink-0 whitespace-nowrap">
@@ -951,7 +951,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
               </div>
             )}
 
-            <div className="font-mono tabular-nums whitespace-nowrap min-w-[68px] xl:min-w-[78px] 2xl:min-w-[84px] text-center text-[10px] xl:text-[11px] 2xl:text-xs text-slate-300 px-1 xl:px-1.5 2xl:px-2 py-0.5 rounded bg-[#111827] border border-[#243044] shrink-0">
+            <div className="font-mono tabular-nums whitespace-nowrap min-w-[58px] lg:min-w-[68px] xl:min-w-[78px] 2xl:min-w-[84px] text-center text-[10px] xl:text-[11px] 2xl:text-xs text-slate-300 px-1 xl:px-1.5 2xl:px-2 py-0.5 rounded bg-[#111827] border border-[#243044] shrink-0">
               {formatGameDate(gameState.time)}
             </div>
 
@@ -976,10 +976,10 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
                 : 'Otwórz lub zamknij pełną tabelę wszystkich surowców, cykle koniunkturalne i przypnij ulubione'
             }
           >
-            <span className="hidden sm:inline">
+            <span className="hidden lg:inline">
               {lang === 'en' ? '📈 Full Market & Indexes' : '📈 Pełny Rynek & Indeksy'}
             </span>
-            <span className="sm:hidden">{lang === 'en' ? '📈 Market' : '📈 Rynek'}</span>
+            <span className="lg:hidden">{lang === 'en' ? '📈 Market' : '📈 Rynek'}</span>
           </button>
 
           <button
@@ -1553,7 +1553,7 @@ export const TopTicker: React.FC<TopTickerProps> = React.memo(
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-5xl max-h-[85vh] rounded-2xl bg-[#0e1420] border border-[#2d3b52] shadow-2xl flex flex-col overflow-hidden"
+                className="w-full max-w-5xl max-h-[90dvh] rounded-2xl bg-[#0e1420] border border-[#2d3b52] shadow-2xl flex flex-col overflow-hidden"
               >
                 <div className="sticky top-0 z-10 shrink-0 px-4 py-3 bg-[#0b0f17] border-b border-[#243044] flex items-center justify-between gap-3">
                   <div>

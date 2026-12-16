@@ -81,7 +81,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     }
 
     return (
-      <div className="min-h-screen w-full bg-[#080c14] text-slate-100 flex items-center justify-center p-6">
+      <div className="h-dvh w-full bg-[#080c14] text-slate-100 flex items-center justify-center p-6 overflow-y-auto">
         <div className="max-w-lg w-full rounded-2xl bg-[#111827] border border-rose-500/40 shadow-2xl p-6 space-y-4">
           <div className="flex items-center gap-3">
             <span className="text-2xl">⚠️</span>
